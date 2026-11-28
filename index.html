@@ -2406,6 +2406,37 @@ tspan.gstar{fill:var(--gold)}
    markup and visible on the screen. Two classes do it, and both hold
    something that is somebody's and not everybody's. */
 .row[hidden],.dact[hidden]{display:none}
+/* ── THE STRIP LOSES A ROW ──
+   On a phone the rail was four stacked bands: the mark, the league button,
+   the tabs, and a band carrying nothing but five small controls. Those five
+   cost a whole row of the screen on the one device that has none to spare,
+   and they are the things you press least.
+   The league and the tools share a line now — the league to the left, where
+   the eye starts and where the name has room to be read; the tools to the
+   right, directly under the name of whoever is signed in, which is the
+   other thing on that side of the screen. Everything below moves up.
+   Grid rather than a wrapper around them: the rail is one box on a phone
+   and three stacked ones on a desktop, and a wrapper would have had to be
+   undone again at the wider size. */
+@media (max-width:860px){
+  #rail{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  #rail>header{grid-column:1/-1}
+  #rail>#leagueBar{grid-column:1;grid-row:2;margin:0;min-width:0}
+  /* nowrap: the tools must never become two lines and give the row back */
+  #rail>.toolbar{grid-column:2;grid-row:2;flex-wrap:nowrap;justify-content:flex-end;padding-left:6px;gap:5px}
+  #rail>nav{grid-column:1/-1;grid-row:3}
+  /* The word LEAGUE over the name was the caption on a band of its own.
+     Sitting on a line beside the tools it is a second line of text holding
+     the row open, and a name with a chevron after it does not need telling
+     what it is. The name takes the line, and the room. */
+  #rail>#leagueBar .lgk{display:none}
+  #rail>#leagueBar>button{padding:9px 10px}
+  /* A couple of pixels off each tool and the gaps between them, which costs
+     them nothing, is the difference between reading the league's name and
+     reading the first two thirds of it. The name is the point of the row. */
+  #rail>.toolbar .btn.ico{width:32px;height:32px}
+  #rail>.toolbar .toolrow{gap:4px}
+}
 </style>
 </head>
 <body>
@@ -5599,6 +5630,24 @@ function paintSubTabs() {
   el.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { if (b.dataset.sub === 'players') plSel = null; go(b.dataset.sub); });
 }
 let currentView = 'dash';
+/* WHERE YOU WERE. A phone reloads the page from under you more often than
+   anybody means it to — a pull on a list that was already at the top, the
+   browser reclaiming memory from a tab left in the background, an installed
+   app coming back after a call — and every one of those landed on Home. A
+   manager checking the public page, pulled to refresh, and started again.
+
+   The page it was on is kept beside the five-minute grace, in the same
+   place and with the same life: this tab of this browser, until it is
+   closed. A tab opened fresh still starts at Home, which is what somebody
+   arriving wants.
+
+   It is the LEAF that is kept, not the rail button above it, so
+   Communication → Public page comes back to the public page rather than to
+   the bulletin — and go() has already decided what this person is allowed
+   to see, so a page that is no longer theirs cannot come back with them. */
+const VIEW_KEY = 'futsal.view';
+const keepView = v => { try { sessionStorage.setItem(VIEW_KEY, v); } catch (e) {} };
+const lastView = () => { try { return sessionStorage.getItem(VIEW_KEY) || 'dash'; } catch (e) { return 'dash'; } };
 function buildNav() {
   /* A cup has no table, but it has fixtures, results and a bracket — and
      taking the whole Competition tab away to hide one of its four pages
@@ -5627,6 +5676,7 @@ function go(v) {
   v = firstAllowed(v) || 'dash';
   if (v === 'table' && isCup()) v = 'fixtures';      // a cup opens on its draw
   currentView = v;
+  keepView(v);                            // so a refresh comes back here, not to Home
   freshView = true;                       // this render is an arrival, so it animates
   document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.dataset.view === v));
   document.querySelectorAll('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === parentOf(v)));
@@ -17516,8 +17566,20 @@ function pubClient() {
       .here(me);
   }
   if (run) { ping(); setInterval(ping, 30000); }
-  if (run) setInterval(function () {
-    if (document.hidden) return;
+  /* LOOKING FOR NEWS, every ten seconds rather than every thirty. A
+     published page is a photograph, and a photograph of a match being
+     played is wrong the moment it is taken; a goal that takes half a minute
+     to appear is a goal the room has already heard about.
+     It is cheaper than it sounds. All that goes out is the question — the
+     page itself is only fetched when the answer says the version has
+     actually moved — and a page nobody is looking at asks nothing at all,
+     which is what stops a phone left open in a pocket all week from
+     knocking on the web app three times a minute for ever.
+     The tab goes on showing whatever it was showing: the swap puts the same
+     tab, the same team and the same clocks back, and a hard refresh finds
+     them in storage. */
+  function fresh() {
+    if (!run || document.hidden) return;
     var m = document.querySelector('[data-ver]'), v = m && m.getAttribute('data-ver');
     google.script.run.withSuccessHandler(function (nv) {
       if (!nv || nv === v) return;
@@ -17529,7 +17591,11 @@ function pubClient() {
         if (window.__raceStart) window.__raceStart(1);
       }).body();
     }).version();
-  }, 30000);
+  }
+  if (run) setInterval(fresh, 10000);
+  /* And the moment the phone comes back — out of a pocket, off a call, back
+     from another tab — rather than up to ten seconds later. */
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { ago(); clocks(); fresh(); } });
 }
 
 /* The web app, as Google Apps Script. Pasted once into script.google.com. */
@@ -19980,7 +20046,7 @@ function flashGoal(which) {
 /* Stamped as the file is published. Two devices quietly running different
    builds is the hardest kind of fault to see from the outside — one of them
    behaves, the other does not, and nothing on either screen says why. */
-const BUILD = '27 Nov 16:05 · 1642525'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
+const BUILD = '29 Nov 08:10 · 867a24e'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
 const ROLE_KEY = 'futsal.role';
 /* The PIN is asked for once and then not again for five minutes, so a
    refresh — or a phone reloading the page from under you — walks straight
@@ -20249,7 +20315,7 @@ function unlock(person) {
   paintLeagueBar();
   paintAccess();
   buildNav();
-  go('dash');
+  go(lastView());                         // back where this tab was, or Home if it is new
   syncSwitch();
   if (!isMgr()) toast('Referee access — you can run matches and log goals and cards.');
 }
