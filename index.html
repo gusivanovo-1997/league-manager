@@ -2436,6 +2436,21 @@ tspan.gstar{fill:var(--gold)}
 .nxday span{letter-spacing:.4px;text-transform:none;color:var(--dim);font-weight:400}
 .nxday::after{content:'';flex:1;height:1px;background:var(--line)}
 .nxm .nxt i{display:block;font-style:normal;font-size:.88em;opacity:.8}
+/* THE ASSIST. Its own colour, near the goal's without being it: the pass is
+   the thing that made the goal and not a second goal, and a referee glancing
+   at the log has to be able to tell the two apart without reading. */
+.pill.astp{color:#8ec5ff;border-color:rgba(142,197,255,.45);background:rgba(142,197,255,.12)}
+.btn.ast{background:rgba(142,197,255,.14);border-color:rgba(142,197,255,.45);color:#cfe4ff}
+.btn.ast:hover:not(:disabled){border-color:#8ec5ff}
+:root[data-theme="light"] .pill.astp{color:#1d5fa8;border-color:rgba(29,95,168,.4);background:rgba(29,95,168,.08)}
+:root[data-theme="light"] .btn.ast{color:#17518f}
+/* the two arrows: blue, because moving somebody is neither a warning nor a
+   score, and the only other coloured buttons on that row are both */
+.btn.swapb{color:#8ec5ff;border-color:rgba(142,197,255,.45);background:rgba(142,197,255,.12);padding-left:9px;padding-right:9px}
+.btn.swapb:hover:not(:disabled){border-color:#8ec5ff}
+.swapic{display:inline-block;width:1.05em;height:1.05em;vertical-align:-.17em}
+.swapic svg{width:100%;height:100%;display:block}
+:root[data-theme="light"] .btn.swapb{color:#17518f;border-color:rgba(23,81,143,.4);background:rgba(23,81,143,.08)}
 /* ── THE STRIP LOSES A ROW ──
    On a phone the rail was four stacked bands: the mark, the league button,
    the tabs, and a band carrying nothing but five small controls. Those five
@@ -2657,6 +2672,15 @@ tspan.gstar{fill:var(--gold)}
         <span class="muted small">Five on court including the keeper, by default. Squad max is set in Settings.</span>
       </div>
     </div>
+    <!-- A league with a dozen sides is a long page, and the thing somebody
+         is usually after is one name in one of them. Teams and players
+         both: typing a player's name brings up the side he is in, with the
+         other names in that squad out of the way. -->
+    <div class="row" id="teamFind" hidden style="margin-bottom:12px">
+      <input id="tmQ" placeholder="Search a team or a player" autocomplete="off" style="max-width:320px">
+      <button class="btn sm" id="tmQClear" hidden>Clear</button>
+      <span class="muted small" id="tmQNote"></span>
+    </div>
     <div id="teamList"></div>
     <!-- teams sitting this season out, kept whole: colours, crest, squad and titles -->
     <div class="card" id="benchCard" hidden><h3>Teams set aside</h3><div id="benchList"></div></div>
@@ -2868,6 +2892,8 @@ tspan.gstar{fill:var(--gold)}
     <div class="grid g2 wide">
       <div class="card bootcard"><h3>Golden Boot <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">— the top 10</span></h3>
         <div class="tbl-wrap"><table id="scorerTbl"></table></div></div>
+      <div class="card" id="assistCard" hidden><h3>Assists <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">— the top 10</span></h3>
+        <div class="tbl-wrap"><table id="assistTbl"></table></div></div>
     </div>
     <div class="card"><h3>Goals scored, by team</h3><div id="vizGoals"></div></div>
     <div class="card"><h3>Team stats</h3><div class="tbl-wrap"><table id="teamStatTbl"></table></div></div>
@@ -3223,8 +3249,17 @@ tspan.gstar{fill:var(--gold)}
            logged by name at all. Turning this off takes the Golden Boot and
            every man of the match with it, here and in the bulletin and on
            the live page — not hidden, not counted. -->
-      <label class="row small" style="gap:7px;margin:4px 0 12px"><input type="checkbox" id="stBoot">
+      <label class="row small" style="gap:7px;margin:4px 0 6px"><input type="checkbox" id="stBoot">
         <b>Count goalscorers</b> — the Golden Boot, the man of the match and the MVP of the round</label>
+      <!-- Assists are not every competition's business. A social league
+           where the ball is on the floor and nobody is writing passes down
+           should not be asked who made the last one before every goal, so
+           this is asked for rather than assumed — off until it is ticked,
+           which leaves every competition that already exists as it was.
+           It needs the goals counted by name to mean anything, so it goes
+           with the tick above. -->
+      <label class="row small" id="stAssistRow" style="gap:7px;margin:0 0 12px"><input type="checkbox" id="stAssist">
+        <b>Count assists</b> — the pass before the goal, logged against whoever made it</label>
       <!-- A tournament where nobody is registered: no squads to tick in, no
            numbers, no player database. Every goal goes on the team, and the
            referee is asked for the man of the match as the result is
@@ -4392,6 +4427,12 @@ const bootOn = () => !DB.season.noBoot;
    one name worth writing down is the man of the match, which the referee is
    asked for as the result is confirmed. */
 const simpleComp = () => !!(DB.season && DB.season.simple);
+/* ASSISTS. Asked for rather than assumed, so every competition that already
+   exists carries on as it was. They need the goals counted by name to mean
+   anything, and somebody registered to count them against, so they ride
+   with both: off, and the button, the table and the column are not drawn
+   anywhere rather than each place needing to be told. */
+const assistOn = () => !!(DB.season && DB.season.assists) && bootOn() && !simpleComp();
 /* THE GOLDEN BOOT NEEDS SOMEBODY TO GIVE IT TO. A simple competition has
    nobody registered and every goal belongs to the team, so a boot can never
    be awarded in one — an empty trophy on the dashboard, in the roll of
@@ -4399,6 +4440,24 @@ const simpleComp = () => !!(DB.season && DB.season.simple);
    yet, it is a competition that will never have one. The man of the match
    is the award a simple competition does have, and that is untouched. */
 const bootShown = () => bootOn() && !simpleComp();
+/* WHO MADE THE PASS. Counted exactly as the goals are, so the two tables
+   agree about what a player is and what a game is: a guest's assist goes to
+   nobody, an unattributed one is not an assist at all, and a player who has
+   moved is listed with the side he is in now. */
+function assistTable() {
+  if (!assistOn()) return [];
+  const m = {};
+  allEvents().forEach(e => {
+    if (e.type !== 'assist' || !e.personId || isGuest(e.personId)) return;
+    (m[e.personId] = m[e.personId] || { personId: e.personId, teamId: e.teamId, n: 0, games: new Set() });
+    m[e.personId].n++; m[e.personId].games.add(e.fixture.id);
+  });
+  return Object.values(m).map(r => ({
+    name: personName(r.personId), personId: r.personId,
+    teamId: (personTeam(r.personId) || {}).id || r.teamId,
+    assists: r.n, games: r.games.size
+  })).sort((a, b) => b.assists - a.assists || a.name.localeCompare(b.name));
+}
 function scorerTable() {
   if (!bootOn()) return [];
   const m = {};
@@ -5367,6 +5426,7 @@ function teamPane(t, row, squad) {
   if (k === 'squad') return squad
     ? '<div class="tbl-wrap"><table><tr><th class="num">#</th><th>Player</th>' +
       (isMgr() ? '<th>Mobile</th>' : '') + '<th class="num">Played</th><th class="num">Goals</th>' +
+      (assistOn() ? '<th class="num">A</th>' : '') +
       '<th class="num">HT</th><th class="num">YC</th>' + (isMgr() ? '<th></th>' : '') + '</tr>' + squad + '</table></div>'
     : '<div class="empty">No players yet — approve registrations or add manually.</div>';
   const ti = titlesOf(t.id);
@@ -8032,6 +8092,7 @@ function renderBench() {
     save(); render();
   });
 }
+let tmQ = '';                           // what is typed in the team/player search
 function renderTeams() {
   renderBench();
   setTimeout(() => document.querySelectorAll('[data-tlogo]').forEach(b => b.onclick = () => editCrest(b.dataset.tlogo)), 0);
@@ -8045,9 +8106,36 @@ function renderTeams() {
   paintNewBall();
   if (!DB.teams.length) { $('teamList').innerHTML = '<div class="card"><div class="empty">No teams yet. Add your first team above.</div></div>'; return; }
   const st = standings(), ht = hatMap();
-  $('teamList').innerHTML = DB.teams.map(t => {
+  /* THE SEARCH. A side is shown when its own name matches, and then whole —
+     you asked for that team, so you want that team. It is also shown when
+     somebody in it matches, and then only the names that did, because what
+     was asked for was the player and the squad around him is the answer to
+     a different question. */
+  const q = tmQ.trim().toLowerCase();
+  const hitTeam = t => !q || (t.name || '').toLowerCase().indexOf(q) >= 0;
+  const hitPl = pl => !q || fullName(person(pl.personId)).toLowerCase().indexOf(q) >= 0;
+  const shown = DB.teams.filter(t => hitTeam(t) || (t.players || []).some(hitPl));
+  const find = $('teamFind');
+  if (find) {
+    find.hidden = DB.teams.length < 3 && !q;
+    if ($('tmQ').value !== tmQ) $('tmQ').value = tmQ;
+    $('tmQClear').hidden = !q;
+    $('tmQNote').textContent = !q ? ''
+      : shown.length ? plural(shown.length, 'team') + ' matching “' + tmQ.trim() + '”'
+      : 'Nothing matching “' + tmQ.trim() + '”';
+    /* The box lives outside the list, so redrawing the list does not take
+       the caret out from under what is being typed. */
+    $('tmQ').oninput = () => { tmQ = $('tmQ').value; renderTeams(); };
+    $('tmQClear').onclick = () => { tmQ = ''; renderTeams(); try { $('tmQ').focus(); } catch (e) {} };
+  }
+  if (!shown.length) { $('teamList').innerHTML = '<div class="card"><div class="empty">No team or player by that name.</div></div>'; return; }
+  /* A side found by somebody in it opens on its squad. Finding a player and
+     being shown his team's form chart is an answer to a question nobody
+     asked; the name that was typed has to be on the screen. */
+  shown.forEach(t => { if (q && !hitTeam(t)) teamTab[t.id] = 'squad'; });
+  $('teamList').innerHTML = shown.map(t => {
     const row = st.find(r => r.id === t.id) || {};
-    const players = t.players.map(pl => {
+    const players = (hitTeam(t) ? t.players : t.players.filter(hitPl)).map(pl => {
       const p = person(pl.personId);
       const g = allEvents().filter(e => e.type === 'goal' && e.personId === pl.personId).length;
       const y = allEvents().filter(e => e.type === 'yellow' && e.personId === pl.personId).length;
@@ -8056,8 +8144,12 @@ function renderTeams() {
           (pl.gk ? ' <span class="pill acc">GK</span>' : '') + availPill(pl.personId) + '</td>' +
         (isMgr() ? '<td class="small muted">' + esc((p && p.phone) || '') + '</td>' : '') +
         '<td class="num">' + attendCount(pl.personId) + '</td>' +
-        '<td class="num">' + g + '</td><td class="num">' + (ht[pl.personId] || '') + '</td><td class="num">' + y + '</td>' +
-        (isMgr() ? '<td style="width:190px;text-align:right;white-space:nowrap">' +
+        '<td class="num">' + g + '</td>' +
+        (assistOn() ? '<td class="num">' + (allEvents().filter(e => e.type === 'assist' && e.personId === pl.personId).length || '') + '</td>' : '') +
+        '<td class="num">' + (ht[pl.personId] || '') + '</td><td class="num">' + y + '</td>' +
+        (isMgr() ? '<td style="width:' + (isSeries() ? 232 : 190) + 'px;text-align:right;white-space:nowrap">' +
+          (isSeries() ? '<button class="btn sm swapb" data-pswap="' + t.id + '|' + pl.personId + '" ' +
+            'aria-label="Move to another side" data-tip="Move to another side">' + SWAP_ICON + '</button> ' : '') +
           '<button class="btn sm injb" data-inj="' + pl.personId + '" aria-label="Injury" data-tip="Injury">' + INJ_ICON + '</button> <button class="btn sm" data-pedit="' + t.id + '|' + pl.personId + '">Edit</button> ' +
           '<button class="btn sm bad" data-prem="' + t.id + '|' + pl.personId + '">Remove</button></td>' : '') +
         '</tr>';
@@ -8099,6 +8191,35 @@ function renderTeams() {
         // titles recorded under the old name are tied to the team before the name changes
         DB.honours.forEach(hh => { if (!hh.championId && (teamForChampion(hh.champion) || {}).id === tt.id) hh.championId = tt.id; });
         tt.name = n; tt.colour = $('tc').value; tt.colour2 = $('tc2').value; save(); render();
+      } }]);
+  });
+  /* MOVING SOMEBODY ACROSS, on a rachão night. The squad entry itself is
+     carried over — the number, whether they keep the gloves — because it is
+     the same player on a different side and not a new signing. The captain's
+     band does not travel: it belonged to the side they have left. */
+  $('teamList').querySelectorAll('[data-pswap]').forEach(b => b.onclick = () => {
+    const [tid, pid] = b.dataset.pswap.split('|');
+    const from = team(tid);
+    const others = DB.teams.filter(x => x.id !== tid);
+    if (!from || !others.length) { toast('There is no other side to move them to.', 'bad'); return; }
+    modal('Move ' + personName(pid),
+      '<div class="field"><label>To which side?</label><select id="swTo">' +
+        others.map(x => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') +
+      '</select></div>' +
+      '<div class="small muted">Rachão sides are re-cut week to week, so this is an ordinary move and not a ' +
+        'correction. It is written on ' + esc(personName(pid)) + '’s record with today’s date — ' +
+        'their page keeps every one of them under <b>Team moves</b>.</div>',
+      [{ label: 'Cancel' }, { label: 'Move', cls: 'accent', fn: () => {
+        const f0 = team(tid), dest = team($('swTo').value);
+        if (!f0 || !dest) { toast('That side was changed in the other window — try again.', 'bad'); return; }
+        const pl = (f0.players || []).find(x => x.personId === pid);
+        if (!pl) { toast('They are no longer in that squad.', 'bad'); return; }
+        f0.players = f0.players.filter(x => x.personId !== pid);
+        pl.captain = false;
+        dest.players.push(pl);
+        logMove(pid, tid, dest.id);
+        save(); render();
+        toast(personName(pid) + ' — now with ' + dest.name + '.', 'ok');
       } }]);
   });
   $('teamList').querySelectorAll('[data-prem]').forEach(b => b.onclick = () => {
@@ -8275,7 +8396,7 @@ function logMove(pid, from, to) {
   p.moves = (p.moves || []).concat([{ d: todayISO(), from: from || null, fn: from ? teamName(from) : '', to: to || null, tn: to ? teamName(to) : '' }]);
 }
 
-const SEASON_TOTALS = ['P', 'G', 'H', 'Y', 'R', 'M', 'RM', 'C', 'S'];
+const SEASON_TOTALS = ['P', 'G', 'A', 'H', 'Y', 'R', 'M', 'RM', 'C', 'S'];
 // the season in DB as it stands (a kept season is read by putting it in DB's place): one row per player who played
 function seasonSnapshot(given) {
   const fx = DB.fixtures;
@@ -8287,7 +8408,7 @@ function seasonSnapshot(given) {
   const roster = {};                                  // the squads as the season ended
   DB.teams.forEach(t => (t.players || []).forEach(pl => { roster[pl.personId] = t.id; }));
   const pl = {};
-  const row = pid => pl[pid] || (pl[pid] = { n: personName(pid), P: 0, G: 0, H: 0, Y: 0, R: 0, M: 0, RM: 0, t: [] });
+  const row = pid => pl[pid] || (pl[pid] = { n: personName(pid), P: 0, G: 0, A: 0, H: 0, Y: 0, R: 0, M: 0, RM: 0, t: [] });
   const addTeam = (r, tid) => { if (tid && r.t.indexOf(tid) < 0) r.t.push(tid); };
   const when = f => (f.date || '9999') + (f.time || '') + (STAGE_TIER[f.stage] || 0);
   /* Who played. The sheet of ticks where there is one; otherwise the two
@@ -8309,7 +8430,8 @@ function seasonSnapshot(given) {
   allEvents().forEach(e => {
     if (!e.personId || e.type === 'injury') return;
     const r = row(e.personId);
-    if (e.type === 'goal') r.G++; else if (e.type === 'yellow') r.Y++; else if (e.type === 'red') r.R++;
+    if (e.type === 'goal') r.G++; else if (e.type === 'assist') r.A++;
+    else if (e.type === 'yellow') r.Y++; else if (e.type === 'red') r.R++;
     if (e.type === 'goal' && !e.adj && (inMatch[e.fixture.id + '|' + e.personId] = (inMatch[e.fixture.id + '|' + e.personId] || 0) + 1) === 3) r.H++;
     if (!e.adj) addTeam(r, e.teamId);
   });
@@ -8538,7 +8660,7 @@ function careers() {
     .sort((a, b) => seasonOrder(a) - seasonOrder(b) || String(a.rec.at).localeCompare(String(b.rec.at)));
   if (liveRec) list.push(season(liveRec, true));
   const by = {};
-  const blank = pid => ({ pid, n: '', rows: [], teams: [], P: 0, G: 0, H: 0, Y: 0, R: 0, M: 0, RM: 0, C: 0, S: 0 });
+  const blank = pid => ({ pid, n: '', rows: [], teams: [], P: 0, G: 0, A: 0, H: 0, Y: 0, R: 0, M: 0, RM: 0, C: 0, S: 0 });
   const add = (c, s, r) => {
     c.rows.push({ s, r });
     SEASON_TOTALS.forEach(k => c[k] += +r[k] || 0);
@@ -8731,6 +8853,7 @@ function renderPlayer(data, c) {
     '<div class="grid g4" style="margin-bottom:14px">' +
       tile('Games', c.P, plural(c.rows.length, 'season') + ' of all time') +
       tile('Goals', c.G, per + ' per game') +
+      (assistOn() || c.A ? tile('Assists', c.A, c.A ? 'the pass before the goal' : 'none yet') : '') +
       tile('Hat-tricks', c.H, c.H ? 'three or more in a match' : 'none yet') +
       tile('MVP', c.M, c.RM ? plural(c.RM, 'round') + ' as MVP of the round' : 'match MVP awards') +
       tile('Cards', c.Y + ' / ' + c.R, 'yellow / red') +
@@ -8744,13 +8867,16 @@ function renderPlayer(data, c) {
   // season by season, newest first: a move between teams shows as two crests
   const key = x => x.s.live ? 'live:' : x.s.manual ? 'man:' + x.s.id : 'rec:' + x.s.id;
   html += '<div class="card"><h3>Season by season</h3>' + (c.rows.length ? '<div class="tbl-wrap"><table class="plcar"><tr><th>Season</th><th>Team</th>' +
-    '<th class="num">Games</th><th class="num">Goals</th><th class="num">HT</th><th class="num">MVP</th><th class="num">YC</th><th class="num">RC</th><th></th>' + (mgr ? '<th></th>' : '') + '</tr>' +
+    '<th class="num">Games</th><th class="num">Goals</th>' + (assistOn() || c.A ? '<th class="num">A</th>' : '') +
+    '<th class="num">HT</th><th class="num">MVP</th><th class="num">YC</th><th class="num">RC</th><th></th>' + (mgr ? '<th></th>' : '') + '</tr>' +
     c.rows.slice().reverse().map(x => { const s = x.s, r = x.r;
       return '<tr><td><b>' + esc(s.title) + '</b>' + (s.live ? ' <span class="pill acc">now</span>' : '') +
         (s.manual ? ' <span class="pill" data-tip="Added by hand">added</span>' : '') + (r.fixed ? ' <span class="pill warn" data-tip="Numbers corrected by a manager">corrected</span>' : '') +
         (s.other ? ' <span class="pill" data-tip="Played in another competition — corrected there">' + esc(s.other) + '</span>' : '') + '</td>' +
       '<td class="pltms">' + ((r.t || []).length ? r.t.map(id => teamChip(s, id)).join('<span class="muted"> → </span>') : '<span class="muted">—</span>') + '</td>' +
-      '<td class="num">' + (+r.P || 0) + '</td><td class="num"><b>' + (+r.G || 0) + '</b></td><td class="num">' + (+r.H || '') + '</td><td class="num">' + (+r.M || '') + '</td>' +
+      '<td class="num">' + (+r.P || 0) + '</td><td class="num"><b>' + (+r.G || 0) + '</b></td>' +
+      (assistOn() || c.A ? '<td class="num">' + (+r.A || '') + '</td>' : '') +
+      '<td class="num">' + (+r.H || '') + '</td><td class="num">' + (+r.M || '') + '</td>' +
       '<td class="num">' + (+r.Y || '') + '</td><td class="num">' + (+r.R || '') + '</td>' +
       '<td>' + (r.C ? '<span class="gstar gtc" style="margin:0" data-tip="Champions">' + CROWN_SVG + '</span>' : '') + (r.S ? ' <span class="plsv" data-tip="Silver Cup">🥈</span>' : '') + '</td>' +
       (mgr ? '<td style="text-align:right">' + (s.other ? '' : '<button class="btn sm" data-sedit="' + esc(key(x)) + '">Edit</button>') + '</td>' : '') + '</tr>'; }).join('') +
@@ -11790,6 +11916,7 @@ function drawLive() {
           (y ? ' <span class="pill warn">' + y + 'Y</span>' : '') + (r ? ' <span class="pill bad">R</span>' : '') + availPill(pl.personId) + '</span>' +
           (locked ? '' :
           '<button class="btn sm ok" data-ev="goal|' + which + '|' + pl.personId + '">Goal</button>' +
+          (assistOn() ? '<button class="btn sm ast" data-ev="assist|' + which + '|' + pl.personId + '">Assist</button>' : '') +
           '<button class="btn sm" style="background:rgba(255,210,77,.15);border-color:rgba(255,210,77,.5)" data-ev="yellow|' + which + '|' + pl.personId + '">YC</button>' +
           '<button class="btn sm bad" data-ev="red|' + which + '|' + pl.personId + '">RC</button>' +
           '<button class="btn sm injb" data-ev="injury|' + which + '|' + pl.personId + '" aria-label="Injured" data-tip="Injured">' + INJ_ICON + '</button>') + '</div>';
@@ -11803,6 +11930,7 @@ function drawLive() {
             (g ? ' <span class="pill ok goalcount">' + BALL + g + '</span>' : '') + '</span>' +
           (locked ? '' :
           '<button class="btn sm ok" data-ev="goal|' + which + '|' + pid + '">Goal</button>' +
+          (assistOn() ? '<button class="btn sm ast" data-ev="assist|' + which + '|' + pid + '">Assist</button>' : '') +
           '<button class="btn sm" style="background:rgba(255,210,77,.15);border-color:rgba(255,210,77,.5)" data-ev="yellow|' + which + '|' + pid + '">YC</button>' +
           '<button class="btn sm bad" data-ev="red|' + which + '|' + pid + '">RC</button>') + '</div>';
       }).join('') +
@@ -11898,9 +12026,9 @@ function drawLive() {
           return '<div class="evcol ' + which + '"><div class="evhd">' + crest(tid, 'sm') + esc(teamName(tid)) + '</div>' +
             (mine.length ? mine.map(e => '<div class="evrow">' +
               '<span class="min">' + e.minute + "'" + (e.et ? ' <span class="pill aetp">ET</span>' : '') + '</span>' +
-              '<span class="pill ' + (e.type === 'goal' ? 'ok' : e.type === 'own' ? 'ok' : e.type === 'yellow' ? 'warn' :
+              '<span class="pill ' + (e.type === 'goal' ? 'ok' : e.type === 'own' ? 'ok' : e.type === 'assist' ? 'astp' : e.type === 'yellow' ? 'warn' :
                 e.type === 'red' ? 'bad' : e.type === 'injury' ? 'injp' : '') + '">' +
-              ({ goal: 'GOAL', own: 'OWN GOAL', yellow: 'YELLOW', red: 'RED', injury: INJ_ICON + ' INJURY' }[e.type] || e.type) + '</span>' +
+              ({ goal: 'GOAL', own: 'OWN GOAL', assist: 'ASSIST', yellow: 'YELLOW', red: 'RED', injury: INJ_ICON + ' INJURY' }[e.type] || e.type) + '</span>' +
               '<span class="evnm">' + esc(e.personId ? liveName(f, e.personId) : 'Unattributed') + '</span>' +
               (f.status !== 'final' || isMgr() ? '<button class="btn sm bad" data-evdel="' + e.id + '">×</button>' : '') +
               '</div>').join('') : '<div class="evnone">—</div>') + '</div>';
@@ -12073,6 +12201,16 @@ const shownScore = f => f.status === 'final' ? { h: f.homeGoals || 0, a: f.awayG
    weeks out are set they carry a warning everywhere their name is listed,
    and the Teams tab flags it; once set, they show as out until they are due
    back. p.injury = { at: date, weeks, fid (the match, if it happened in one) }. */
+/* TWO ARROWS PASSING. Rachão is the one competition where the sides are not
+   the point — they are re-cut every week so the games stay even — so moving
+   somebody across is an ordinary Thursday job and not a correction. It gets
+   a button of its own on the squad row rather than three taps through Edit,
+   and only there: in a league, a player changing teams mid-season is a
+   transfer and deserves the longer road. */
+const SWAP_ICON = '<i class="swapic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+  'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path d="M4 8h13"/><path d="M13 4l4 4-4 4"/>' +
+  '<path d="M20 16H7"/><path d="M11 12l-4 4 4 4"/></svg></i>';
 const INJ_ICON = '<i class="injic" aria-hidden="true"><svg viewBox="0 0 24 24">' +
   '<rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="#e3262d" stroke="#9e1218" stroke-width="1.2"/>' +
   '<rect x="3" y="2.8" width="18" height="8.4" rx="4.2" fill="#fff" opacity=".16"/>' +
@@ -13789,6 +13927,21 @@ function renderStats() {
   const ht = hatMap();
   const sc = scorerTable().filter(r => r.personId);       // unnamed goals count for teams, not in this list
   const scTop = sc.slice(0, 10), scBest = bootTop(sc), scPlace = bootPlaces(scTop);
+  // the passers, when the competition counts them
+  const asts = assistTable(), aCard = $('assistCard');
+  if (aCard) {
+    aCard.hidden = !assistOn();
+    if (assistOn()) $('assistTbl').innerHTML =
+      '<tr><th class="num">#</th><th>Player</th><th class="hs">Team</th><th class="num">Played</th>' +
+      '<th class="num">Assists</th><th class="num hs">Per match</th></tr>' +
+      (asts.length ? asts.slice(0, 10).map((r, i) => '<tr><td class="num">' + (i + 1) + '</td>' +
+        '<td>' + plLink(r.personId, esc(r.name)) + '</td>' +
+        '<td class="small muted hs">' + crest(r.teamId) + esc(teamName(r.teamId)) + '</td>' +
+        '<td class="num">' + attendCount(r.personId) + '</td>' +
+        '<td class="num"><b>' + r.assists + '</b></td>' +
+        '<td class="num hs">' + (attendCount(r.personId) ? (r.assists / attendCount(r.personId)).toFixed(1) : '—') + '</td></tr>').join('')
+        : '<tr><td colspan="6" class="muted">No assists logged yet.</td></tr>');
+  }
   $('scorerTbl').innerHTML = '<tr><th class="num">#</th><th>Player</th><th class="hs">Team</th><th class="num">Played</th><th class="num">Goals</th><th class="num hs">HT</th><th class="num hs">Per match</th></tr>' +
     (sc.length ? scTop.map((r, i) => '<tr><td class="num">' + (bootHas(r, scBest) ? BOOT_ICON : scPlace[i]) + '</td><td>' +
       (bootHas(r, scBest) ? '<b>' + plLink(r.personId, esc(r.name)) + '</b>' : plLink(r.personId, esc(r.name))) + '</td>' +
@@ -14275,6 +14428,7 @@ function renderSettings() {
   $('stClient').placeholder = leagueName(activeLeague());
   $('stReportSub').placeholder = DB.season.name || '';
   $('stBoot').checked = bootOn();
+  $('stAssist').checked = !!DB.season.assists;
   $('stSimple').checked = simpleComp();
   $('stNoSilver').checked = !!DB.season.noSilver;
   $('st3rd').checked = !!DB.finals3rd;
@@ -14346,6 +14500,7 @@ $('btnSaveSettings').onclick = () => {
       : 'this cannot be blank') + '. Nothing was saved.', 'bad');
   }
   if ($('stBoot').checked) delete DB.season.noBoot; else DB.season.noBoot = true;
+  if ($('stAssist').checked) DB.season.assists = true; else delete DB.season.assists;
   if ($('stSimple').checked) DB.season.simple = true; else delete DB.season.simple;
   if ($('stNoSilver').checked) DB.season.noSilver = true; else delete DB.season.noSilver;
   if ($('st3rd').checked !== !!DB.finals3rd) set3rd($('st3rd').checked);
@@ -20188,7 +20343,7 @@ function flashGoal(which) {
 /* Stamped as the file is published. Two devices quietly running different
    builds is the hardest kind of fault to see from the outside — one of them
    behaves, the other does not, and nothing on either screen says why. */
-const BUILD = '29 Nov 11:22 · 14ee251'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
+const BUILD = '29 Nov 11:35 · 073d3f9'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
 const ROLE_KEY = 'futsal.role';
 /* The PIN is asked for once and then not again for five minutes, so a
    refresh — or a phone reloading the page from under you — walks straight
