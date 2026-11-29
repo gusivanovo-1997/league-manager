@@ -19448,8 +19448,37 @@ $('pubScript').onclick = async () => {
   if (!requireOwner('The setup script')) return;
   if (!pubCfg().key) { DB.publish = Object.assign(pubCfg(), { key: pubKeyNew() }); if (save() === false) return; }
   const src = appsLiveScript(pubCfg().key);
-  if (await copyPlain(src)) toast('Setup script copied — paste it into a new project at script.google.com.', 'ok');
-  else { download('league-manager-live-page-script.txt', src); toast('Copy was blocked, so the script was downloaded instead.', 'ok'); }
+  const had = !!pubCfg().url;                 // there is already a web app behind this league
+  const ok = await copyPlain(src);
+  if (!ok) download('league-manager-live-page-script.txt', src);
+  /* THE SECOND TIME IS NOT THE FIRST TIME, and this is the moment the two
+     get confused. "Paste it into a new project" is right once and wrong for
+     ever after: a new project, or Deploy > New deployment on the old one,
+     mints a NEW /exec — so the link every player has saved stops being the
+     one the tool is writing to, and the next update has to be handed out
+     all over again. Updating an existing deployment in place keeps the
+     address it already has. So when there is an address already, the steps
+     that keep it are put on the screen rather than in a toast that is gone
+     before the other tab has opened. */
+  if (!had) { toast(ok ? 'Setup script copied — paste it into a new project at script.google.com.'
+    : 'Copy was blocked, so the script was downloaded instead.', 'ok'); return; }
+  modal('Updating the web app — keep the same link', '' +
+    '<div class="note ok" style="margin:0 0 11px">' + (ok ? 'The script is on your clipboard.' : 'Copy was blocked, so the script was downloaded instead.') +
+      ' Your players’ link does <b>not</b> change — as long as you update the deployment you already have ' +
+      'rather than making a new one.</div>' +
+    '<ol class="small" style="line-height:1.95;margin:0;padding-left:18px">' +
+      '<li>Open your project at <span class="mono">script.google.com</span>.</li>' +
+      '<li>Select everything in the editor and <b>paste over it</b>.</li>' +
+      '<li><b>Deploy</b> → <b>Manage deployments</b> — <i>not</i> New deployment.</li>' +
+      '<li>Press the <b>pencil</b> (Edit) on the deployment that is listed.</li>' +
+      '<li><b>Version</b> → <b>New version</b>, then <b>Deploy</b>.</li>' +
+    '</ol>' +
+    '<div class="note warn" style="margin:11px 0 0"><b>Deploy → New deployment</b> is the one to avoid. ' +
+      'It makes a second web app with a different <span class="mono">/exec</span>, and the link your players ' +
+      'already have would go on showing the old page for ever.</div>' +
+    '<div class="small muted" style="margin-top:9px">This link stays as it is:<br>' +
+      '<span class="mono" style="word-break:break-all">' + esc(pubCfg().url) + '</span></div>',
+    [{ label: 'Done', cls: 'accent' }]);
 };
 $('pubPreview').onclick = () => {
   const html = publicPageHtml().split('%%VER%%').join('preview').split('%%AT%%').join(new Date().toISOString());
@@ -20368,7 +20397,7 @@ function flashGoal(which) {
 /* Stamped as the file is published. Two devices quietly running different
    builds is the hardest kind of fault to see from the outside — one of them
    behaves, the other does not, and nothing on either screen says why. */
-const BUILD = '29 Nov 11:56 · bcab3b7'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
+const BUILD = '29 Nov 12:03 · 006dfcf'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
 const ROLE_KEY = 'futsal.role';
 /* The PIN is asked for once and then not again for five minutes, so a
    refresh — or a phone reloading the page from under you — walks straight
