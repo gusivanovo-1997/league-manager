@@ -4686,7 +4686,7 @@ function renderAttend() {
           '<span class="nm">' + esc(personName(pl.personId)) + (pl.gk ? ' <span class="pill acc">GK</span>' : '') +
             (pl.captain ? ' <span class="pill warn">C</span>' : '') + '</span>' +
           '<span class="small' + (un && !here ? ' unavw' : ' muted') + '" data-tip="' + (un ? esc(un.why) : '') + '">' +
-            (here ? 'here' : un ? esc(un.word) : '') + '</span></div>';
+            (here ? 'here' : un ? esc(un.word) : '') + '</span>' + swapBtn(tid, pl.personId) + '</div>';
       }).join('') : '<div class="empty">No players in this squad.</div>') +
       guestsIn(f, tid).map(pid => '<div class="plyrbtn" data-attrow="' + f.id + '|' + pid + '">' +
         '<button class="att on" aria-pressed="true" aria-label="' + esc(personName(pid)) + ' is here — tap to take the guest off"></button>' +
@@ -4738,6 +4738,7 @@ function renderAttend() {
     renderAttend();
     liveTicker();
   });
+  bindSwap($('attBody'));
   $('attBody').querySelectorAll('[data-addguest]').forEach(b => b.onclick = () => askGuest(...b.dataset.addguest.split('|')));
   $('attBody').querySelectorAll('[data-gofin]').forEach(a => a.onclick = e => { e.preventDefault(); go('finance'); });
 }
@@ -8148,8 +8149,7 @@ function renderTeams() {
         (assistOn() ? '<td class="num">' + (allEvents().filter(e => e.type === 'assist' && e.personId === pl.personId).length || '') + '</td>' : '') +
         '<td class="num">' + (ht[pl.personId] || '') + '</td><td class="num">' + y + '</td>' +
         (isMgr() ? '<td style="width:' + (isSeries() ? 232 : 190) + 'px;text-align:right;white-space:nowrap">' +
-          (isSeries() ? '<button class="btn sm swapb" data-pswap="' + t.id + '|' + pl.personId + '" ' +
-            'aria-label="Move to another side" data-tip="Move to another side">' + SWAP_ICON + '</button> ' : '') +
+          (isSeries() ? swapBtn(t.id, pl.personId) + ' ' : '') +
           '<button class="btn sm injb" data-inj="' + pl.personId + '" aria-label="Injury" data-tip="Injury">' + INJ_ICON + '</button> <button class="btn sm" data-pedit="' + t.id + '|' + pl.personId + '">Edit</button> ' +
           '<button class="btn sm bad" data-prem="' + t.id + '|' + pl.personId + '">Remove</button></td>' : '') +
         '</tr>';
@@ -8193,35 +8193,7 @@ function renderTeams() {
         tt.name = n; tt.colour = $('tc').value; tt.colour2 = $('tc2').value; save(); render();
       } }]);
   });
-  /* MOVING SOMEBODY ACROSS, on a rachão night. The squad entry itself is
-     carried over — the number, whether they keep the gloves — because it is
-     the same player on a different side and not a new signing. The captain's
-     band does not travel: it belonged to the side they have left. */
-  $('teamList').querySelectorAll('[data-pswap]').forEach(b => b.onclick = () => {
-    const [tid, pid] = b.dataset.pswap.split('|');
-    const from = team(tid);
-    const others = DB.teams.filter(x => x.id !== tid);
-    if (!from || !others.length) { toast('There is no other side to move them to.', 'bad'); return; }
-    modal('Move ' + personName(pid),
-      '<div class="field"><label>To which side?</label><select id="swTo">' +
-        others.map(x => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') +
-      '</select></div>' +
-      '<div class="small muted">Rachão sides are re-cut week to week, so this is an ordinary move and not a ' +
-        'correction. It is written on ' + esc(personName(pid)) + '’s record with today’s date — ' +
-        'their page keeps every one of them under <b>Team moves</b>.</div>',
-      [{ label: 'Cancel' }, { label: 'Move', cls: 'accent', fn: () => {
-        const f0 = team(tid), dest = team($('swTo').value);
-        if (!f0 || !dest) { toast('That side was changed in the other window — try again.', 'bad'); return; }
-        const pl = (f0.players || []).find(x => x.personId === pid);
-        if (!pl) { toast('They are no longer in that squad.', 'bad'); return; }
-        f0.players = f0.players.filter(x => x.personId !== pid);
-        pl.captain = false;
-        dest.players.push(pl);
-        logMove(pid, tid, dest.id);
-        save(); render();
-        toast(personName(pid) + ' — now with ' + dest.name + '.', 'ok');
-      } }]);
-  });
+  bindSwap($('teamList'));
   $('teamList').querySelectorAll('[data-prem]').forEach(b => b.onclick = () => {
     const [tid, pid] = b.dataset.prem.split('|');
     const t = team(tid);
@@ -11919,7 +11891,8 @@ function drawLive() {
           (assistOn() ? '<button class="btn sm ast" data-ev="assist|' + which + '|' + pl.personId + '">Assist</button>' : '') +
           '<button class="btn sm" style="background:rgba(255,210,77,.15);border-color:rgba(255,210,77,.5)" data-ev="yellow|' + which + '|' + pl.personId + '">YC</button>' +
           '<button class="btn sm bad" data-ev="red|' + which + '|' + pl.personId + '">RC</button>' +
-          '<button class="btn sm injb" data-ev="injury|' + which + '|' + pl.personId + '" aria-label="Injured" data-tip="Injured">' + INJ_ICON + '</button>') + '</div>';
+          '<button class="btn sm injb" data-ev="injury|' + which + '|' + pl.personId + '" aria-label="Injured" data-tip="Injured">' + INJ_ICON + '</button>' +
+          swapBtn(tid, pl.personId)) + '</div>';
       }).join('') : '<div class="empty">No players in this squad.</div>') +
       (simpleComp() ? [] : guestsIn(f, tid)).map(pid => {
         const g = (f.events || []).filter(e => !e.adj && e.type === 'goal' && e.personId === pid).length;
@@ -12052,6 +12025,7 @@ function drawLive() {
   // every button acts on the fixture as it is when tapped
   const cur = () => { const fx = fxNow(f); if (!fx) { toast('That match is no longer there.', 'bad'); drawLive(); } return fx; };
 
+  bindSwap($('liveBody'));
   $('liveBody').querySelectorAll('[data-ev]').forEach(b => b.onclick = () => {
     const [type, which, pid] = b.dataset.ev.split('|');
     const fx = cur(); if (fx) addEvent(fx, type, which, pid || null);
@@ -12211,6 +12185,49 @@ const SWAP_ICON = '<i class="swapic" aria-hidden="true"><svg viewBox="0 0 24 24"
   'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
   '<path d="M4 8h13"/><path d="M13 4l4 4-4 4"/>' +
   '<path d="M20 16H7"/><path d="M11 12l-4 4 4 4"/></svg></i>';
+/* One button, one question, wherever a squad is on the screen: the team
+   page, the two squads under the open match, and the attendance sheet. A
+   rachão night is run from the live screen with the sides being argued
+   about at the touchline, so making somebody go back to Teams to move a
+   player was asking them to leave the match to do it. */
+const swapBtn = (tid, pid) => isSeries() && isMgr()
+  ? '<button class="btn sm swapb" data-pswap="' + esc(tid) + '|' + esc(pid) + '" ' +
+    'aria-label="Move to another side" data-tip="Move to another side">' + SWAP_ICON + '</button>' : '';
+function swapPlayer(tid, pid) {
+  const from = team(tid), others = DB.teams.filter(x => x.id !== tid);
+  if (!from || !others.length) { toast('There is no other side to move them to.', 'bad'); return; }
+  modal('Move ' + personName(pid),
+    '<div class="field"><label>To which side?</label><select id="swTo">' +
+      others.map(x => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') +
+    '</select></div>' +
+    '<div class="small muted">Rachão sides are re-cut week to week, so this is an ordinary move and not a ' +
+      'correction. It is written on ' + esc(personName(pid)) + '’s record with today’s date — ' +
+      'their page keeps every one of them under <b>Team moves</b>.</div>',
+    [{ label: 'Cancel' }, { label: 'Move', cls: 'accent', fn: () => {
+      const f0 = team(tid), dest = team($('swTo').value);
+      if (!f0 || !dest) { toast('That side was changed in the other window — try again.', 'bad'); return; }
+      const pl = (f0.players || []).find(x => x.personId === pid);
+      if (!pl) { toast('They are no longer in that squad.', 'bad'); return; }
+      f0.players = f0.players.filter(x => x.personId !== pid);
+      pl.captain = false;                 // the band belonged to the side they have left
+      dest.players.push(pl);
+      logMove(pid, tid, dest.id);
+      save(); render();
+      /* Neither of these goes through render(): the open match draws itself
+         and the sheet is its own view, so both are told by hand. */
+      if (currentView === 'live') drawLive();
+      if (currentView === 'attend') renderAttend();
+      toast(personName(pid) + ' — now with ' + dest.name + '.', 'ok');
+    } }]);
+}
+/* The attendance row is a button in its own right — the whole line ticks
+   somebody in — so the press has to stop here rather than carrying on and
+   marking them present on the way out. */
+const bindSwap = root => (root || document).querySelectorAll('[data-pswap]').forEach(b => b.onclick = e => {
+  if (e && e.stopPropagation) e.stopPropagation();
+  const [tid, pid] = b.dataset.pswap.split('|');
+  swapPlayer(tid, pid);
+});
 const INJ_ICON = '<i class="injic" aria-hidden="true"><svg viewBox="0 0 24 24">' +
   '<rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="#e3262d" stroke="#9e1218" stroke-width="1.2"/>' +
   '<rect x="3" y="2.8" width="18" height="8.4" rx="4.2" fill="#fff" opacity=".16"/>' +
@@ -20343,7 +20360,7 @@ function flashGoal(which) {
 /* Stamped as the file is published. Two devices quietly running different
    builds is the hardest kind of fault to see from the outside — one of them
    behaves, the other does not, and nothing on either screen says why. */
-const BUILD = '29 Nov 11:39 · 51de37c'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
+const BUILD = '29 Nov 11:49 · 15a0a52'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
 const ROLE_KEY = 'futsal.role';
 /* The PIN is asked for once and then not again for five minutes, so a
    refresh — or a phone reloading the page from under you — walks straight
