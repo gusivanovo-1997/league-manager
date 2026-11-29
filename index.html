@@ -15978,6 +15978,7 @@ function appsScriptSource(to, key, title) {
       'in the League Manager, open Sign-up link and press \\"Put the form on the link\\".");',
     '  return HtmlService.createHtmlOutput(f.getBlob().getDataAsString("UTF-8"))',
     '    .setTitle(PropertiesService.getScriptProperties().getProperty("TITLE") || "Registration")',
+    '    .setFaviconUrl("https://gusivanovo-1997.github.io/league-manager/icon-192.png")',
     '    .addMetaTag("viewport", "width=device-width, initial-scale=1");',
     '}'
   ].join('\n');
@@ -18185,6 +18186,13 @@ function appsLiveScript(key) {
     '  if (e && e.parameter && e.parameter.check) return json_({ ok: true, v: 4, ver: version() });',
     '  return HtmlService.createHtmlOutput(page_())',
     '    .setTitle(PropertiesService.getScriptProperties().getProperty("TITLE") || "League Manager")',
+    // THE BALL ON THE TAB, instead of Google's own mark. A page served from
+    // script.google.com wears Apps Script's icon unless it is told otherwise,
+    // so a player with the league open among six other tabs is looking for
+    // Google's palette rather than for us. The icon is the one the published
+    // site already serves, so there is nothing extra to host and it follows
+    // the mark whenever the mark changes.
+    '    .setFaviconUrl("https://gusivanovo-1997.github.io/league-manager/icon-192.png")',
     '    .addMetaTag("viewport", "width=device-width, initial-scale=1");',
     '}',
     '',
@@ -20360,7 +20368,7 @@ function flashGoal(which) {
 /* Stamped as the file is published. Two devices quietly running different
    builds is the hardest kind of fault to see from the outside — one of them
    behaves, the other does not, and nothing on either screen says why. */
-const BUILD = '29 Nov 11:49 · 15a0a52'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
+const BUILD = '29 Nov 11:56 · bcab3b7'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
 const ROLE_KEY = 'futsal.role';
 /* The PIN is asked for once and then not again for five minutes, so a
    refresh — or a phone reloading the page from under you — walks straight
