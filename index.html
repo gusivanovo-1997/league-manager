@@ -2406,6 +2406,36 @@ tspan.gstar{fill:var(--gold)}
    markup and visible on the screen. Two classes do it, and both hold
    something that is somebody's and not everybody's. */
 .row[hidden],.dact[hidden]{display:none}
+/* WHICH MATCH THIS IS, on the board itself: the date, the kick-off and the
+   court, between the two crests where the eye already is. On a phone the
+   clock drops below the two sides, so the line goes with it — directly
+   under them and still centred between them. */
+.clock .whenline{font-size:calc(11px * var(--fs));color:var(--dim);letter-spacing:.6px;margin-bottom:5px}
+/* THE LOG, ONE COLUMN PER SIDE. The two face each other across the middle,
+   the home side's lines running right and the away side's left — the same
+   way the Results card has always laid a match out, so the two read alike.
+   On a phone they stack and both run left, because a column 150 points wide
+   with its text pushed to the right edge is a column nobody can read. */
+.evcols{display:grid;grid-template-columns:1fr 1fr;gap:2px 18px}
+.evcol{min-width:0}
+.evhd{display:flex;align-items:center;gap:6px;font-size:calc(11px * var(--fs));letter-spacing:.8px;
+  text-transform:uppercase;color:var(--dim);padding-bottom:5px;border-bottom:1px solid var(--line)}
+.evcol.h .evhd,.evcol.h .evrow{flex-direction:row-reverse;text-align:right}
+.evcol .evnm{flex:1;min-width:0;overflow-wrap:anywhere}
+.evnone{color:var(--dim);padding:7px 0;font-size:calc(12px * var(--fs))}
+@media (max-width:560px){
+  .evcols{grid-template-columns:1fr;gap:12px}
+  .evcol.h .evhd,.evcol.h .evrow{flex-direction:row;text-align:left}
+}
+/* THE LIST OF WHAT IS LEFT TO PLAY. The day written across it wherever the
+   date turns over, and the court beside the kick-off on every line, because
+   two matches at 19:00 are side by side and not one after the other. */
+.nxday{display:flex;align-items:baseline;gap:9px;margin:14px 0 7px;
+  font-size:calc(11px * var(--fs));letter-spacing:1.6px;text-transform:uppercase;color:var(--accent)}
+.nxday:first-child{margin-top:0}
+.nxday span{letter-spacing:.4px;text-transform:none;color:var(--dim);font-weight:400}
+.nxday::after{content:'';flex:1;height:1px;background:var(--line)}
+.nxm .nxt i{display:block;font-style:normal;font-size:.88em;opacity:.8}
 /* ── THE STRIP LOSES A ROW ──
    On a phone the rail was four stacked bands: the mark, the league button,
    the tabs, and a band carrying nothing but five small controls. Those five
@@ -11653,7 +11683,15 @@ function koBanner(f) {
    played, in the order they kick off, each one a button that opens it. */
 function drawNextUp() {
   const left = DB.fixtures.filter(x => x.status !== 'final' && !isOff(x));
-  const when = x => (x.date || '9999-99-99') + ' ' + (x.time || '99:99');
+  /* THE ORDER THE EVENING IS RUN IN. Kick-off, then court — and the court
+     matters as much as the clock does, because two matches at 19:00 are not
+     one after the other, they are side by side, and a referee reading a
+     list that puts them in the order they happened to be drawn has to work
+     out which one is his. A match with no court or no time sorts last
+     rather than first, so an unscheduled one cannot push itself to the top
+     of the night. */
+  const when = x => (x.date || '9999-99-99') + ' ' + (x.time || '99:99') + ' ' +
+    String(x.court || '').padStart(4, '0');
   left.sort((a, b) => when(a).localeCompare(when(b)) || String(a.id).localeCompare(String(b.id)));
   if (!left.length) {
     liveHTML('<div class="card"><div class="empty">' +
@@ -11661,24 +11699,36 @@ function drawNextUp() {
       '</div></div>');
     return;
   }
-  // the next round, whole: the matches a referee is choosing between tonight
-  const k = roundKey(left[0]);
-  const night = left.filter(x => roundKey(x) === k);
-  const title = (k === 'SEMI' ? 'Semi-finals' : k === 'FINAL' ? 'Finals'
-      : isWorld() || isSeries() ? rdName(+k.slice(1)) : 'Round ' + k.slice(1)) +
-    (night[0].date ? '<span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0"> &mdash; ' +
-      esc(fmtDate(night[0].date)) + '</span>' : '');
+  /* EVERY MATCH STILL TO PLAY, not only the next round. The round was the
+     wrong thing to cut the list at: a night can hold two of them, a cup
+     round can run over two nights, and a referee who had the one after this
+     was told to go and use the picker. The day is what a night actually is,
+     so the list runs straight down in kick-off order with the day written
+     across it whenever it turns over — the same list whatever the
+     competition is, because a draw is a draw. */
+  const dayOf = x => x.date || '';
+  const rd = x => { const k = roundKey(x);
+    return k === 'SEMI' ? 'Semi-finals' : k === 'FINAL' ? 'Finals'
+      : isWorld() || isSeries() ? rdName(+k.slice(1)) : 'Round ' + k.slice(1); };
   const side = id => '<span class="nxs">' + crest(id, 'sm') + esc(teamName(id)) + '</span>';
-  liveHTML('<div class="card" data-nostar><h3>' + title + '</h3>' +
-    '<div class="small muted" style="margin:-4px 0 11px">Tap the match you are refereeing.</div>' +
-    night.map(x => '<button class="nxm" data-open="' + x.id + '">' +
-      '<span class="nxt">' + esc(x.time || '—') + '</span>' +
-      '<span class="nxp">' + side(x.homeId) + '<i class="nxv">v</i>' + side(x.awayId) + '</span>' +
-      (x.status === 'live' ? '<span class="pill bad nxgo">live</span>'
-        : '<span class="nxgo">Open</span>') +
-    '</button>').join('') +
-    (left.length > night.length ? '<div class="small muted" style="margin-top:9px">' +
-      plural(left.length - night.length, 'later match', 'later matches') + ' — use the picker above.</div>' : '') +
+  let day = null;
+  liveHTML('<div class="card" data-nostar><h3>Still to play' +
+      '<span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0"> &mdash; ' +
+      plural(left.length, 'match', 'matches') + '</span></h3>' +
+    '<div class="small muted" style="margin:-4px 0 11px">Tap the match you are refereeing. In kick-off order, court by court.</div>' +
+    left.map(x => {
+      const d = dayOf(x);
+      const head = d === day ? '' : (day = d,
+        '<div class="nxday">' + esc(d ? fmtDate(d) : 'No date yet') +
+          '<span>' + esc(rd(x)) + '</span></div>');
+      return head + '<button class="nxm" data-open="' + x.id + '">' +
+        '<span class="nxt">' + esc(x.time || '—') +
+          (x.court ? '<i>ct ' + esc(x.court) + '</i>' : '') + '</span>' +
+        '<span class="nxp">' + side(x.homeId) + '<i class="nxv">v</i>' + side(x.awayId) + '</span>' +
+        (x.status === 'live' ? '<span class="pill bad nxgo">live</span>'
+          : '<span class="nxgo">Open</span>') +
+      '</button>';
+    }).join('') +
     '</div>');
   $('liveBody').querySelectorAll('[data-open]').forEach(b => b.onclick = () => openLive(b.dataset.open));
 }
@@ -11769,7 +11819,16 @@ function drawLive() {
       '<div class="tm"><div class="nm">' + crest(f.homeId, 'sb') + esc(teamName(f.homeId)) + '</div>' +
         '<div class="tmbar" style="background:' + esc((team(f.homeId) || {}).colour || '#8a93ad') + '"></div>' +
         '<div class="sc">' + shown.h + '</div>' + foulBox('h') + '</div>' +
-      '<div class="clock">' + (clockEdit
+      '<div class="clock">' +
+        /* WHICH MATCH THIS IS. The board says who and what the score is, and
+           said nothing at all about when or where — so a referee running
+           three courts had to go back to the picker to check he had opened
+           the right one. It sits between the two crests, above the clock,
+           where the eye already is. */
+        '<div class="whenline">' + esc(f.date ? fmtDate(f.date) : 'No date') +
+          (f.time ? ' · ' + esc(f.time) : '') +
+          (f.court ? ' · Court ' + esc(f.court) : '') + '</div>' +
+        (clockEdit
         ? '<div class="clockset"><input id="clockIn" inputmode="numeric" autocomplete="off" value="' + mmss(left) + '" ' +
             'aria-label="Time left in this period, minutes:seconds">' +
           '<div class="row" style="justify-content:center;gap:5px;margin-top:6px">' +
@@ -11821,13 +11880,33 @@ function drawLive() {
       (f.status !== 'final' || isMgr() ? '<button class="btn sm" id="btnUndo">Undo last</button>' +
         '<button class="btn ok" id="btnFinal">' + (f.status === 'final' ? 'Update result' : 'Finalise result') +
         '</button>' : '<span class="pill ok">result confirmed</span>') + '</div>' +
-      (evs.length ? evs.map(e => '<div class="evrow"><span class="min">' + e.minute + "'" + (e.et ? ' <span class="pill aetp">ET</span>' : '') + '</span>' +
-        '<span class="pill ' + (e.type === 'goal' ? 'ok' : e.type === 'yellow' ? 'warn' : e.type === 'red' ? 'bad' : e.type === 'injury' ? 'injp' : '') + '">' +
-        ({ goal: 'GOAL', own: 'OWN GOAL', yellow: 'YELLOW', red: 'RED', injury: INJ_ICON + ' INJURY' }[e.type] || e.type) + '</span>' +
-        '<span style="flex:1">' + esc(e.personId ? liveName(f, e.personId) : 'Unattributed') + '</span>' +
-        '<span class="muted small">' + esc(teamName(e.teamId)) + '</span>' +
-        (f.status !== 'final' || isMgr() ? '<button class="btn sm bad" data-evdel="' + e.id + '">×</button>' : '') +
-        '</div>').join('')
+      /* THE LOG, UNDER THE SIDE IT BELONGS TO. One list with the team's name
+         written at the end of every line made a referee read the name to
+         know whose goal it was — on the one screen where the two sides are
+         already laid out left and right, and where he is looking for his
+         own side's last card with a whistle in his mouth. Two columns, the
+         home side on the left under its own banner and the away side on the
+         right, and the name at the end of the line is not needed any more.
+         Whose column an event goes in is settled the way the Results card
+         has always settled it, so the match reads the same in both places:
+         the side that SCORED, which puts an own goal under the side it was
+         given to rather than the side that put it in. */
+      (evs.length ? (() => {
+        const col = (tid, other, which) => {
+          const mine = evs.filter(e => e.type === 'own' ? e.teamId === other : e.teamId === tid)
+            .sort((a, b) => (a.minute || 0) - (b.minute || 0) || (a.seq || 0) - (b.seq || 0));
+          return '<div class="evcol ' + which + '"><div class="evhd">' + crest(tid, 'sm') + esc(teamName(tid)) + '</div>' +
+            (mine.length ? mine.map(e => '<div class="evrow">' +
+              '<span class="min">' + e.minute + "'" + (e.et ? ' <span class="pill aetp">ET</span>' : '') + '</span>' +
+              '<span class="pill ' + (e.type === 'goal' ? 'ok' : e.type === 'own' ? 'ok' : e.type === 'yellow' ? 'warn' :
+                e.type === 'red' ? 'bad' : e.type === 'injury' ? 'injp' : '') + '">' +
+              ({ goal: 'GOAL', own: 'OWN GOAL', yellow: 'YELLOW', red: 'RED', injury: INJ_ICON + ' INJURY' }[e.type] || e.type) + '</span>' +
+              '<span class="evnm">' + esc(e.personId ? liveName(f, e.personId) : 'Unattributed') + '</span>' +
+              (f.status !== 'final' || isMgr() ? '<button class="btn sm bad" data-evdel="' + e.id + '">×</button>' : '') +
+              '</div>').join('') : '<div class="evnone">—</div>') + '</div>';
+        };
+        return '<div class="evcols">' + col(f.homeId, f.awayId, 'h') + col(f.awayId, f.homeId, 'a') + '</div>';
+      })()
         : '<div class="empty">No events yet. Tap a player below as the game runs.</div>') +
     '</div>' +
     // squads under the log, so the log grows downward into the screen rather
@@ -20109,7 +20188,7 @@ function flashGoal(which) {
 /* Stamped as the file is published. Two devices quietly running different
    builds is the hardest kind of fault to see from the outside — one of them
    behaves, the other does not, and nothing on either screen says why. */
-const BUILD = '29 Nov 10:09 · a9033c5'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
+const BUILD = '29 Nov 11:22 · 14ee251'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
 const ROLE_KEY = 'futsal.role';
 /* The PIN is asked for once and then not again for five minutes, so a
    refresh — or a phone reloading the page from under you — walks straight
