@@ -1,4 +1,16 @@
 <!doctype html>
+<!--
+  Outfielder Leagues
+  Copyright © 2026 Outfielder Co. All rights reserved.
+
+  Proprietary. No licence is granted. Being able to read this file does not
+  grant any right to use it: a web page has to hand its source to a browser
+  in order to run, which is a technical necessity and not permission.
+
+  Copying, modifying, redistributing, hosting or reusing any part of this
+  code is prohibited without the prior written permission of Outfielder Co.
+  See the LICENSE file. Enquiries: outfielderco.com
+-->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -15058,6 +15070,7 @@ $('btnPreviewForm').onclick = () => {
 function buildForm(cfg) {
   const J = JSON.stringify(cfg).replace(/</g, '\\u003c');
   return `<!doctype html>
+<!-- Outfielder Leagues — © 2026 Outfielder Co. All rights reserved. Proprietary; no licence is granted. Copying, modifying, redistributing or reusing any part of this page is prohibited without written permission. outfielderco.com -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -15859,6 +15872,10 @@ $('submit').onclick = function(){
 function appsScriptSource(to, key, title) {
   return [
     '/**',
+    ' * Outfielder Leagues — registration endpoint.',
+    ' * Copyright © 2026 Outfielder Co. All rights reserved. Proprietary; no licence',
+    ' * is granted. outfielderco.com',
+    ' *',
     ' * League Manager registration — the form, and the postbox behind it.',
     ' *  1. script.google.com > New project, and replace everything with this.',
     ' *  2. Deploy > New deployment > Web app.',
@@ -17742,7 +17759,9 @@ function publicPageHtml() {
       tabs.map(([k], i) => '<section data-s="' + k + '"' + (i ? ' hidden' : '') + '>' +
         { dash, table, matches, teams: teamsPane, stats, honours }[k] + '</section>').join('') +
     '</main>';
-  return starHtml('<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+  /* The notice travels with the page. This is the file a stranger is most
+     likely to be holding, because it is the one that is handed out. */
+  return starHtml('<!doctype html><!-- Outfielder Leagues — © 2026 Outfielder Co. All rights reserved. Proprietary; no licence is granted. Copying, modifying, redistributing or reusing any part of this page is prohibited without written permission. outfielderco.com --><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(DB.season.name) + '</title>' +
     '<style>' + PUB_CSS + '</style></head><body><div id="app"><!-' + '-APP-->' + app + '<!-' + '-/APP--></div>' +
     // split, so the browser reading THIS page never mistakes them for the end of its own script
@@ -17917,7 +17936,12 @@ function pubClient() {
 function appsLiveScript(key) {
   return [
     '/**',
-    ' * League Manager live page — the "See more" button in the season bulletin.',
+    ' * Outfielder Leagues — live page.',
+    ' * Copyright © 2026 Outfielder Co. All rights reserved. Proprietary; no licence',
+    ' * is granted. Copying, modifying, redistributing or reusing any part of this',
+    ' * script is prohibited without written permission. outfielderco.com',
+    ' *',
+    ' * The "See more" button in the season bulletin points at this.',
     ' *  1. script.google.com > New project, and replace everything with this.',
     ' *  2. Deploy > New deployment > type: Web app.',
     ' *       Execute as: Me      Who has access: Anyone',
@@ -20397,7 +20421,7 @@ function flashGoal(which) {
 /* Stamped as the file is published. Two devices quietly running different
    builds is the hardest kind of fault to see from the outside — one of them
    behaves, the other does not, and nothing on either screen says why. */
-const BUILD = '29 Nov 12:03 · 006dfcf'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
+const BUILD = '29 Nov 13:02 · c799c2b'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
 const ROLE_KEY = 'futsal.role';
 /* The PIN is asked for once and then not again for five minutes, so a
    refresh — or a phone reloading the page from under you — walks straight
