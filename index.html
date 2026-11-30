@@ -2031,6 +2031,24 @@ td.num .gboot,th .gboot{margin:0}
 .crt.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .crt.add{border-style:dashed;color:var(--dim);font-weight:600}
 .crt:disabled{cursor:default}
+/* THE MATCH-NIGHT ACTIONS. Close match, Full screen, Another match and
+   Finish the night are what a referee reaches for between games, so they
+   wear one look — the outlined, heavy ember button Finish the night was
+   given — and read as a set at the top of the screen rather than four
+   different kinds of grey. Finish the night is the one filled in: it ends
+   something, and when a night has been left open it is the next thing to
+   do. */
+.btn.nact{font-weight:800;font-size:calc(14px * var(--fs));padding:8px 16px;
+  border-color:var(--accent);color:var(--accent);background:transparent}
+.btn.nact:hover:not(:disabled){background:rgba(255,138,61,.12)}
+.btn.nact:disabled{border-color:var(--chipline);color:var(--dim)}
+.btn.nact.bad{border-color:rgba(255,107,107,.6);color:#ff9b9b}
+.btn.nact.end{background:var(--grad-btn);border-color:transparent;color:#fff}
+.btn.nact.end:hover:not(:disabled){background:var(--grad-btn);box-shadow:0 12px 28px -12px rgba(255,138,61,.85),var(--e2)}
+.btn.nact.end.due{animation:nightdue 1.6s ease-in-out infinite}
+@keyframes nightdue{50%{box-shadow:0 0 0 4px rgba(255,138,61,.35)}}
+@media (prefers-reduced-motion:reduce){.btn.nact.end.due{animation:none}}
+.courts .btn.nact{padding:5px 14px}
 .pill.guestp{color:#c9a7ff;border-color:rgba(201,167,255,.5);background:rgba(201,167,255,.08)}
 :root[data-theme="light"] .pill.guestp{color:#6b3fc0}
 .pill.goldp{color:var(--gold);border-color:rgba(255,197,61,.55);background:rgba(255,197,61,.1)}
@@ -2882,8 +2900,9 @@ tspan.gstar{fill:var(--gold)}
       <div class="row">
         <select id="liveSel" data-nostar style="max-width:460px"></select>
         <button class="btn accent" id="btnLiveLoad">Open match</button>
-        <button class="btn" id="btnCloseTop" data-tip="Close the open match, or clear one left running">Close match</button>
-        <button class="btn" id="btnFull" data-tip="Put the match on a TV or a projector">Full screen</button>
+        <button class="btn nact" id="btnCloseTop" data-tip="Close the open match, or clear one left running">Close match</button>
+        <button class="btn nact" id="btnFull" data-tip="Put the match on a TV or a projector">Full screen</button>
+        <button class="btn nact end" id="btnNightEnd" hidden>&#10003; Finish the night</button>
         <div class="spacer"></div>
         <span class="muted small" id="liveHint">Referee / scorer mode — tap a player to log the event.</span>
       </div>
@@ -7203,8 +7222,22 @@ function seriesTonight() {
      is today. Never "the earliest night that still has a game on it": that
      is what used to leave the court being drawn for a Thursday a month
      gone, with every draw coming out winner-stays-on from it. */
-  return seriesNights().find(d => !nightShut(d)) || today;
+  /* A night that has gone by with nothing played on it — rained off, the
+     court lost, a week nobody came — is not the night in play. It used to
+     be, because nothing had finished it: the court was then drawn for a
+     date in the past, and every game played that evening was filed under
+     it. Nothing is on it, so passing over it loses nothing. */
+  const playedOn = d => (DB.fixtures || []).some(f => f && f.stage === 'regular' && f.date === d &&
+    f.status === 'final' && !isOff(f));
+  return seriesNights().find(d => !nightShut(d) && !(d < today && !playedOn(d))) || today;
 }
+/* A NIGHT LEFT OPEN. Gone by, games played on it, and nobody pressed Finish
+   — so it is still the night in play, and a week later the court would be
+   drawn from it: winner-stays-on from last week, every game filed under last
+   week's date. Not while its own evening is running (a result in the last
+   few hours), which covers a night that goes past midnight. */
+const seriesStale = date => !!date && date < todayISO() && !(DB.fixtures || []).some(f => f &&
+  f.date === date && f.status === 'final' && Date.now() - (+f.finAt || 0) < NIGHT_HOT);
 /* WHAT COMES ON NEXT.
 
    Nothing played yet: there is nothing to follow on from, so the first
@@ -11636,6 +11669,7 @@ function renderLive() {
       : 'Close match';
   }
   drawLive();
+  paintNightEnd();
 }
 $('btnCloseTop').onclick = () => {
   if (live.id) return closeMatch(DB.fixtures.find(x => x.id === live.id));
@@ -11811,7 +11845,7 @@ function paintCourts(force) {
   /* Shown even with nothing open: coming back to the app and finding no
      sign of the two matches still counting is how one gets forgotten. */
   bar.innerHTML = onHere.map(chip).join('') +
-    (live.id ? '<button type="button" class="crt add" id="btnAddCourt">+ Another match</button>' : '');
+    (live.id ? '<button type="button" class="btn nact" id="btnAddCourt">+ Another match</button>' : '');
   bar.querySelectorAll('[data-crt]').forEach(b => b.onclick = () => {
     if (b.dataset.crt !== live.id) openLive(b.dataset.crt);
   });
@@ -12290,13 +12324,17 @@ function seriesHatCard() {
   /* Drawn, but not while there is a game to play. A clock running anywhere,
      or the match on this very screen not finished yet, means the next one
      is not due — and drawing it would put a second game on the court. */
+  const stale = seriesStale(date);
   const openFx = (DB.fixtures || []).find(f => f && live && f.id === live.id);
   const busy = (DB.fixtures || []).some(f => f && f.status === 'live') ||
     !!(openFx && openFx.status !== 'final');
   const slot = (id, cls) => '<span class="hatslot' + (cls ? ' ' + cls : '') + '" data-slot="' + cls + '">' +
     (id ? crest(id, 'md') + '<b>' + esc(teamName(id)) + '</b>'
         : '<i class="hatq">?</i><b class="muted">&mdash;</b>') + '</span>';
-  const note = nx.mode === 'first'
+  const note = stale
+    ? '<b>' + esc(fmtDate(date)) + ' was never finished.</b> Finish it first &mdash; then tonight\'s court is drawn fresh, ' +
+      'not carried on from it.'
+    : nx.mode === 'first'
     ? 'Nothing played yet &mdash; the first game comes out of the hat.'
     : esc(teamName(nx.stays)) + ' won the last one and stay on. ' +
       (nx.pool.length > 1 ? plural(nx.pool.length, 'side') + ' are owed a game: the hat picks one.'
@@ -12314,7 +12352,7 @@ function seriesHatCard() {
     '</div>' +
     '<div class="small muted hatnote" id="hatNote">' + note + '</div>' +
     '<div class="row" style="margin-top:10px">' +
-      '<button class="btn accent" id="btnHat"' + (busy ? ' disabled' : '') + '>' +
+      '<button class="btn accent" id="btnHat"' + (busy || stale ? ' disabled' : '') + '>' +
         (nx.mode === 'first' ? 'Draw the first game' : 'Draw the next game') + '</button>' +
       (busy ? '<span class="small muted">Finish the match on the court first.</span>' : '') +
     '</div>' +
@@ -12337,7 +12375,31 @@ function seriesHatCard() {
    so what lands is what the rules say and not whatever the last tick of a
    timer happened to hold. */
 let hatSpin = null;
+/* FINISH THE NIGHT, AT THE TOP. On the hat card it sat under the whole
+   match screen — two screens down on a tablet, below the squads and the log
+   — so the one button that ends a round was the one nobody found. It is in
+   the bar with Close match and Full screen now, whatever the screen below
+   is showing, and it is there exactly when the night can be finished. A
+   night left open from an earlier date says which one, and asks for it. */
+function paintNightEnd() {
+  const b = $('btnNightEnd');
+  if (!b) return;
+  let date = null, ok = false;
+  try { if (isSeries()) { date = seriesTonight(); ok = seriesCanClose(date); } } catch (e) { ok = false; }
+  b.hidden = !ok;
+  if (!ok) { b.classList.remove('due'); return; }
+  const stale = seriesStale(date), n = seriesPlayedOn(date).length;
+  // not with a clock still running on it: finishing would set that game aside mid-play
+  const running = (DB.fixtures || []).some(f => f && f.date === date && f.status === 'live' && f.clock && f.clock.running);
+  b.disabled = running;
+  b.classList.toggle('due', stale && !running);
+  b.innerHTML = '&#10003; Finish ' + (stale ? esc(fmtDate(date)) : 'the night');
+  b.setAttribute('data-tip', running ? 'A match is still running — finish it first.' : (stale ? fmtDate(date) + ' was never finished. ' : '') +
+    plural(n, 'game') + ' played. Closes ' + fmtDate(date) + ', lodges the result and brings up the next night.');
+  b.onclick = seriesEndNight;
+}
 function bindSeriesHat() {
+  paintNightEnd();
   const b = $('btnHat');
   if (b) b.onclick = runSeriesHat;
   const e = $('btnHatEnd');
@@ -12362,6 +12424,9 @@ const seriesCanClose = date => !nightShut(date) && !!seriesPlayedOn(date).length
 function seriesEndNight() {
   const date = seriesTonight(), left = seriesLeftOn(date), played = seriesPlayedOn(date);
   if (!seriesCanClose(date)) return toast('Nothing has been played on this night yet.', 'bad');
+  // the button is held while a clock runs; this holds the action too, whatever the button last showed
+  if (left.some(f => f.status === 'live' && f.clock && f.clock.running))
+    return toast('A match is still running — finish it before the night.', 'bad');
   const n0 = nightBoard().find(x => x.date === date) || {};
   const who = (n0.top || []).length ? nameList(n0.top) : null;
   if (!ask('Finish ' + fmtDate(date) + '?\n\n' + plural(played.length, 'game') + ' played' +
@@ -12384,6 +12449,7 @@ function seriesEndNight() {
 function runSeriesHat() {
   if (hatSpin) return;
   const date = seriesTonight(), nx = seriesNext(date);
+  if (seriesStale(date)) return toast(fmtDate(date) + ' was never finished — finish it first.', 'bad');
   if (!nx) return toast('Nothing to draw yet.', 'bad');
   const ids = (DB.teams || []).map(t => t.id);
   const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -21239,11 +21305,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 06:11 · 36f2f62". Nothing
+   the answer, and BUILD came out as the literal "30 Nov 21:54 · ef6d47f". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 06:11 · 36f2f62';
+const BUILD_RAW = '30 Nov 21:54 · ef6d47f';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
