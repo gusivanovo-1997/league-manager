@@ -12317,6 +12317,13 @@ function seriesHatCard() {
     '</div>' +
     '<div class="small muted hatnote" id="hatNote">' + note + '</div>' +
     '<div class="row" style="margin-top:10px">' +
+      /* THAT IS THE NIGHT. The hat makes games for as long as it is
+         pressed, so something has to say when the court is finished with —
+         otherwise the games the weekly draw put on and nobody played sit
+         there unplayed for ever, and a night with a game still to play
+         never records its title. Only offered when there is something to
+         close and something played to close it around. */
+      (seriesCanClose(date) ? '<button class="btn" id="btnHatEnd">That’s the night</button>' : '') +
       '<button class="btn accent" id="btnHat"' + (busy ? ' disabled' : '') + '>' +
         (nx.mode === 'first' ? 'Draw the first game' : 'Draw the next game') + '</button>' +
       (busy ? '<span class="small muted">Finish the match on the court first.</span>' : '') +
@@ -12331,6 +12338,31 @@ let hatSpin = null;
 function bindSeriesHat() {
   const b = $('btnHat');
   if (b) b.onclick = runSeriesHat;
+  const e = $('btnHatEnd');
+  if (e) e.onclick = seriesEndNight;
+}
+// something to close, and something played to close it around
+const seriesLeftOn = date => (DB.fixtures || []).filter(f => f && f.stage === 'regular' &&
+  f.date === date && f.status !== 'final' && !isOff(f));
+const seriesCanClose = date => !!seriesLeftOn(date).length &&
+  (DB.fixtures || []).some(f => f && f.stage === 'regular' && f.date === date && f.status === 'final' && !isOff(f));
+/* CLOSING THE NIGHT. The games still on the list are set aside rather than
+   deleted — a called-off game is not a game of the night, so the night
+   completes and its title is written down, and nothing anybody typed is
+   destroyed. Putting one back is the same button it always was. */
+function seriesEndNight() {
+  const date = seriesTonight(), left = seriesLeftOn(date);
+  if (!seriesCanClose(date)) return toast('Nothing to close on this night yet.', 'bad');
+  if (!ask('Close ' + fmtDate(date) + '?\n\n' + plural(left.length, 'game') + ' still on the list ' +
+      (left.length === 1 ? 'is' : 'are') + ' set aside, and the night is counted as it stands — ' +
+      'whoever won the most games takes it.')) return;
+  brace();
+  left.forEach(f => { f.status = OFF; f.edAt = Date.now(); });
+  if (save() === false) return;
+  const n = nightBoard().find(x => x.date === date) || {};
+  render();
+  toast(fmtDate(date) + ' closed — ' + ((n.title || []).length
+    ? nameList(n.title) + ' took the night' : 'no winner on the night'), 'ok');
 }
 function runSeriesHat() {
   if (hatSpin) return;
@@ -14973,18 +15005,6 @@ function paintSeriesHonours(el) {
      everything under it is the working. */
   const count0 = '<h3 class="goldtxt" style="margin:0 0 10px">Titles &mdash; one for every night won</h3>' +
     '<div class="ttls">' + seriesTitleCards() + '</div>';
-  /* Then the standing, drawn by the same hand as the one on Home, so the
-     two cannot say different things about who is leading. */
-  const ladder = seriesLadder();
-  const count = '<div class="tbl-wrap"><table><tr><th>Team</th><th>Titles</th><th>Games won</th><th>Nights taken</th></tr>' +
-    ord.map(t => { const won = (T.when[t.id] || []).slice().reverse(), n = T.by[t.id] || 0;
-      return '<tr><td>' + crest(t.id, 'md') + '<b class="champ">' + esc(t.name) + '</b></td>' +
-        '<td>' + (n ? '<span class="gstar big" style="margin-left:0">' + starStr(n) + '</span> <b>' + n + '</b>'
-          : '<span class="muted">—</span>') + '</td>' +
-        '<td><b>' + (T.games[t.id] || 0) + '</b></td>' +
-        '<td class="small">' + (won.length ? won.map(fmtDate).join(', ')
-          : '<span class="muted">no night taken yet</span>') + '</td></tr>';
-    }).join('') + '</table></div>';
   // the side of a game in bold when it won it, the way the head-to-head board reads
   const side = (f, id, right) => { const w = winnerOf(f);
     return '<span class="hw' + (w === id ? ' won' : '') + '">' +
@@ -15038,7 +15058,11 @@ function paintSeriesHonours(el) {
   };
   const roll = T.roll.slice().reverse();                      // the latest night first
   const open = T.board.filter(x => !x.done && x.played);      // and tonight, still being played, above it
-  el.innerHTML = count0 + ladder + count +
+  /* The total, and then the working. Nothing else: the ladder and the
+     four-column breakdown that used to sit between them said the same
+     numbers twice more, and a roll of honour that has to be read three
+     times to find one figure is not a roll of honour. */
+  el.innerHTML = count0 +
     '<div class="small muted" style="margin:12px 0 0">Every night is its own competition: whoever wins the most ' +
       'games on it takes the night, and that is one title. Nothing is carried over. Each night below runs from ' +
       'the last game played down to the first, with who took it underneath.</div>' +
@@ -21198,11 +21222,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "30 Nov 20:16 · 7952c3f". Nothing
+   the answer, and BUILD came out as the literal "30 Nov 20:48 · faea2b6". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '30 Nov 20:16 · 7952c3f';
+const BUILD_RAW = '30 Nov 20:48 · faea2b6';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
