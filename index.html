@@ -12304,8 +12304,13 @@ function seriesHatCard() {
       (nx.pool.length > 1 ? plural(nx.pool.length, 'side') + ' are owed a game: the hat picks one.'
         : esc(teamName(nx.pool[0])) + ' have been sitting out longest.');
   return '<div class="card hatcard" data-nostar><h3>The court &mdash; ' + esc(fmtDate(date)) + '</h3>' +
+    /* Both slots empty until it is drawn. The left used to arrive already
+       showing whoever was staying on, so the answer was on the card before
+       the button was pressed and the draw had nothing left to say. The note
+       underneath still tells you who holds the court; the reels are for
+       watching, and there is nothing to watch if it is over. */
     '<div class="hatrow" id="hatRow">' +
-      slot(nx.mode === 'stay' ? nx.stays : null, 'a') +
+      slot(null, 'a') +
       '<i class="hatv">v</i>' +
       slot(null, 'b') +
     '</div>' +
@@ -12339,21 +12344,46 @@ function runSeriesHat() {
   const row = $('hatRow'), btn = $('btnHat'), note = $('hatNote');
   if (!row) return;
   const slotA = row.querySelector('[data-slot="a"]'), slotB = row.querySelector('[data-slot="b"]');
-  const spinA = nx.mode === 'first';                 // the winners' slot does not spin
   const fill = (el, id) => { el.innerHTML = crest(id, 'md') + '<b>' + esc(teamName(id)) + '</b>'; };
   if (btn) { btn.disabled = true; btn.textContent = 'Drawing…'; }
   if (note) note.textContent = 'Round they go…';
   row.classList.add('spinning');
-  if (!spinA) { fill(slotA, stays); slotA.classList.add('held'); }
-  /* It slows down as it goes: fast enough at the start to be a blur, slow
-     enough at the end that the last few names can be read. */
-  let step = 0; const steps = 22;
+  /* TWO REELS, AND EVERY SIDE GOES ROUND ON BOTH.
+
+     Both of them used to be wrong. The left did not turn at all once the
+     court had a holder — it simply showed him — and the right turned over a
+     pool that holds exactly ONE name when three sides are playing, so it
+     showed the same name every tick. Two reels, neither of them moving:
+     press the button and the answer was already sitting there.
+
+     Every registered side goes round on both now, in order, so you can see
+     all of them pass. The left stops first. The right runs on a little
+     longer and never shows the side the left has settled on — nobody can be
+     drawn against themselves, and it must not look for a moment as though
+     they could. */
+  const reel = ids.slice();
+  let step = 0, ia = Math.floor(Math.random() * reel.length), ib = Math.floor(Math.random() * reel.length);
+  const STOP_A = 13, STOP_B = 23;
   const tick = () => {
     step++;
-    if (spinA) fill(slotA, pick(ids));
-    fill(slotB, pick(nx.mode === 'stay' ? nx.pool.concat(nx.pool) : ids));
-    if (step >= steps) return land();
-    hatSpin = setTimeout(tick, 45 + Math.round(Math.pow(step / steps, 3) * 230));
+    /* Whatever the left is showing THIS tick — turning or settled — is what
+       the right leaves out. Excluding it only once the left had stopped
+       still let the two of them show the same side while both were
+       turning, which is the one thing a draw must never look like. */
+    let curA;
+    if (step <= STOP_A) { ia = (ia + 1) % reel.length; curA = reel[ia]; fill(slotA, curA); }
+    else {
+      curA = stays;
+      if (step === STOP_A + 1) { fill(slotA, stays); slotA.classList.add('held'); }
+    }
+    if (step <= STOP_B) {
+      const pool = reel.filter(id => id !== curA);
+      if (pool.length) { ib = (ib + 1) % pool.length; fill(slotB, pool[ib]); }
+    }
+    if (step >= STOP_B) return land();
+    /* It slows as it goes: fast enough at the start to be a blur, slow
+       enough at the end that the last few names can be read. */
+    hatSpin = setTimeout(tick, 40 + Math.round(Math.pow(step / STOP_B, 3) * 240));
   };
   const land = () => {
     hatSpin = null;
@@ -21165,11 +21195,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "30 Nov 20:07 · 5dea4d3". Nothing
+   the answer, and BUILD came out as the literal "30 Nov 20:11 · c46da69". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '30 Nov 20:07 · 5dea4d3';
+const BUILD_RAW = '30 Nov 20:11 · c46da69';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
