@@ -7241,7 +7241,20 @@ function seriesTonight() {
      week nobody came — is passed over: nothing is on it to lose, and it
      cannot be finished, since finishing needs a game. With no list at all
      it is today, and today is drawn from scratch. */
-  return seriesNights().find(d => !nightShut(d) && d >= today) || today;
+  /* NEVER A NIGHT ALREADY FINISHED. Where there is no list of nights, or
+     the list has run out, the answer used to be "today" — and once today
+     was finished it was still today: Finish had nothing left to close and
+     went away, the hat kept drawing winner-stays-on from the night that had
+     just been shut, and every game after it was filed under a closed night.
+     The evening could not be moved on from, however many rounds were
+     played. So it is the first day from today that has not been finished:
+     finish tonight and the next night is tomorrow, and a court booked on
+     the same day next week lands on that day as it always did. */
+  const listed = seriesNights().find(d => !nightShut(d) && d >= today);
+  if (listed) return listed;
+  let d = today;
+  for (let i = 0; i < 400 && nightShut(d); i++) d = addDays(d, 1);
+  return d;
 }
 /* A NIGHT LEFT OPEN. Gone by, games played on it, and nobody pressed Finish
    — so it is still the night in play, and a week later the court would be
@@ -7276,20 +7289,19 @@ function seriesNext(date) {
   const stays = last ? winnerOf(last) : null;
   // a night with nothing played, or a last game nobody won, is drawn fresh
   if (!stays || ids.indexOf(stays) < 0) return { mode: 'first', pool: ids };
-  const n = nightBoard().find(x => x.date === date) || {};
-  const games = n.games || {}, lastPlay = n.lastPlay || {};
-  const rank = id => [games[id] || 0, lastPlay[id] || ''];
+  /* WINNER STAYS, AND THE HAT PICKS WHO COMES ON — at random, from every
+     side that was not on the court for the last game. It used to go to
+     whoever was most owed a game (fewest tonight, then longest since their
+     last), which with four or more sides decided most draws before the hat
+     was pressed; the rule on the court is simpler than that, and the draw
+     is meant to be a draw. The side that just lost does not come straight
+     back on while somebody else is waiting; with two sides nobody is, so
+     the loser is back on. */
   const on = [last.homeId, last.awayId];
-  // whoever sat the last one out; with two sides nobody did, so the loser is back on
   let waiting = ids.filter(id => on.indexOf(id) < 0);
   if (!waiting.length) waiting = ids.filter(id => id !== stays);
   if (!waiting.length) return null;
-  waiting.sort((a, b) => (games[a] || 0) - (games[b] || 0) ||
-    String(lastPlay[a] || '').localeCompare(String(lastPlay[b] || '')) ||
-    String(a).localeCompare(String(b)));
-  const first = rank(waiting[0]).join('|');
-  const pool = waiting.filter(id => rank(id).join('|') === first);
-  return { mode: 'stay', stays: stays, pool: pool, next: pool[0] };
+  return { mode: 'stay', stays: stays, pool: waiting, next: waiting[0] };
 }
 /* The game, put on. The slots the weekly draw already put on this night are
    FILLED first, in order, whoever came out of the hat — and only when they
@@ -7306,6 +7318,7 @@ function seriesNext(date) {
    A game being played is never touched. */
 function seriesPutOn(date, homeId, awayId) {
   if (!date || !homeId || !awayId || homeId === awayId) return null;
+  if (nightShut(date)) return null;               // a finished night takes no more games
   const on = (DB.fixtures || []).filter(f => f && f.stage === 'regular' && f.date === date);
   const free = on.filter(f => f.status === 'scheduled' && !isOff(f))
     .sort((a, b) => courtOrder(a).localeCompare(courtOrder(b)))[0];
@@ -12349,8 +12362,8 @@ function seriesHatCard() {
     : nx.mode === 'first'
     ? 'Nothing played yet &mdash; the first game comes out of the hat.'
     : esc(teamName(nx.stays)) + ' won the last one and stay on. ' +
-      (nx.pool.length > 1 ? plural(nx.pool.length, 'side') + ' are owed a game: the hat picks one.'
-        : esc(teamName(nx.pool[0])) + ' have been sitting out longest.');
+      (nx.pool.length > 1 ? plural(nx.pool.length, 'side') + ' are waiting: the hat picks one at random.'
+        : esc(teamName(nx.pool[0])) + ' come on.');
   return '<div class="card hatcard" data-nostar><h3>The court &mdash; ' + esc(fmtDate(date)) + '</h3>' +
     /* Both slots empty until it is drawn. The left used to arrive already
        showing whoever was staying on, so the answer was on the card before
@@ -12462,6 +12475,7 @@ function runSeriesHat() {
   if (hatSpin) return;
   const date = seriesTonight(), nx = seriesNext(date);
   if (seriesStale(date)) return toast(fmtDate(date) + ' was never finished — finish it first.', 'bad');
+  if (nightShut(date)) return toast(fmtDate(date) + ' is finished — nothing more goes on it.', 'bad');
   if (!nx) return toast('Nothing to draw yet.', 'bad');
   const ids = (DB.teams || []).map(t => t.id);
   const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -21317,11 +21331,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 08:14 · 07cb2a4". Nothing
+   the answer, and BUILD came out as the literal "30 Nov 23:10 · 0d14684". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 08:14 · 07cb2a4';
+const BUILD_RAW = '30 Nov 23:10 · 0d14684';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
