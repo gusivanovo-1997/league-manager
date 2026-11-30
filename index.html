@@ -21162,7 +21162,15 @@ function flashGoal(which) {
 /* Stamped as the file is published. Two devices quietly running different
    builds is the hardest kind of fault to see from the outside — one of them
    behaves, the other does not, and nothing on either screen says why. */
-const BUILD = '30 Nov 19:58 · c7c1f75'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
+/* ONE placeholder, written once and read twice. It used to be written
+   twice, and the publish script replaces the FIRST one only — so a
+   published copy carried the stamp in the test and the raw placeholder in
+   the answer, and BUILD came out as the literal "30 Nov 20:07 · 5dea4d3". Nothing
+   noticed until something compared BUILD with the stamp in the file it had
+   just fetched: they could never be equal, so the "a newer version is
+   ready" bar was true for ever and no amount of updating put it away. */
+const BUILD_RAW = '30 Nov 20:07 · 5dea4d3';
+const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
    Added to a phone's home screen it runs in its own window with no address
@@ -21192,7 +21200,10 @@ async function checkBuild(force) {
     verAt = Date.now();
     const r = await fetch(location.pathname + '?v=' + Date.now(), { cache: 'reload' });
     if (!r || !r.ok) return;
-    const m = (await r.text()).match(/const BUILD = '([^']*)'/);
+    /* The pattern is built from pieces so that the text it looks for never
+       appears in this file except where the stamp actually is. Written as a
+       literal, the regex itself would be the first thing it found. */
+    const m = (await r.text()).match(new RegExp('BUILD' + "_RAW = '([^']*)'"));
     const out = m && m[1] && m[1].indexOf('%%') !== 0 ? m[1] : '';
     if (!out || out === BUILD || out === verSaid) return;
     verSaid = out;
