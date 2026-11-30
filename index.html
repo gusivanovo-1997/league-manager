@@ -1972,6 +1972,12 @@ td.num .gboot,th .gboot{margin:0}
 .hatcard .hatrow.landed .hatslot b{animation:hatpop .34s cubic-bezier(.2,1.5,.4,1) both}
 .hatcard .hatslot.held b{color:var(--accent)}
 .hatcard .hatnote{margin-top:9px;min-height:1.3em}
+/* finishing the night: its own line, and plainly the end of something */
+.hatcard .hatend{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;padding-top:12px;
+  border-top:1px solid var(--line)}
+.hatcard .hatend .big{font-size:calc(14px * var(--fs));font-weight:800;padding:10px 18px;
+  border-color:var(--accent);color:var(--accent)}
+.hatcard .hatend span{flex:1;min-width:12em}
 @keyframes hatflip{from{transform:translateY(-2px);opacity:.55}to{transform:translateY(2px);opacity:1}}
 @keyframes hatpop{from{transform:scale(.82)}to{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){
@@ -7162,35 +7168,36 @@ function seriesHeadline(ph) {
 
 /* THE NIGHT IN PLAY.
 
-   The calendar says which night it is supposed to be. A result confirmed in
-   the last few hours says which one it actually is, and that wins — because
-   the whole point of the hat is to keep putting games on TONIGHT, and the
-   calendar alone cannot tell "we have used up the three that were drawn"
-   from "we have finished for the week". It used to read the next night with
-   a free slot, so the fourth game of the evening was drawn onto next
-   Thursday and the night that was still being played closed itself and
-   handed out a title.
+   A rachão draws no games any more. The draw lays out the NIGHTS — the
+   dates the court is booked — and the hat makes the games on them one at a
+   time, as they are played. So there is no schedule to read a date off:
+   there is the list of nights, and which of them have been finished with.
 
-   It also covers a court moved to a Wednesday, and a night that runs past
-   midnight. Six hours is one evening and not two. */
+   The night in play is the first one nobody has finished with. Pressing
+   "Finish the night" shuts it and the next one comes up, and that is the
+   whole of the round structure.
+
+   A result confirmed in the last few hours beats that, so a night still
+   being played holds the court whatever the calendar says — which covers an
+   evening running past midnight, and a court moved to a Wednesday. Six
+   hours is one evening and not two. */
 const NIGHT_HOT = 6 * 3600 * 1000;
+const seriesNights = () => ((DB.season || {}).nights || []).slice().sort();
+const nightShut = d => !!((DB.season || {}).nightShut || {})[d];
 function seriesTonight() {
-  const reg = (DB.fixtures || []).filter(f => f && f.stage === 'regular' && f.date);
   const today = todayISO();
-  if (!reg.length) return today;
   let hot = null, hotAt = 0;
-  reg.forEach(f => { if (f.status === 'final' && !isOff(f) && +f.finAt > hotAt) { hotAt = +f.finAt; hot = f.date; } });
+  (DB.fixtures || []).forEach(f => {
+    if (f && f.stage === 'regular' && f.date && f.status === 'final' && !isOff(f) &&
+        +f.finAt > hotAt && !nightShut(f.date)) { hotAt = +f.finAt; hot = f.date; }
+  });
   if (hot && Date.now() - hotAt < NIGHT_HOT) return hot;
-  /* Otherwise it is today, and only today. It used to fall back on "the
-     earliest night with a slot still free", and a night where the hat was
-     not pressed for every slot the draw put on it leaves one free FOR EVER
-     — so weeks later the court was still being drawn for a Thursday in
-     November. Everything had been played on it already, so every draw came
-     out "winner stays on" from that night: the same side fixed on the left
-     and the only side left to come on fixed on the right, every time.
-     It looked like the draw had stopped being random. It had stopped being
-     this week. */
-  return today;
+  /* The first night nobody has finished with — and where there is no list
+     of nights at all, which is any rachão drawn before they were kept, it
+     is today. Never "the earliest night that still has a game on it": that
+     is what used to leave the court being drawn for a Thursday a month
+     gone, with every draw coming out winner-stays-on from it. */
+  return seriesNights().find(d => !nightShut(d)) || today;
 }
 /* WHAT COMES ON NEXT.
 
@@ -9798,61 +9805,45 @@ function packCourts(list, courts) {
    its rounds are its own, and the night is numbered as the round so the
    fixture list and the sheet read a night at a time. */
 const RACHAO_WEEKS = 53;
+/* THE RACHÃO DRAW LAYS OUT NIGHTS, NOT GAMES.
+
+   It used to draw a full round robin onto every night for a year — a
+   hundred and fifty fixtures nobody would ever play, because who plays who
+   is decided on the court by the hat. They were worse than useless: a slot
+   the hat never happened to fill sat unplayed for ever, and a night with a
+   game still to play never records its title.
+
+   So it draws the dates and nothing else. The nights are the competition;
+   the games arrive one at a time as they are played. */
 function drawRachao(keepHistory) {
-  const bag = drawBag(), ids = bag.map(t => t.id);
+  const bag = drawBag();
   const perNight = Math.max(1, +$('fxRounds').value || 1);
   const startDate = snapToWeekday($('fxStart').value || todayISO(), +$('fxDay').value);
   const first = toMins($('fxTime').value || '19:00');
-  const slot = Math.max(5, +$('fxSlot').value || 45);
-  const courts = Math.max(1, +$('fxCourts').value || 1);
   const every = Math.max(1, $('fxGap').value === '' ? 7 : +$('fxGap').value || 7);
-  const season = seasonPairs(ids, perNight);          // one night, every time round
   const limit = (() => { const d = new Date(startDate + 'T00:00:00');
     d.setFullYear(d.getFullYear() + 1); return isoOf(d); })();
-  const fixtures = [];
-  const met = {};                                   // how often a pairing has been drawn so far
-  let date = startDate, night = 0;
-  while (date < limit && night < RACHAO_WEEKS) {
-    night++;
-    const queue = [];
-    season.forEach((pairs, r) => pairs.forEach(p => {
-      /* The ends are not taken from the draw but counted: the side that came
-         out of the hat first is home the first time the two meet, away the
-         second, home the third, all the way down the year. */
-      const a0 = ids.indexOf(p[0]) <= ids.indexOf(p[1]) ? p[0] : p[1];
-      const b0 = a0 === p[0] ? p[1] : p[0];
-      const c = met[a0 + '|' + b0] = (met[a0 + '|' + b0] || 0) + 1;
-      queue.push(c % 2 ? { round: r + 1, homeId: a0, awayId: b0 }
-                       : { round: r + 1, homeId: b0, awayId: a0 });
-    }));
-    const d0 = date;
-    packCourts(queue, courts).forEach((took, si) => took.forEach((q, ci) => fixtures.push({
-      id: uid(), stage: 'regular', round: night, homeId: q.homeId, awayId: q.awayId, date: d0,
-      /* The night's one kick-off, not a slot each. A rachão is a court
-         booked for an hour and the games are drawn on it as it runs, so a
-         ladder of times down the sheet claims a schedule nobody is keeping.
-         The night starts when it starts. */
-      time: fmtMins(first), court: courts > 1 ? String(ci + 1) : '', status: 'scheduled',
-      homeGoals: 0, awayGoals: 0, events: []
-    })));
-    date = addDays(date, every);
-  }
+  const nights = [];
+  let date = startDate;
+  while (date < limit && nights.length < RACHAO_WEEKS) { nights.push(date); date = addDays(date, every); }
   if (keepHistory !== false) archiveSeason();
   stampDraw(bag);
-  DB.fixtures = fixtures;
+  DB.fixtures = [];
+  DB.season.nights = nights;
+  DB.season.nightShut = {};
   DB.season.draw = uid(); DB.season.drawnAs = DB.season.name; DB.season.drawnFormat = DB.season.format;
   DB.season.gap = every;
   DB.season.format = 'rachao';
   DB.season.rounds = perNight;
-  // the night's kick-off, kept so a game drawn on a night the draw never
-  // made still knows when the night starts
+  // the night's kick-off: every game drawn on a night carries it
   DB.season.startTime = fmtMins(first);
   DB.teams.forEach(t => { delete t.joinedRound; delete t.missedMatches; delete t.equivPoints; });
   delete DB.season.cupByes; delete DB.season.noAutoFinals;
   if (save() === false) return;
   render(); liveTicker();
-  toast('Rachão drawn: ' + plural(night, 'night') + ' to ' + fmtDate(fixtures.length ? fixtures[fixtures.length - 1].date : startDate) +
-    ', ' + plural(season.length * (ids.length >> 1 || 1), 'game') + ' a night. Whoever wins the most takes the night.', 'ok');
+  toast('Rachão drawn: ' + plural(nights.length, 'night') + ' from ' + fmtDate(nights[0] || startDate) +
+    ' to ' + fmtDate(nights[nights.length - 1] || startDate) +
+    '. The games are drawn on the night, from Match night.', 'ok');
 }
 /* The order they came out, kept on the teams themselves. A table of sides
    who have all played nothing has to list them in SOME order, and that
@@ -12317,17 +12308,22 @@ function seriesHatCard() {
     '</div>' +
     '<div class="small muted hatnote" id="hatNote">' + note + '</div>' +
     '<div class="row" style="margin-top:10px">' +
-      /* THAT IS THE NIGHT. The hat makes games for as long as it is
-         pressed, so something has to say when the court is finished with —
-         otherwise the games the weekly draw put on and nobody played sit
-         there unplayed for ever, and a night with a game still to play
-         never records its title. Only offered when there is something to
-         close and something played to close it around. */
-      (seriesCanClose(date) ? '<button class="btn" id="btnHatEnd">That’s the night</button>' : '') +
       '<button class="btn accent" id="btnHat"' + (busy ? ' disabled' : '') + '>' +
         (nx.mode === 'first' ? 'Draw the first game' : 'Draw the next game') + '</button>' +
       (busy ? '<span class="small muted">Finish the match on the court first.</span>' : '') +
-    '</div></div>';
+    '</div>' +
+    /* FINISHING THE NIGHT, on a line of its own and saying what it does.
+       The hat makes games for as long as it is pressed, so something has to
+       say when the court is done with — and tucked in beside the draw as a
+       plain button it read as an afterthought. It is the end of a round. */
+    (seriesCanClose(date)
+      ? '<div class="hatend"><button class="btn big" id="btnHatEnd">' +
+          '&#10003; Finish the night</button>' +
+          '<span class="small muted">' + plural(seriesPlayedOn(date).length, 'game') +
+            ' played. Closes ' + esc(fmtDate(date)) + ', lodges the result and brings up the next night.</span>' +
+        '</div>'
+      : '') +
+    '</div>';
 }
 /* THE DRAW ITSELF. The names flip past and slow to a stop, which is the
    whole point of it — a pairing nobody chose, in front of everybody. The
@@ -12341,28 +12337,43 @@ function bindSeriesHat() {
   const e = $('btnHatEnd');
   if (e) e.onclick = seriesEndNight;
 }
-// something to close, and something played to close it around
+// games still on the list, and whether there is anything to finish
 const seriesLeftOn = date => (DB.fixtures || []).filter(f => f && f.stage === 'regular' &&
   f.date === date && f.status !== 'final' && !isOff(f));
-const seriesCanClose = date => !!seriesLeftOn(date).length &&
-  (DB.fixtures || []).some(f => f && f.stage === 'regular' && f.date === date && f.status === 'final' && !isOff(f));
-/* CLOSING THE NIGHT. The games still on the list are set aside rather than
-   deleted — a called-off game is not a game of the night, so the night
-   completes and its title is written down, and nothing anybody typed is
-   destroyed. Putting one back is the same button it always was. */
+const seriesPlayedOn = date => (DB.fixtures || []).filter(f => f && f.stage === 'regular' &&
+  f.date === date && f.status === 'final' && !isOff(f));
+// a night can be finished once something has been played on it and it is
+// not already shut — the games are drawn as they go, so there is no
+// "all of them played" to wait for
+const seriesCanClose = date => !nightShut(date) && !!seriesPlayedOn(date).length;
+/* FINISHING THE NIGHT. The record is written as the games are played, so
+   this is not what saves it — it is what says the court is done with, shuts
+   the night so no more games go on it, and brings the next one up.
+
+   Anything still on the list is set ASIDE rather than deleted: a called-off
+   game is not a game of the night, so the night completes and nothing
+   anybody typed is destroyed. */
 function seriesEndNight() {
-  const date = seriesTonight(), left = seriesLeftOn(date);
-  if (!seriesCanClose(date)) return toast('Nothing to close on this night yet.', 'bad');
-  if (!ask('Close ' + fmtDate(date) + '?\n\n' + plural(left.length, 'game') + ' still on the list ' +
-      (left.length === 1 ? 'is' : 'are') + ' set aside, and the night is counted as it stands — ' +
-      'whoever won the most games takes it.')) return;
+  const date = seriesTonight(), left = seriesLeftOn(date), played = seriesPlayedOn(date);
+  if (!seriesCanClose(date)) return toast('Nothing has been played on this night yet.', 'bad');
+  const n0 = nightBoard().find(x => x.date === date) || {};
+  const who = (n0.top || []).length ? nameList(n0.top) : null;
+  if (!ask('Finish ' + fmtDate(date) + '?\n\n' + plural(played.length, 'game') + ' played' +
+      (who ? ', and ' + who + ' took the night.' : '.') +
+      (left.length ? '\n\n' + plural(left.length, 'game') + ' still on the list ' +
+        (left.length === 1 ? 'is' : 'are') + ' set aside.' : '') +
+      '\n\nThe night is closed and the next one comes up.')) return;
   brace();
   left.forEach(f => { f.status = OFF; f.edAt = Date.now(); });
+  DB.season.nightShut = Object.assign({}, DB.season.nightShut || {});
+  DB.season.nightShut[date] = 1;
   if (save() === false) return;
   const n = nightBoard().find(x => x.date === date) || {};
   render();
-  toast(fmtDate(date) + ' closed — ' + ((n.title || []).length
-    ? nameList(n.title) + ' took the night' : 'no winner on the night'), 'ok');
+  const next = seriesTonight();
+  toast(fmtDate(date) + ' finished — ' + ((n.title || []).length
+    ? nameList(n.title) + ' took it' : 'no winner') +
+    (next && next !== date ? '. Next up: ' + fmtDate(next) : ''), 'ok');
 }
 function runSeriesHat() {
   if (hatSpin) return;
@@ -21222,11 +21233,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "30 Nov 20:48 · faea2b6". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 06:07 · 8f71986". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '30 Nov 20:48 · faea2b6';
+const BUILD_RAW = '01 Dec 06:07 · 8f71986';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
