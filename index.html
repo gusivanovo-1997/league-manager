@@ -7217,19 +7217,31 @@ function seriesTonight() {
         +f.finAt > hotAt && !nightShut(f.date)) { hotAt = +f.finAt; hot = f.date; }
   });
   if (hot && Date.now() - hotAt < NIGHT_HOT) return hot;
-  /* The first night nobody has finished with — and where there is no list
-     of nights at all, which is any rachão drawn before they were kept, it
-     is today. Never "the earliest night that still has a game on it": that
-     is what used to leave the court being drawn for a Thursday a month
-     gone, with every draw coming out winner-stays-on from it. */
-  /* A night that has gone by with nothing played on it — rained off, the
-     court lost, a week nobody came — is not the night in play. It used to
-     be, because nothing had finished it: the court was then drawn for a
-     date in the past, and every game played that evening was filed under
-     it. Nothing is on it, so passing over it loses nothing. */
-  const playedOn = d => (DB.fixtures || []).some(f => f && f.stage === 'regular' && f.date === d &&
-    f.status === 'final' && !isOff(f));
-  return seriesNights().find(d => !nightShut(d) && !(d < today && !playedOn(d))) || today;
+  /* A NIGHT PART PLAYED IS THE NIGHT IN PLAY — WHATEVER THE DATE IS.
+
+     This used to be "the first night on the list nobody has finished", and
+     where there is no list of nights it was simply today. A rachão drawn
+     before the nights were kept has no list, so the night in play was
+     ALWAYS today: play on the Monday, open the app on the Tuesday, and
+     tonight was Tuesday with nothing on it — so Finish the night had
+     nothing it could close and went away, and Monday stayed open for ever.
+     That is the night that never ends.
+
+     So it is the oldest night that has games on it and has not been
+     finished. It is safe to look backwards now in a way it was not before:
+     a night gone by is flagged (seriesStale), the hat will not draw onto
+     it, and Finish the night names the date and asks for it. It cannot
+     quietly swallow this evening's games any more — it stops the evening
+     until it is closed, which is the one thing that gets it closed. */
+  const open = [...new Set((DB.fixtures || []).filter(f => f && f.stage === 'regular' && f.date &&
+    f.status === 'final' && !isOff(f) && !nightShut(f.date)).map(f => f.date))].sort()[0];
+  if (open) return open;
+  /* Nothing is part played, so it is the next night the court is booked
+     for. A night that went by with nothing played on it — rained off, a
+     week nobody came — is passed over: nothing is on it to lose, and it
+     cannot be finished, since finishing needs a game. With no list at all
+     it is today, and today is drawn from scratch. */
+  return seriesNights().find(d => !nightShut(d) && d >= today) || today;
 }
 /* A NIGHT LEFT OPEN. Gone by, games played on it, and nobody pressed Finish
    — so it is still the night in play, and a week later the court would be
@@ -21305,11 +21317,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "30 Nov 21:54 · ef6d47f". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 08:14 · 07cb2a4". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '30 Nov 21:54 · ef6d47f';
+const BUILD_RAW = '01 Dec 08:14 · 07cb2a4';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
