@@ -7252,25 +7252,19 @@ function seriesPutOn(date, homeId, awayId) {
   const free = on.filter(f => f.status === 'scheduled' && !isOff(f))
     .sort((a, b) => courtOrder(a).localeCompare(courtOrder(b)))[0];
   if (free) { free.homeId = homeId; free.awayId = awayId; free.edAt = Date.now(); return free; }
-  const times = [...new Set(on.map(f => f.time).filter(Boolean))].sort();
-  const last = times[times.length - 1] || '';
-  /* How long a game takes here: the night's own spacing where it has more
-     than one slot to read it off, otherwise the match length from Settings.
-     Ten minutes or two goals is the rule on the court, and a night set up
-     that way says so in its halves. */
-  const gap = times.length > 1
-    ? Math.max(5, toMins(times[times.length - 1]) - toMins(times[times.length - 2]))
-    : Math.max(5, 2 * (+DB.season.halfMin || 10) + (+DB.season.breakMin || 0));
+  /* ONE KICK-OFF FOR THE WHOLE NIGHT. The games are drawn as the night
+     runs, so a ladder of kick-off times — 19:00, 19:12, 19:24 — is a
+     fiction: nobody knows when the sixth game will start, and writing a
+     time against it says the schedule knew. Every game of a rachao night
+     carries the night's own time and nothing else. The order they were
+     actually played in is kept by playOrder(), off when each result was
+     confirmed, which is the truth of it and needs no clock. */
+  const nightAt = (on.map(f => f.time).filter(Boolean).sort()[0]) ||
+    DB.season.startTime || '18:00';
   const court = (on.slice().sort((a, b) => courtOrder(a).localeCompare(courtOrder(b))).find(f => f.court) || {}).court || '';
   const f = { id: uid(), stage: 'regular',
     round: on.length ? Math.max.apply(null, on.map(x => +x.round || 1)) : 1,
-    homeId: homeId, awayId: awayId, date: date,
-    /* After the night's last game, or — on a night with nothing on it yet —
-       now, because that is when it is being played. A fixture with no time
-       sorts to the bottom of every list and reads as one nobody has got
-       round to scheduling. */
-    time: last ? fmtMins(toMins(last) + gap)
-      : (d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'))(new Date()),
+    homeId: homeId, awayId: awayId, date: date, time: nightAt,
     court: court, status: 'scheduled', homeGoals: 0, awayGoals: 0, events: [], edAt: Date.now() };
   DB.fixtures.push(f);
   return f;
@@ -9834,7 +9828,11 @@ function drawRachao(keepHistory) {
     const d0 = date;
     packCourts(queue, courts).forEach((took, si) => took.forEach((q, ci) => fixtures.push({
       id: uid(), stage: 'regular', round: night, homeId: q.homeId, awayId: q.awayId, date: d0,
-      time: fmtMins(first + si * slot), court: courts > 1 ? String(ci + 1) : '', status: 'scheduled',
+      /* The night's one kick-off, not a slot each. A rachão is a court
+         booked for an hour and the games are drawn on it as it runs, so a
+         ladder of times down the sheet claims a schedule nobody is keeping.
+         The night starts when it starts. */
+      time: fmtMins(first), court: courts > 1 ? String(ci + 1) : '', status: 'scheduled',
       homeGoals: 0, awayGoals: 0, events: []
     })));
     date = addDays(date, every);
@@ -9846,6 +9844,9 @@ function drawRachao(keepHistory) {
   DB.season.gap = every;
   DB.season.format = 'rachao';
   DB.season.rounds = perNight;
+  // the night's kick-off, kept so a game drawn on a night the draw never
+  // made still knows when the night starts
+  DB.season.startTime = fmtMins(first);
   DB.teams.forEach(t => { delete t.joinedRound; delete t.missedMatches; delete t.equivPoints; });
   delete DB.season.cupByes; delete DB.season.noAutoFinals;
   if (save() === false) return;
@@ -15002,7 +15003,9 @@ function paintSeriesHonours(el) {
        and the verdict is underneath the results that produced it. */
     const games = (DB.fixtures || []).filter(f => f && f.date === n.date && f.stage === 'regular' &&
         f.status === 'final' && !isOff(f) && f.homeId && f.awayId)
-      .sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')));
+      // the order they were PLAYED, newest first — every game of a rachão
+      // night now carries the same kick-off, so the clock cannot say
+      .sort((a, b) => playOrder(b).localeCompare(playOrder(a)));
     const tag = live
       ? '<span class="stag lead">' + (won.length ? esc(nameList(won)) + ' lead' : 'level') +
           ' &middot; ' + n.played + ' of ' + n.of + '</span>'
@@ -21195,11 +21198,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "30 Nov 20:11 · c46da69". Nothing
+   the answer, and BUILD came out as the literal "30 Nov 20:16 · 7952c3f". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '30 Nov 20:11 · c46da69';
+const BUILD_RAW = '30 Nov 20:16 · 7952c3f';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
