@@ -1925,6 +1925,60 @@ td.num .gboot,th .gboot{margin:0}
 .nwins{display:flex;gap:8px;flex:1;min-width:0;flex-wrap:wrap}
 .nw{display:inline-flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums;font-weight:700;color:var(--dim)}
 .nw.won{color:var(--accent)}
+/* a night opened up on Honours: the +1, and the games it was won with */
+.shn{border-top:1px solid var(--line);padding:12px 2px 14px}
+.shn:first-child{border-top:0}
+.shnhd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.shng{margin:9px 0 0;border-collapse:collapse;width:100%;font-size:calc(12.5px * var(--fs))}
+.shng td{padding:4px 6px;border-top:1px solid var(--line);color:var(--dim)}
+.shng td:first-child{padding-left:0;white-space:nowrap}
+.shng .sc{font-weight:800;font-variant-numeric:tabular-nums;text-align:center;white-space:nowrap;color:var(--text)}
+/* who took the night, under the results that produced it */
+.swon{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding:9px 12px;border-radius:12px;
+  background:var(--chip);border:1px solid var(--chipline)}
+.shn.took .swon{border-color:transparent;background:var(--grad);color:#1d0f05}
+.swon .swt{display:flex;align-items:center;gap:8px;min-width:0;font-size:calc(14px * var(--fs))}
+.swon .swt b{font-weight:800;letter-spacing:.01em}
+.swon .swy{flex:1;min-width:0;font-size:calc(11.5px * var(--fs));font-weight:700;letter-spacing:.6px;text-transform:uppercase;opacity:.82}
+.swon .swp{font-size:calc(17px * var(--fs));font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.swon.none{color:var(--dim)}
+/* on a phone the date takes its own line, so the win counts and the tag
+   beside them have the width to sit on one */
+@media (max-width:700px){.shnhd{gap:7px}.shnhd .ndate{min-width:100%}
+  .swon .swy{flex:1 0 100%;order:3}}
+/* The bar that says a newer copy is waiting. In the flow at the top of the
+   page like the storage warning, not floating over it, so nothing it covers
+   has to be worked around — and it tells the rail how much room it took. */
+#newVer{display:flex;align-items:center;gap:10px;
+  padding:9px 12px;background:var(--grad);color:#1d0f05;font-weight:700;font-size:calc(13.5px * var(--fs))}
+#newVer[hidden]{display:none}
+#newVer span{flex:1;min-width:0}
+#newVer button{border:0;border-radius:9px;padding:6px 13px;font:inherit;font-weight:800;cursor:pointer;
+  background:#1d0f05;color:#ffd9b8}
+#newVer #newVerNot{background:transparent;color:#1d0f05;font-size:calc(18px * var(--fs));padding:2px 8px}
+/* THE HAT: two slots and a v, the names flipping past between them */
+.hatcard .hatrow{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;
+  padding:16px 10px;border-radius:14px;background:var(--chip);border:1px solid var(--chipline)}
+.hatcard .hatslot{display:flex;align-items:center;gap:9px;min-width:0;flex:1 1 0;justify-content:center;
+  font-size:calc(17px * var(--fs));font-weight:800;text-align:center}
+.hatcard .hatslot b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hatcard .hatslot .hatq{font-style:normal;font-weight:800;font-size:calc(20px * var(--fs));color:var(--dim);
+  width:1.6em;height:1.6em;display:grid;place-items:center;border-radius:50%;border:2px dashed var(--line)}
+.hatcard .hatv{font-style:normal;font-weight:800;color:var(--dim);font-size:calc(12px * var(--fs));
+  letter-spacing:1px;text-transform:uppercase;flex:0 0 auto}
+.hatcard .hatrow.spinning .hatslot:not(.held){filter:blur(.35px);opacity:.92}
+.hatcard .hatrow.spinning .hatslot:not(.held) b{animation:hatflip .09s linear infinite alternate}
+.hatcard .hatrow.landed{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.hatcard .hatrow.landed .hatslot b{animation:hatpop .34s cubic-bezier(.2,1.5,.4,1) both}
+.hatcard .hatslot.held b{color:var(--accent)}
+.hatcard .hatnote{margin-top:9px;min-height:1.3em}
+@keyframes hatflip{from{transform:translateY(-2px);opacity:.55}to{transform:translateY(2px);opacity:1}}
+@keyframes hatpop{from{transform:scale(.82)}to{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){
+  .hatcard .hatrow.spinning .hatslot:not(.held){filter:none;opacity:1}
+  .hatcard .hatrow.spinning .hatslot:not(.held) b,
+  .hatcard .hatrow.landed .hatslot b{animation:none}}
+@media (max-width:620px){.hatcard .hatslot{flex:1 1 100%}.hatcard .hatv{flex:1 1 100%;text-align:center}}
 /* the series board: one line per pairing, the way a rachão is actually read */
 .sser{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--line)}
 .sser:last-child{border-bottom:0}
@@ -2068,7 +2122,7 @@ tspan.gstar{fill:var(--gold)}
 .bx.crown .trophy{font-size:calc(30px * var(--fs));line-height:1;margin-bottom:4px;filter:drop-shadow(0 0 10px rgba(255,196,64,.5))}
 .hncard h3{font-family:'Trajan Pro','Cinzel','Palatino Linotype','Book Antiqua',Georgia,serif;letter-spacing:.22em}
 .hncard{border-color:rgba(255,206,84,.4);background:radial-gradient(140% 90% at 50% -20%,rgba(255,206,84,.1),transparent 55%),var(--card)}
-.hncard b.champ{font-family:'Trajan Pro','Cinzel','Palatino Linotype','Book Antiqua',Georgia,serif;letter-spacing:.04em}
+.hncard b.champ,.serhon b.champ{font-family:'Trajan Pro','Cinzel','Palatino Linotype','Book Antiqua',Georgia,serif;letter-spacing:.04em}
 .gstar.big{font-size:1.25em}
 
 /* ---------- on a phone the rail goes back to a strip on top ---------- */
@@ -2342,7 +2396,7 @@ tspan.gstar{fill:var(--gold)}
 .hncard{border-color:var(--line);background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,0)),var(--panel)}
 .hncard h3.goldtxt{background:none;-webkit-background-clip:border-box;background-clip:border-box;color:var(--dim)!important;filter:none;animation:none}
 .hncard .goldtxt,.hncard .silvertxt,.hncard .bronzetxt{background:none;-webkit-background-clip:border-box;background-clip:border-box;color:var(--text)!important;filter:none;animation:none}
-.hncard .gstar{animation:none;filter:none;background:none;-webkit-background-clip:border-box;background-clip:border-box;color:var(--gold)}
+.hncard .gstar,.serhon .gstar{animation:none;filter:none;background:none;-webkit-background-clip:border-box;background-clip:border-box;color:var(--gold)}
 .hncard .pill.curch{box-shadow:none}
 /* the goals dials: the badge is the label */
 .g-l .crest{width:calc(30px * var(--fs));height:calc(30px * var(--fs));margin:0}
@@ -2516,6 +2570,15 @@ tspan.gstar{fill:var(--gold)}
 </head>
 <body>
 
+<!-- An installed app has no address bar and no way to force a refresh, so
+     a phone that has cached the page keeps running last month's copy for
+     ever and nothing on the screen says so. This bar is how it finds out. -->
+<div id="newVer" hidden>
+  <span>A newer version of Outfielder is ready.</span>
+  <button type="button" id="newVerGo">Update now</button>
+  <button type="button" id="newVerNot" aria-label="Not now">&times;</button>
+</div>
+
 <div id="bg" aria-hidden="true"></div>
 
 <div id="gate">
@@ -2604,6 +2667,8 @@ tspan.gstar{fill:var(--gold)}
     <div class="grid g2">
       <div class="card leaguecard"><h3 id="dashTableH">Standings</h3><div id="dashTable"></div></div>
       <div class="card bootcard"><h3>Golden Boot</h3><div id="dashScorers"></div></div>
+      <!-- who made the goals: beside the boot, where a rachão is being run -->
+      <div class="card bootcard" id="dashAssistCard" style="display:none"><h3>Assists</h3><div id="dashAssists"></div></div>
     </div>
     <div class="card"><h3>Goals scored, by team</h3><div id="homeGoals"></div></div>
     <div class="grid g2">
@@ -2962,6 +3027,9 @@ tspan.gstar{fill:var(--gold)}
       <button class="btn" id="btnHonourNew" style="display:none">Cancel edit — new record</button>
       </div>
     </div>
+    <!-- A rachao's roll of honour: the nights taken, and the games each one
+         was taken with. In place of a season's champion it cannot name. -->
+    <div class="card serhon" id="serHonCard" style="display:none" data-nostar><h3 class="goldtxt">&#9733; Titles &mdash; a night at a time</h3><div id="serHonBoard"></div></div>
     <!-- A rachao's record of who has played whom, in place of a roll of
          honour it cannot fill. -->
     <div class="card" id="h2hCard" style="display:none" data-nostar><h3>Honours &mdash; every game played</h3><div id="h2hBoard"></div></div>
@@ -2984,6 +3052,9 @@ tspan.gstar{fill:var(--gold)}
         <label class="row small" style="gap:6px"><input type="checkbox" id="blOnlyActive" checked> only players in a team this season</label>
         <label class="row small" style="gap:6px"><input type="checkbox" id="blIncTable" checked> full table</label>
         <label class="row small" style="gap:6px"><input type="checkbox" id="blIncScorers" checked> Golden Boot</label>
+        <!-- only where there are assists to carry: a rachão with the season's
+             Assists switch on. A dead tick box is worse than no tick box. -->
+        <label class="row small" style="gap:6px" id="blAssistsOpt"><input type="checkbox" id="blIncAssists" checked> assists</label>
         <label class="row small" style="gap:6px"><input type="checkbox" id="blIncCards"> discipline</label>
         <label class="row small" style="gap:6px"><input type="checkbox" id="blIncLast"> last round's results</label>
         <div class="spacer"></div>
@@ -4558,6 +4629,26 @@ function scorerTable() {
 const bootTop = list => (list && list.length && list[0].goals) || 0;        // the list arrives sorted
 const bootHolders = list => { const b = bootTop(list); return b > 0 ? list.filter(r => r.goals === b) : []; };
 const bootHas = (r, best) => best > 0 && r.goals === best;
+/* THE PASS BEFORE THE GOAL, counted the way the goals are, and shown
+   beside the Golden Boot wherever it is being counted — the dashboard, the
+   players' page, the bulletin. It started as a rachão's own figure, on the
+   grounds that the same dozen people play every week and who is MAKING the
+   goals is the half nobody was keeping. That is just as true of a league,
+   so the only gate is the season's own Assists switch, which is off until
+   somebody turns it on.
+
+   Everything below mirrors the boot exactly, so the two tables are read the
+   same way: level on assists is level at the top, all of them hold it, and
+   the next man down is second rather than third. */
+const astShown = () => assistOn();
+const astTop = list => (list && list.length && list[0].assists) || 0;        // the list arrives sorted
+const astHolders = list => { const b = astTop(list); return b > 0 ? list.filter(r => r.assists === b) : []; };
+const astHas = (r, best) => best > 0 && r.assists === best;
+function astPlaces(list) {
+  const out = []; let place = 0, prev = null;
+  list.forEach(r => { if (r.assists !== prev) { place++; prev = r.assists; } out.push(place); });
+  return out;
+}
 // dense places: everyone level on goals shares a number, and the next is the next
 function bootPlaces(list) {
   const out = []; let place = 0, prev = null;
@@ -4587,7 +4678,17 @@ function toggleAttend(f, pid) {
   save();
   return i < 0;                                   // true when they are now marked in
 }
-const attendCount = pid => DB.fixtures.filter(f => isHere(f, pid)).length;
+/* NIGHTS TURNED UP TO, NOT GAMES PLAYED. A player pays for the night, and
+   turns up once however many games the night holds. That was the same
+   number until a rachão started drawing its own court: winner stays on, ten
+   games in an hour, and a side that played six of them was counted — and
+   charged — six times over. One night is one tick, whoever plays how often
+   on it. A fixture with no date stands as a night of its own. */
+const attendCount = pid => {
+  const on = {};
+  (DB.fixtures || []).forEach(f => { if (isHere(f, pid)) on[f.date || ('f:' + f.id)] = 1; });
+  return Object.keys(on).length;
+};
 const attendHere = (f, tid) => {                  // how many of one squad are in, out of how many, and their guests
   const t = team(tid), sq = t ? t.players : [];
   return { in: sq.filter(p => isHere(f, p.personId)).length, of: sq.length, g: guestsIn(f, tid).length };
@@ -4713,7 +4814,14 @@ function attendRounds() {
       String(a.time || '').localeCompare(String(b.time || '')));
     r.played = r.fx.every(f => f.status === 'final');
     r.live = r.fx.some(f => f.status === 'live' || f.id === live.id);
-    r.players = r.fx.reduce((t, f) => t + attendedIn(f).length, 0);
+    /* The PEOPLE who turned up, not the ticks. A round of a league is a set
+       of matches between different sides, so the two were the same number
+       — until a rachão night started holding ten games between the same
+       three teams, and everybody who played was counted, and charged, once
+       per game. One night, one fee, however often you are on the court. */
+    r.players = (() => { const seen = {};
+      r.fx.forEach(f => attendedIn(f).forEach(pid => { seen[pid] = 1; }));
+      return Object.keys(seen).length; })();
     return r;
   }).sort((a, b) => ({ regular: 0, SEMI: 1, FINAL: 2 }[a.stage] - { regular: 0, SEMI: 1, FINAL: 2 }[b.stage]) ||
     (a.stage === 'regular' ? a.round - b.round : 0));
@@ -6470,13 +6578,18 @@ function raceRun(id) {
    happens or what it finished. The Finals tab draws the whole thing with
    its trophies; a dashboard only needs to answer "who is left". */
 const KO_ORDER = ['SF1', 'SF2', 'F', 'P3', 'SV1', 'SV2', 'SVF', 'SV3'];
-function finalsStrip() {
+function finalsStrip(newestFirst) {
   // a cup's bracket is its rounds; a league's is the four named ties
   const ko = isCup() || isWorld()
     ? DB.fixtures.filter(f => f.stage === 'regular' && (!isWorld() || f.round > WC_GRD)).slice().sort((a, b) => a.round - b.round ||
         String(a.time || '').localeCompare(String(b.time || '')))
     : KO_ORDER.map(s => DB.fixtures.find(f => f.stage === s)).filter(f => f && (f.homeId || f.awayId));
   if (!ko.length) return '';
+  /* Newest round first where the card leads the page. Thirty-two ties run
+     from the first round down puts the semi-final — the one thing anybody
+     is looking at by then — at the bottom of a long list, under a round
+     that was settled weeks ago. */
+  if (newestFirst) ko.reverse();
   const side = id => id ? crest(id, 'sm') + esc(teamName(id)) : '<span class="muted">to be decided</span>';
   return '<div class="kolist">' + ko.map(f => {
     const done = f.status === 'final', w = done ? winnerOf(f) : null;
@@ -6716,17 +6829,30 @@ function renderDash() {
      drawn — nothing at all while the groups are on, so the card hides. */
   const brk = isWorld() ? ''
     : !isCup() && !leagueOnly() && DB.fixtures.some(f => f.stage !== 'regular') ? bracketHtml(true) : '';
-  const strip = brk ? '' : finalsStrip();
+  const koLead = isWorld() && DB.fixtures.some(f => (f.round || 0) > WC_GRD);
+  const strip = brk ? '' : finalsStrip(koLead);
   $('dashFinalsCard').querySelector('h3').textContent =
     isWorld() ? 'The knockout' : isCup() ? 'The cup' : 'Finals';
   $('dashFinalsCard').style.display = brk || strip ? '' : 'none';
-  /* The card sits where the page puts it and stays half-width: it is a
-     list of ties now, not a picture that needs the whole row. Put back if
-     an earlier league in this same tab moved it. */
+  /* ONCE THE KNOCKOUT IS DRAWN IT LEADS THE PAGE. The groups are what
+     already happened — twelve tables that did their job the moment the last
+     32 came out of them — and the knockout is the only thing anybody opens
+     Home to look at from then on. So the card goes above them, the full
+     width of the page rather than half of it, and `dashKoHome` marks where
+     it lives the rest of the time so it can find its way back. Competition
+     has read this way since the bracket was put at the top of it; Home and
+     the players' page had not caught up.
+
+     Only a World Cup: every other format either has no groups to push down
+     or already puts its bracket first. */
   const koWrap = $('dashFinalsCard').parentElement, koHome = $('dashKoHome');
-  if (koWrap && koHome && koHome.parentElement && koWrap.nextElementSibling !== koHome)
+  const koAbove = $('dashTable') && $('dashTable').closest('.grid');
+  if (koWrap && koLead && koAbove && koAbove.parentElement) {
+    if (koAbove.previousElementSibling !== koWrap) koAbove.parentElement.insertBefore(koWrap, koAbove);
+  } else if (koWrap && koHome && koHome.parentElement && koWrap.nextElementSibling !== koHome) {
     koHome.parentElement.insertBefore(koWrap, koHome);
-  $('dashFinalsCard').style.gridColumn = '';
+  }
+  $('dashFinalsCard').style.gridColumn = koLead ? '1 / -1' : '';
   $('dashFinals').innerHTML = brk || strip;
 
   // a goal nobody was named for counts for the team, but it is not a scorer
@@ -6738,6 +6864,21 @@ function renderDash() {
         boot: bootHas(r, scBest), tid: bootHas(r, scBest) ? null : r.teamId })),
         { unit: 'goals' })
     : '<div class="empty">No goals logged yet. Tap a player on the live match screen as they score.</div>';
+
+  /* And beside it, who made them. Only where the rachão is being run: it is
+     the competition where the same people play every week and the pass is
+     worth as much as the finish. */
+  const aCardD = $('dashAssistCard');
+  if (aCardD) {
+    aCardD.style.display = astShown() ? '' : 'none';
+    if (astShown()) {
+      const as = assistTable().slice(0, 10), asBest = astTop(as);
+      $('dashAssists').innerHTML = as.length
+        ? vizBars(as.map(r => ({ label: r.name, value: r.assists, pid: r.personId,
+            tid: astHas(r, asBest) ? null : r.teamId })), { unit: 'assists' })
+        : '<div class="empty">No assists logged yet. Tap Assist beside the scorer on the live match screen.</div>';
+    }
+  }
 
   // the same round-by-round columns as Stats: one chart, one way of reading it
 
@@ -6899,28 +7040,64 @@ const SERIES_MAX = 4;
    taken by the side that won most of its games; level on wins, it goes to
    goal difference on the night, and level on that too it is shared. A
    night with games still to play has a leader, not a winner. */
+// kick-off then court: the order the evening is scheduled in
+const courtOrder = f => String(f.date || '') + ' ' + String(f.time || '') + ' ' +
+  String(f.court || '').padStart(4, '0');
+/* THE ORDER THEY WERE ACTUALLY PLAYED IN, which on a night drawn as it goes
+   is not the order the kick-off times suggest. The hat uses the slots the
+   weekly draw already put on the night before making new ones, so the game
+   played second can be carrying the time meant for the third — and reading
+   "the last game" off the clock then hands the court to the wrong side.
+   When the result was confirmed is the truth of it; the kick-off time is
+   the fallback for a night played before that was being recorded. */
+const playOrder = f => String(+f.finAt || 0).padStart(16, '0') + '|' + courtOrder(f);
 function nightBoard() {
   const by = {};
   (DB.fixtures || []).forEach(f => {
     if (!f || f.stage !== 'regular' || !f.date) return;
-    const n = by[f.date] = by[f.date] || { date: f.date, of: 0, played: 0, w: {}, gd: {}, ids: {} };
+    /* A game called off is not a game of the night at all. It used to be
+       counted in how many the night had and never in how many were played,
+       so one called-off game left the night permanently unfinished: no
+       winner, no title, for ever. A night of nothing but called-off games
+       is no night, and drops out below on `of`. */
+    const n = by[f.date] = by[f.date] || { date: f.date, of: 0, played: 0, w: {}, gd: {}, ids: {},
+      fx: [], games: {}, lastPlay: {} };
+    if (isOff(f)) return;
     n.of++;
+    n.fx.push(f.id);                    // which games this night was counted from: see nightCut
     n.ids[f.homeId] = n.ids[f.awayId] = 1;
-    if (f.status !== 'final' || isOff(f)) return;
+    if (f.status !== 'final') return;
     n.played++;
     const win = winnerOf(f);
     if (win) n.w[win] = (n.w[win] || 0) + 1;
+    /* How many games each side has had tonight and when their last one was.
+       The court runs winner-stays-on, so the next side to come on is the one
+       who has been sitting out longest — see seriesNext(). In the order they
+       were PLAYED, and the latest rather than the last one read: the
+       fixtures are held in neither order. */
+    const k = playOrder(f);
+    [f.homeId, f.awayId].forEach(id => {
+      n.games[id] = (n.games[id] || 0) + 1;
+      if (!n.lastPlay[id] || k > n.lastPlay[id]) n.lastPlay[id] = k;
+    });
     const h = +f.homeGoals || 0, a = +f.awayGoals || 0;
     n.gd[f.homeId] = (n.gd[f.homeId] || 0) + h - a;
     n.gd[f.awayId] = (n.gd[f.awayId] || 0) + a - h;
   });
-  return Object.keys(by).sort().map(d => {
+  // a date whose every game was called off is not a night
+  return Object.keys(by).sort().filter(d => by[d].of > 0).map(d => {
     const n = by[d], ids = Object.keys(n.ids);
     n.done = n.of > 0 && n.played === n.of;
     n.top = [];
     if (n.played) {
       const best = Math.max.apply(null, ids.map(i => n.w[i] || 0));
       let top = ids.filter(i => (n.w[i] || 0) === best && best > 0);
+      /* THE NIGHT GOES TO THE MOST WINS. Nothing else: not two in a row,
+         not a decider. The court is run winner-stays-on for as long as
+         there is time on it, so the sides play as many games as the hour
+         allows and the one who won most of them takes the night. Level on
+         wins, the night goes on goal difference; level on that too, it is
+         shared. */
       if (top.length > 1) {
         const g = Math.max.apply(null, top.map(i => n.gd[i] || 0));
         top = top.filter(i => (n.gd[i] || 0) === g);
@@ -6968,6 +7145,167 @@ function seriesHeadline(ph) {
   return (last.top.length === 1 ? who + ' take the night' : last.top.length ? who + ' share the night' : 'The night was drawn') +
     ' — ' + fmtDate(last.date);
 }
+/* ══ THE COURT, DRAWN AS IT IS PLAYED ═══════════════════════════════
+
+   A rachão night is not really three games. Three is what the draw
+   guarantees and what the sheet goes out with; what happens on the night is
+   a court booked for an hour, ten minutes or two goals a game, and as many
+   games as the hour holds. Whoever wins stays on.
+
+   So the night is drawn on the night. The first pairing comes out of the
+   hat — the names flipping past until one lands, which is how it gets done
+   on a court anyway, by somebody's phone or a coin. After that there is
+   usually nothing left to draw: the winners keep the court and the side
+   that has been sitting out longest comes on. Every game drawn this way is
+   an ordinary fixture of that night, so it is refereed, scored, counted and
+   reported like any other, and the night still goes to whoever won most. */
+
+/* THE NIGHT IN PLAY.
+
+   The calendar says which night it is supposed to be. A result confirmed in
+   the last few hours says which one it actually is, and that wins — because
+   the whole point of the hat is to keep putting games on TONIGHT, and the
+   calendar alone cannot tell "we have used up the three that were drawn"
+   from "we have finished for the week". It used to read the next night with
+   a free slot, so the fourth game of the evening was drawn onto next
+   Thursday and the night that was still being played closed itself and
+   handed out a title.
+
+   It also covers a court moved to a Wednesday, and a night that runs past
+   midnight. Six hours is one evening and not two. */
+const NIGHT_HOT = 6 * 3600 * 1000;
+function seriesTonight() {
+  const reg = (DB.fixtures || []).filter(f => f && f.stage === 'regular' && f.date);
+  const today = todayISO();
+  if (!reg.length) return today;
+  let hot = null, hotAt = 0;
+  reg.forEach(f => { if (f.status === 'final' && !isOff(f) && +f.finAt > hotAt) { hotAt = +f.finAt; hot = f.date; } });
+  if (hot && Date.now() - hotAt < NIGHT_HOT) return hot;
+  /* Otherwise it is today, and only today. It used to fall back on "the
+     earliest night with a slot still free", and a night where the hat was
+     not pressed for every slot the draw put on it leaves one free FOR EVER
+     — so weeks later the court was still being drawn for a Thursday in
+     November. Everything had been played on it already, so every draw came
+     out "winner stays on" from that night: the same side fixed on the left
+     and the only side left to come on fixed on the right, every time.
+     It looked like the draw had stopped being random. It had stopped being
+     this week. */
+  return today;
+}
+/* WHAT COMES ON NEXT.
+
+   Nothing played yet: there is nothing to follow on from, so the first
+   pairing is drawn from everybody.
+
+   Otherwise the side that won the last game keeps the court and the side
+   that comes on is one that was NOT on it — which with three teams is the
+   whole of the rule, because there is only ever one of them. The side that
+   just lost does not come straight back on while somebody is sitting there
+   waiting, however few games they have had.
+
+   With four or more there is a choice to make, and it goes to whoever is
+   most owed a game: fewest games tonight, then longest since their last.
+   Everybody equally owed goes in the hat together — which is what `pool`
+   is for. With three teams it holds one name and the flipping is a
+   flourish; with four or more it is a real draw. */
+function seriesNext(date) {
+  const ids = (DB.teams || []).map(t => t && t.id).filter(Boolean);
+  if (ids.length < 2) return null;
+  const done = (DB.fixtures || []).filter(f => f && f.stage === 'regular' && f.date === date &&
+      f.status === 'final' && !isOff(f) && f.homeId && f.awayId)
+    .sort((a, b) => playOrder(a).localeCompare(playOrder(b)));
+  const last = done[done.length - 1];
+  const stays = last ? winnerOf(last) : null;
+  // a night with nothing played, or a last game nobody won, is drawn fresh
+  if (!stays || ids.indexOf(stays) < 0) return { mode: 'first', pool: ids };
+  const n = nightBoard().find(x => x.date === date) || {};
+  const games = n.games || {}, lastPlay = n.lastPlay || {};
+  const rank = id => [games[id] || 0, lastPlay[id] || ''];
+  const on = [last.homeId, last.awayId];
+  // whoever sat the last one out; with two sides nobody did, so the loser is back on
+  let waiting = ids.filter(id => on.indexOf(id) < 0);
+  if (!waiting.length) waiting = ids.filter(id => id !== stays);
+  if (!waiting.length) return null;
+  waiting.sort((a, b) => (games[a] || 0) - (games[b] || 0) ||
+    String(lastPlay[a] || '').localeCompare(String(lastPlay[b] || '')) ||
+    String(a).localeCompare(String(b)));
+  const first = rank(waiting[0]).join('|');
+  const pool = waiting.filter(id => rank(id).join('|') === first);
+  return { mode: 'stay', stays: stays, pool: pool, next: pool[0] };
+}
+/* The game, put on. The slots the weekly draw already put on this night are
+   FILLED first, in order, whoever came out of the hat — and only when they
+   are used up is a new fixture made.
+
+   Filling them rather than matching them up by pairing matters more than it
+   looks. The sheet promises three games on the night and the night has to
+   be able to finish: a drawn slot the hat never happened to match would sit
+   there unplayed for ever, and a night with a game still to play never
+   records its title. The pairings on the sheet were only ever a suggestion
+   anyway — the whole point of a rachão drawn on the night is that who
+   plays who is decided on the court.
+
+   A game being played is never touched. */
+function seriesPutOn(date, homeId, awayId) {
+  if (!date || !homeId || !awayId || homeId === awayId) return null;
+  const on = (DB.fixtures || []).filter(f => f && f.stage === 'regular' && f.date === date);
+  const free = on.filter(f => f.status === 'scheduled' && !isOff(f))
+    .sort((a, b) => courtOrder(a).localeCompare(courtOrder(b)))[0];
+  if (free) { free.homeId = homeId; free.awayId = awayId; free.edAt = Date.now(); return free; }
+  const times = [...new Set(on.map(f => f.time).filter(Boolean))].sort();
+  const last = times[times.length - 1] || '';
+  /* How long a game takes here: the night's own spacing where it has more
+     than one slot to read it off, otherwise the match length from Settings.
+     Ten minutes or two goals is the rule on the court, and a night set up
+     that way says so in its halves. */
+  const gap = times.length > 1
+    ? Math.max(5, toMins(times[times.length - 1]) - toMins(times[times.length - 2]))
+    : Math.max(5, 2 * (+DB.season.halfMin || 10) + (+DB.season.breakMin || 0));
+  const court = (on.slice().sort((a, b) => courtOrder(a).localeCompare(courtOrder(b))).find(f => f.court) || {}).court || '';
+  const f = { id: uid(), stage: 'regular',
+    round: on.length ? Math.max.apply(null, on.map(x => +x.round || 1)) : 1,
+    homeId: homeId, awayId: awayId, date: date,
+    /* After the night's last game, or — on a night with nothing on it yet —
+       now, because that is when it is being played. A fixture with no time
+       sorts to the bottom of every list and reads as one nobody has got
+       round to scheduling. */
+    time: last ? fmtMins(toMins(last) + gap)
+      : (d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'))(new Date()),
+    court: court, status: 'scheduled', homeGoals: 0, awayGoals: 0, events: [], edAt: Date.now() };
+  DB.fixtures.push(f);
+  return f;
+}
+/* A RECORD IS CORRECTED, NEVER CUT DOWN.
+
+   A night that was played and written down holds the games it was written
+   down with. Rescoring one of them, or putting another game on the night,
+   genuinely changes who took the night and is taken; deleting one of its
+   matches, or moving one to another date, does not. That is the schedule
+   being tidied up weeks later, and the record is the only place those games
+   are still counted.
+
+   This is what used to take wins off a side for no reason anybody could
+   see. A finished night was recomputed from the fixtures every save, and a
+   finished night minus a deleted fixture is still "finished" — so the
+   smaller answer was written straight over the bigger one and the count on
+   the Table tab went down on its own. Both the writing and the reading go
+   through this, so the two cannot drift apart.
+
+   A game that is missing from the night because it was MOVED to another
+   date is a different matter: it is still on the schedule, it is counted on
+   the night it was moved to, and holding it here as well would count it
+   twice. So the games a night was written down with are kept by id, and the
+   record only stands its ground when something has gone for good. A record
+   written before the ids were kept holds whatever it holds. */
+// every fixture id in the league, built once a pass rather than once a night
+const fxHere = () => { const h = {}; (DB.fixtures || []).forEach(f => { if (f && f.id) h[f.id] = 1; }); return h; };
+function nightCut(old, rec, here) {
+  if (!old || old.of == null || rec.of >= old.of) return false;
+  if (!old.fx) return true;                          // written before the ids were kept
+  const now = {}; (rec.fx || []).forEach(id => now[id] = 1);
+  // every game it has lost is still on the schedule somewhere: they only moved
+  return old.fx.some(id => !now[id] && !(here || fxHere())[id]);
+}
 /* THE RECORD. A night that has been played is written down — the date, who
    took it, and how many games each side won on it — and it stays written
    whatever happens to the schedule afterwards. Redrawing the year, or
@@ -6980,16 +7318,18 @@ function rollNights() {
   nightBoard().forEach(x => { live[x.date] = x; });
   let changed = false;
   roll.forEach(r => at[r.date] = r);
-  const kept = roll;
+  const kept = roll, here = fxHere();
   Object.keys(live).forEach(d => {
     const x = live[d];
     if (!x.done) return;
     const rec = { date: d, won: x.title.slice(), w: Object.assign({}, x.w),
-      ids: Object.keys(x.ids || {}), of: x.of };
+      ids: Object.keys(x.ids || {}), of: x.of, fx: (x.fx || []).slice() };
     const old = at[d];
     if (!old) { kept.push(rec); changed = true; return; }
+    if (nightCut(old, rec, here)) return;            // fewer games than it was written down with
     if (old.won.join() !== rec.won.join() || JSON.stringify(old.w) !== JSON.stringify(rec.w) ||
-        (old.ids || []).join() !== rec.ids.join()) {
+        (old.ids || []).join() !== rec.ids.join() || old.of !== rec.of ||
+        (old.fx || []).join() !== rec.fx.join()) {
       Object.assign(old, rec); changed = true;
     }
   });
@@ -7000,11 +7340,16 @@ function rollNights() {
    the schedule as it stands. A night that is in both is read from the
    schedule, so a correction shows at once. */
 function rollView() {
-  const at = {}, out = [];
+  const at = {}, out = [], here = fxHere();
   (DB.titles || []).forEach(r => { if (r && r.date) at[r.date] = r; });
-  // a night of the schedule that has been played out writes over its own record
-  nightBoard().forEach(x => { if (x.done) at[x.date] =
-    { date: x.date, won: x.title.slice(), w: x.w, ids: Object.keys(x.ids || {}), of: x.of }; });
+  // a night of the schedule that has been played out writes over its own
+  // record — unless it would write less than the record already holds
+  nightBoard().forEach(x => {
+    if (!x.done) return;
+    const rec = { date: x.date, won: x.title.slice(), w: x.w, ids: Object.keys(x.ids || {}),
+      of: x.of, fx: (x.fx || []).slice() };
+    if (!nightCut(at[x.date], rec, here)) at[x.date] = rec;
+  });
   Object.keys(at).forEach(d => out.push(at[d]));
   return out.sort((a, b) => String(a.date).localeCompare(String(b.date)));
 }
@@ -7016,6 +7361,14 @@ function seriesTally() {
     (r.won || []).forEach(id => { by[id] = (by[id] || 0) + 1; (when[id] = when[id] || []).push(r.date); });
     Object.keys(r.w || {}).forEach(id => { games[id] = (games[id] || 0) + (r.w[id] || 0); });
   });
+  /* A game won tonight is counted tonight. The TITLE is not — a night still
+     being played has a leader, not a winner, and that is the whole of the
+     rachao — but a "games won" that sat still all evening and then jumped at
+     the last whistle read as a number that had stopped working. Only nights
+     the record does not already hold are added, so nothing is counted twice. */
+  const told = {}; roll.forEach(r => told[r.date] = 1);
+  board.forEach(n => { if (told[n.date]) return;
+    Object.keys(n.w || {}).forEach(id => { games[id] = (games[id] || 0) + (n.w[id] || 0); }); });
   const best = Math.max(0, ...Object.keys(by).map(k => by[k]));
   const top = Object.keys(by).filter(k => by[k] === best && best > 0);
   return { by: by, games: games, when: when, board: board, roll: roll, best: best, top: top,
@@ -8909,7 +9262,9 @@ function renderPlayer(data, c) {
       ((n) => tile('Golden Boots', (n ? BOOT_ICON : '') + n,
         n ? 'top scorer of ' + plural(n, 'season') : 'never the top scorer'))(bootsOf(c.pid)) +
       ((now, before) => tile('Earlier comps', before, plural(before, 'game') + ' before this season') +
-        (isMgr() ? tile('Paid this season', '$' + money(now * feeOf()), plural(now, 'game') + ' × $' + money(feeOf())) : ''))(
+        // nights turned up to × the fee, not games played: a rachão night
+        // can be ten games and is still one fee
+        (isMgr() ? tile('Paid this season', '$' + money(now * feeOf()), plural(now, 'night') + ' × $' + money(feeOf())) : ''))(
         attendCount(c.pid), c.P - (+((c.rows.find(x => x.s.live) || {}).r || {}).P || 0)) +
     '</div>';
   // season by season, newest first: a move between teams shows as two crests
@@ -11867,10 +12222,29 @@ function drawNextUp() {
   const when = x => (x.date || '9999-99-99') + ' ' + (x.time || '99:99') + ' ' +
     String(x.court || '').padStart(4, '0');
   left.sort((a, b) => when(a).localeCompare(when(b)) || String(a.id).localeCompare(String(b.id)));
+  /* A rachão's court is drawn as it is played, so the hat sits above the
+     list — and above the "nothing left" message too, which on a rachão
+     night means the court is free, not that the evening is over. */
+  /* Never let the hat take the screen down with it. If anything in there
+     throws, Match night used to render nothing at all — a blank page is the
+     one failure a referee cannot work around, and it hides the cause. */
+  let hat = '';
+  if (isSeries()) {
+    try { hat = seriesHatCard(); }
+    catch (e) { hat = '<div class="card" data-nostar><h3>The court</h3>' +
+      '<div class="small" style="color:var(--bad)">The draw could not be set up: ' + esc(e.message) + '</div></div>'; }
+  }
   if (!left.length) {
-    liveHTML('<div class="card"><div class="empty">' +
-      (DB.fixtures.length ? 'Every match has been played and confirmed.' : 'No fixtures yet — generate the draw first.') +
+    /* A rachão needs no draw to start a night — the hat above makes the
+       games as it goes. Telling the referee to go and generate one, with
+       the thing that does it sitting right there, is how a working feature
+       reads as a missing one. */
+    liveHTML(hat + '<div class="card"><div class="empty">' +
+      (isSeries() ? 'Nothing on the list. Draw the next game above — a rachão makes its own as the night runs.'
+        : !DB.fixtures.length ? 'No fixtures yet — generate the draw first.'
+        : 'Every match has been played and confirmed.') +
       '</div></div>');
+    bindSeriesHat();
     return;
   }
   /* EVERY MATCH STILL TO PLAY, not only the next round. The round was the
@@ -11886,7 +12260,7 @@ function drawNextUp() {
       : isWorld() || isSeries() ? rdName(+k.slice(1)) : 'Round ' + k.slice(1); };
   const side = id => '<span class="nxs">' + crest(id, 'sm') + esc(teamName(id)) + '</span>';
   let day = null;
-  liveHTML('<div class="card" data-nostar><h3>Still to play' +
+  liveHTML(hat + '<div class="card" data-nostar><h3>Still to play' +
       '<span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0"> &mdash; ' +
       plural(left.length, 'match', 'matches') + '</span></h3>' +
     '<div class="small muted" style="margin:-4px 0 11px">Tap the match you are refereeing. In kick-off order, court by court.</div>' +
@@ -11905,6 +12279,91 @@ function drawNextUp() {
     }).join('') +
     '</div>');
   $('liveBody').querySelectorAll('[data-open]').forEach(b => b.onclick = () => openLive(b.dataset.open));
+  bindSeriesHat();
+}
+/* THE HAT. Two slots and a button. What it says before it is pressed is
+   what is about to happen — the first game of the night out of the hat, or
+   the winners staying on and who is owed a game — so nothing is drawn that
+   the referee did not already know was coming. */
+function seriesHatCard() {
+  const date = seriesTonight(), nx = seriesNext(date);
+  if (!nx) return '<div class="card" data-nostar><h3>The court</h3>' +
+    '<div class="empty">Two teams at least, and a night to play them on.</div></div>';
+  const live = (DB.fixtures || []).some(f => f && f.status === 'live');
+  const slot = (id, cls) => '<span class="hatslot' + (cls ? ' ' + cls : '') + '" data-slot="' + cls + '">' +
+    (id ? crest(id, 'md') + '<b>' + esc(teamName(id)) + '</b>'
+        : '<i class="hatq">?</i><b class="muted">&mdash;</b>') + '</span>';
+  const note = nx.mode === 'first'
+    ? 'Nothing played yet &mdash; the first game comes out of the hat.'
+    : esc(teamName(nx.stays)) + ' won the last one and stay on. ' +
+      (nx.pool.length > 1 ? plural(nx.pool.length, 'side') + ' are owed a game: the hat picks one.'
+        : esc(teamName(nx.pool[0])) + ' have been sitting out longest.');
+  return '<div class="card hatcard" data-nostar><h3>The court &mdash; ' + esc(fmtDate(date)) + '</h3>' +
+    '<div class="hatrow" id="hatRow">' +
+      slot(nx.mode === 'stay' ? nx.stays : null, 'a') +
+      '<i class="hatv">v</i>' +
+      slot(null, 'b') +
+    '</div>' +
+    '<div class="small muted hatnote" id="hatNote">' + note + '</div>' +
+    '<div class="row" style="margin-top:10px">' +
+      '<button class="btn accent" id="btnHat"' + (live ? ' disabled' : '') + '>' +
+        (nx.mode === 'first' ? 'Draw the first game' : 'Draw the next game') + '</button>' +
+      (live ? '<span class="small muted">Finish the match on the court first.</span>' : '') +
+    '</div></div>';
+}
+/* THE DRAW ITSELF. The names flip past and slow to a stop, which is the
+   whole point of it — a pairing nobody chose, in front of everybody. The
+   answer is worked out first and the flipping is shown over the top of it,
+   so what lands is what the rules say and not whatever the last tick of a
+   timer happened to hold. */
+let hatSpin = null;
+function bindSeriesHat() {
+  const b = $('btnHat');
+  if (b) b.onclick = runSeriesHat;
+}
+function runSeriesHat() {
+  if (hatSpin) return;
+  const date = seriesTonight(), nx = seriesNext(date);
+  if (!nx) return toast('Nothing to draw yet.', 'bad');
+  const ids = (DB.teams || []).map(t => t.id);
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  // the answer, decided now: the flipping is a picture of it, not the cause
+  const stays = nx.mode === 'stay' ? nx.stays : pick(nx.pool);
+  const comes = nx.mode === 'stay' ? pick(nx.pool) : pick(nx.pool.filter(id => id !== stays));
+  if (!stays || !comes) return toast('Two teams at least are needed.', 'bad');
+  const row = $('hatRow'), btn = $('btnHat'), note = $('hatNote');
+  if (!row) return;
+  const slotA = row.querySelector('[data-slot="a"]'), slotB = row.querySelector('[data-slot="b"]');
+  const spinA = nx.mode === 'first';                 // the winners' slot does not spin
+  const fill = (el, id) => { el.innerHTML = crest(id, 'md') + '<b>' + esc(teamName(id)) + '</b>'; };
+  if (btn) { btn.disabled = true; btn.textContent = 'Drawing…'; }
+  if (note) note.textContent = 'Round they go…';
+  row.classList.add('spinning');
+  if (!spinA) { fill(slotA, stays); slotA.classList.add('held'); }
+  /* It slows down as it goes: fast enough at the start to be a blur, slow
+     enough at the end that the last few names can be read. */
+  let step = 0; const steps = 22;
+  const tick = () => {
+    step++;
+    if (spinA) fill(slotA, pick(ids));
+    fill(slotB, pick(nx.mode === 'stay' ? nx.pool.concat(nx.pool) : ids));
+    if (step >= steps) return land();
+    hatSpin = setTimeout(tick, 45 + Math.round(Math.pow(step / steps, 3) * 230));
+  };
+  const land = () => {
+    hatSpin = null;
+    fill(slotA, stays); fill(slotB, comes);
+    row.classList.remove('spinning'); row.classList.add('landed');
+    const f = seriesPutOn(date, stays, comes);
+    if (!f) { if (btn) { btn.disabled = false; btn.textContent = 'Draw the next game'; } return; }
+    if (save() === false) return;
+    toast(teamName(stays) + ' v ' + teamName(comes) + ' — on the court.', 'ok');
+    /* Straight onto the match screen. The draw happens with everybody
+       standing on the court waiting to start, so a card that then has to be
+       found in a list is a tap nobody wants. */
+    setTimeout(() => openLive(f.id), 700);
+  };
+  tick();
 }
 function drawLive() {
   const f = DB.fixtures.find(x => x.id === live.id);
@@ -12094,6 +12553,13 @@ function drawLive() {
       '<span class="muted">' + esc(teamName(f.homeId)) + ' &nbsp;–&nbsp; ' + esc(teamName(f.awayId)) + '</span>' +
       '<input type="number" id="pensA" min="0" style="width:70px" data-fx="' + f.id + '" data-db="' + (f.awayPens == null ? '' : f.awayPens) + '"' + (locked ? ' disabled' : '') + ' value="' + (f.awayPens == null ? '' : f.awayPens) + '">' +
       (locked ? '' : '<button class="btn sm" id="btnPens">Save shoot-out</button>') + '</div></div>' : '') +
+    /* THE HAT, WHERE THE NIGHT ACTUALLY ENDS. A rachão game finishes and
+       the next one has to be drawn — and the referee is standing on the
+       match screen, not on the list behind it. Having to press Close match
+       first to find the hat is a step nobody would guess at, and it is the
+       whole reason the court is drawn in the app at all. So it is here too,
+       under the result, the moment the result is in. */
+    (isSeries() && f.status === 'final' ? seriesHatCard() : '') +
     '</div>');                                  // end #liveScroll
   if (keepPens && $('pensH')) { $('pensH').value = keepPens[0]; $('pensA').value = keepPens[1]; }
   if (keepScroll && $('liveScroll')) $('liveScroll').scrollTop = keepScroll;
@@ -12102,6 +12568,7 @@ function drawLive() {
   const cur = () => { const fx = fxNow(f); if (!fx) { toast('That match is no longer there.', 'bad'); drawLive(); } return fx; };
 
   bindSwap($('liveBody'));
+  bindSeriesHat();                    // the hat under the result, on a rachão
   $('liveBody').querySelectorAll('[data-ev]').forEach(b => b.onclick = () => {
     const [type, which, pid] = b.dataset.ev.split('|');
     const fx = cur(); if (fx) addEvent(fx, type, which, pid || null);
@@ -13174,14 +13641,13 @@ function editResult(id) {
 /* The record of a rachao: a line for every night, and the titles that came
    out of them. No table standing over it and no podium — a competition
    that runs every week has no last day to be third on. */
-function paintSeries() {
-  const card = $('tableSeriesCard');
-  if (!card) return;
-  card.style.display = isSeries() ? '' : 'none';
-  if (!isSeries()) return;
-  const T = seriesTally(), nm = nameList;
+/* THE COUNT: a card a side, the crest, the games it has won and the number
+   of nights it has taken. Drawn in one place and used in two — Competition
+   and Honours — so the two cannot end up disagreeing about who has what. */
+function seriesTitleCards() {
+  const T = seriesTally();
   const ord = DB.teams.slice().sort((a, b) => (T.by[b.id] || 0) - (T.by[a.id] || 0) || a.name.localeCompare(b.name));
-  const titles = ord.map(t => {
+  return ord.map(t => {
     const won = (T.when[t.id] || []).map(fmtDate);
     return '<div class="ttl' + ((T.by[t.id] || 0) === T.best && T.best ? ' lead' : '') + '"' +
       (won.length ? ' data-tip="Nights won: ' + esc(won.join(', ')) + '"' : '') + '>' +
@@ -13189,6 +13655,14 @@ function paintSeries() {
         '<i>' + plural(T.games[t.id] || 0, 'game') + ' won</i></span>' +
       '<b>' + (T.by[t.id] || 0) + '</b></div>';
   }).join('');
+}
+function paintSeries() {
+  const card = $('tableSeriesCard');
+  if (!card) return;
+  card.style.display = isSeries() ? '' : 'none';
+  if (!isSeries()) return;
+  const T = seriesTally(), nm = nameList;
+  const titles = seriesTitleCards();
   const night = n => {
     const won = n.top || n.won || [], over = n.done !== false && (n.done || won.length || n.w);
     const held = n.ids && !Array.isArray(n.ids) ? DB.teams.filter(t => n.ids[t.id])
@@ -14439,12 +14913,102 @@ function paintMeetings(el) {
       'The side in bold took it; a game level at the whistle is settled by extra time or the shoot-out, ' +
       'and that is said beside it.</div>';
 }
+/* HOW THE TITLE WAS WON. A rachao's roll of honour is not a list of seasons
+   — it is the nights, and the +1 each one handed out. The count on its own
+   says who leads; what it does not say is why, so every night is opened up
+   underneath it: the games each side won on it, and the results they won
+   them with. It is read from the titles written down as the nights were
+   played, not recomputed from the draw, so a schedule tidied up afterwards
+   leaves what is on this page exactly where it was. */
+function paintSeriesHonours(el) {
+  if (!el) return;
+  if (!DB.teams.length) return el.innerHTML = '<div class="empty">Add teams to see the titles.</div>';
+  const T = seriesTally();
+  const ord = DB.teams.slice().sort((a, b) => (T.by[b.id] || 0) - (T.by[a.id] || 0) ||
+    (T.games[b.id] || 0) - (T.games[a.id] || 0) || a.name.localeCompare(b.name));
+  /* THE COUNT FIRST, and it is the same count Competition shows — the same
+     function draws it. A roll of honour opens with how many each side has;
+     everything under it is the working. */
+  const count0 = '<h3 class="goldtxt" style="margin:0 0 10px">Titles &mdash; one for every night won</h3>' +
+    '<div class="ttls">' + seriesTitleCards() + '</div>';
+  /* Then the standing, drawn by the same hand as the one on Home, so the
+     two cannot say different things about who is leading. */
+  const ladder = seriesLadder();
+  const count = '<div class="tbl-wrap"><table><tr><th>Team</th><th>Titles</th><th>Games won</th><th>Nights taken</th></tr>' +
+    ord.map(t => { const won = (T.when[t.id] || []).slice().reverse(), n = T.by[t.id] || 0;
+      return '<tr><td>' + crest(t.id, 'md') + '<b class="champ">' + esc(t.name) + '</b></td>' +
+        '<td>' + (n ? '<span class="gstar big" style="margin-left:0">' + starStr(n) + '</span> <b>' + n + '</b>'
+          : '<span class="muted">—</span>') + '</td>' +
+        '<td><b>' + (T.games[t.id] || 0) + '</b></td>' +
+        '<td class="small">' + (won.length ? won.map(fmtDate).join(', ')
+          : '<span class="muted">no night taken yet</span>') + '</td></tr>';
+    }).join('') + '</table></div>';
+  // the side of a game in bold when it won it, the way the head-to-head board reads
+  const side = (f, id, right) => { const w = winnerOf(f);
+    return '<span class="hw' + (w === id ? ' won' : '') + '">' +
+      (right ? esc(teamName(id)) + crest(id, 'sm') : crest(id, 'sm') + esc(teamName(id))) + '</span>'; };
+  const line = (n, live) => {
+    const won = n.won || n.top || [];
+    const ids = Array.isArray(n.ids) ? n.ids : Object.keys(n.ids || {});
+    const held = DB.teams.filter(t => ids.indexOf(t.id) >= 0);
+    /* The games as they stand on the schedule. A night whose fixtures have
+       since been deleted still has its title — the record holds that — but
+       there is nothing left to list under it, and saying so is better than
+       an empty space. */
+    /* The night read backwards: the last game played at the top, the first
+       at the bottom. A night is followed as it happens and looked back on
+       the same way, so the game that settled it is the one you meet first,
+       and the verdict is underneath the results that produced it. */
+    const games = (DB.fixtures || []).filter(f => f && f.date === n.date && f.stage === 'regular' &&
+        f.status === 'final' && !isOff(f) && f.homeId && f.awayId)
+      .sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')));
+    const tag = live
+      ? '<span class="stag lead">' + (won.length ? esc(nameList(won)) + ' lead' : 'level') +
+          ' &middot; ' + n.played + ' of ' + n.of + '</span>'
+      : '';
+    /* AND WHO TOOK IT. Under the results rather than over them, because it
+       is the answer to them: the crest, the name, how many games it took
+       and the title it is worth. */
+    const verdict = live ? '' :
+      won.length === 1 ? '<div class="swon"><span class="swt">' + crest(won[0], 'md') +
+          '<b>' + esc(teamName(won[0])) + '</b></span>' +
+          '<span class="swy">takes the night &middot; ' + plural((n.w || {})[won[0]] || 0, 'game') +
+          ' won</span><span class="swp">+1</span></div>'
+      : won.length ? '<div class="swon shared"><span class="swt">' +
+          won.map(id => crest(id, 'md')).join('') + '<b>' + esc(nameList(won)) + '</b></span>' +
+          '<span class="swy">share the night</span><span class="swp">+1 each</span></div>'
+      : '<div class="swon none"><span class="swt"><b>No winner</b></span>' +
+          '<span class="swy">nothing was won on this night</span></div>';
+    return '<div class="shn' + (!live && won.length ? ' took' : '') + '">' +
+      '<div class="shnhd"><span class="ndate">' + esc(fmtDate(n.date)) + '</span>' +
+      '<span class="nwins">' + (held.length ? held : DB.teams).map(t => '<span class="nw' +
+        (!live && won.indexOf(t.id) >= 0 ? ' won' : '') + '">' + crest(t.id, 'sm') +
+        ((n.w || {})[t.id] || 0) + '</span>').join('') + '</span>' + tag + '</div>' +
+      (games.length ? '<table class="shng hontbl">' + games.map(f => { const s = shownScore(f);
+          return '<tr><td class="muted">' + esc(f.time || '') + '</td>' +
+            '<td class="rr">' + side(f, f.homeId, true) + '</td>' +
+            '<td class="sc">' + s.h + '&ndash;' + s.a + '</td>' +
+            '<td>' + side(f, f.awayId) + '</td></tr>'; }).join('') + '</table>'
+        : '<div class="small muted" style="margin-top:7px">These games are no longer on the schedule. ' +
+            'The night stands as it was played.</div>') + verdict + '</div>';
+  };
+  const roll = T.roll.slice().reverse();                      // the latest night first
+  const open = T.board.filter(x => !x.done && x.played);      // and tonight, still being played, above it
+  el.innerHTML = count0 + ladder + count +
+    '<div class="small muted" style="margin:12px 0 0">Every night is its own competition: whoever wins the most ' +
+      'games on it takes the night, and that is one title. Nothing is carried over. Each night below runs from ' +
+      'the last game played down to the first, with who took it underneath.</div>' +
+    (roll.length || open.length ? open.map(n => line(n, true)).join('') + roll.map(n => line(n, false)).join('')
+      : '<div class="empty">No night has been played yet.</div>');
+}
 function renderHonours() {
-  const h2h = $('h2hCard'), hnAdd = $('hnAddCard');
+  const h2h = $('h2hCard'), hnAdd = $('hnAddCard'), ser = $('serHonCard');
   if (h2h) h2h.style.display = isSeries() ? '' : 'none';
+  if (ser) ser.style.display = isSeries() ? '' : 'none';
   document.querySelectorAll('.hncard').forEach(c => c.style.display = isSeries() ? 'none' : '');
   if (isSeries()) {
     if (hnAdd) hnAdd.style.display = 'none';
+    paintSeriesHonours($('serHonBoard'));
     return paintMeetings($('h2hBoard'));
   }
   $('hnAddCard').style.display = isMgr() ? '' : 'none';
@@ -16261,7 +16825,8 @@ function bulletinParts() {
   const st = standings();
   // what is saved, not what a box on a tab that may never have been opened happens to hold
   const o = DB.bulletin.opts || {}, ck = k => (k in o ? !!o[k] : $(k).checked);
-  const opt = { table: ck('blIncTable'), scorers: ck('blIncScorers'), cards: ck('blIncCards'), last: ck('blIncLast') };
+  const opt = { table: ck('blIncTable'), scorers: ck('blIncScorers'), assists: ck('blIncAssists'),
+    cards: ck('blIncCards'), last: ck('blIncLast') };
   const games = ph.reg.concat(DB.fixtures.filter(f => f.stage !== 'regular' && f.homeId && f.awayId));   // the knockouts are matches too
   const played = games.filter(f => f.status === 'final');
   const goals = played.reduce((n, f) => n + f.homeGoals + f.awayGoals, 0);
@@ -16312,6 +16877,14 @@ function bulletinParts() {
       boots.length > 1 ? plural(boots[0].goals, 'goal') + ' each — ' + boots.length + ' share it'
         : named ? plural(named.goals, 'goal') + ' for ' + teamName(named.teamId) + ' · ' + perGame(named) + ' a game'
             : (scorers.length ? 'no goals logged against a named player yet' : '—'), named ? named.teamId : null]]),
+    /* Who made the goals. Beside the boot, and only where the rachão is
+       being run — the same people every week, and the pass worth as much as
+       the finish. Level on assists is level at the top, as with the boot. */
+    ...(!astShown() ? [] : (ast => [['Most assists', ast.length ? ast.map(r => r.name).join(', ') : '—',
+      ast.length > 1 ? plural(ast[0].assists, 'assist') + ' each — ' + ast.length + ' share it'
+        : ast.length ? plural(ast[0].assists, 'assist') + ' for ' + teamName(ast[0].teamId) + ' · ' + perGame(ast[0], 'assists') + ' a game'
+        : 'no assists logged yet',
+      ast.length === 1 ? ast[0].teamId : null]])(astHolders(assistTable()))),
     // the MVP of the round, and the match they did it in: a round, or which final
     ...((m => m ? [['MVP of the round', m.ids.map(personName).join(' & '), mvpGoals(m) + ' — ' +
       [...new Set(m.ids.map(id => { const f = lastFx.find(x => (x.events || []).some(e => !e.adj && e.type === 'goal' && e.personId === id));
@@ -16320,7 +16893,9 @@ function bulletinParts() {
     ['Matches played', played.length + ' of ' + games.length, plural(goals, 'goal') + ' · ' +
       (games.length > played.length ? (games.length - played.length) + ' still to play' : 'season complete')]
   ];
-  return { ph, st, opt, lastFx, nextFx, lastTitle, nextTitle, scorers, cards, snapshot, goals, playedCount: played.length,
+  // who made the goals rides with who scored them, where the rachão is on
+  const assists = astShown() ? assistTable().slice(0, 10) : [];
+  return { ph, st, opt, lastFx, nextFx, lastTitle, nextTitle, scorers, cards, assists, snapshot, goals, playedCount: played.length,
     headline: headlineFor(ph),
     thanks: ph.mode === 'finals' || ph.mode === 'wrap' ? THANKS[ph.mode] : '',     // not before the semis
     subject: (freshRound(String(DB.bulletin.subject || '').trim(), ph, DB.bulletin.forRound) || subjectFor(ph)),
@@ -16759,6 +17334,27 @@ function emailHtmlRaw(d, ball, crests) {
     A.push('</table>');
   }
 
+  // and who made them, on a switch of its own
+  if (d.opt.assists && (d.assists || []).length) {
+    A.push(H2('Assists &mdash; top ' + d.assists.length));
+    const best = astTop(d.assists), place = astPlaces(d.assists);
+    A.push('<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;font-size:13px">');
+    d.assists.forEach((r, i) => { const win = astHas(r, best); A.push('<tr>' +
+      '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';color:' + (win ? ACC : DIM) +
+        ';width:22px;font-weight:' + (win ? '700' : '400') + '">' + place[i] + '</td>' +
+      '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + (win ? ';font-weight:700' : '') + '">' + esc(r.name) + '</td>' +
+      '<td data-nostar style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';color:' + DIM + ';font-size:12px">' +
+        dot(r.teamId) + esc(teamName(r.teamId)) + '</td>' +
+      '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';width:88px">' +
+        '<div style="height:7px;background:' + LINE + ';border-radius:4px;font-size:0;line-height:0">' +
+        '<div style="height:7px;width:' + Math.round((best ? r.assists / best : 0) * 100) + '%;' +
+          'background:' + EMBER + ';border-radius:4px;font-size:0;line-height:0">&nbsp;</div></div></td>' +
+      '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';text-align:right;width:26px"><b>' + r.assists + '</b></td>' +
+      '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';text-align:right;width:52px;color:' + DIM +
+        ';font-size:11.5px;white-space:nowrap">' + perGame(r, 'assists') + ' a game</td></tr>'); });
+    A.push('</table>');
+  }
+
   if (d.opt.cards && d.cards.length) {
     A.push(H2('Discipline'));
     A.push('<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;font-size:13px">');
@@ -16895,6 +17491,12 @@ function emailText(d) {
     L.push('', 'GOLDEN BOOT - TOP ' + d.scorers.length, rule);
     d.scorers.slice(0, 10).forEach((r, i) => L.push(pad((i + 1) + '.', 4) + pad(r.name, 22) +
       pad(teamName(r.teamId), 18) + padL(r.goals, 3) + '  ' + perGame(r) + ' a game'));
+  }
+  if (d.opt.assists && (d.assists || []).length) {
+    L.push('', 'ASSISTS - TOP ' + d.assists.length, rule);
+    const place = astPlaces(d.assists);
+    d.assists.forEach((r, i) => L.push(pad(place[i] + '.', 4) + pad(r.name, 22) +
+      pad(teamName(r.teamId), 18) + padL(r.assists, 3) + '  ' + perGame(r, 'assists') + ' a game'));
   }
   if (d.opt.cards && d.cards.length) {
     L.push('', 'DISCIPLINE', rule);
@@ -17104,7 +17706,9 @@ function grandWinners() {
   });
   return out;
 }
-const perGame = r => { const g = r.personId ? attendCount(r.personId) : 0; return g ? (r.goals / g).toFixed(1) : '—'; };
+// goals a game, or assists a game: the same sum over the games they turned up for
+const perGame = (r, what) => { const g = r.personId ? attendCount(r.personId) : 0;
+  return g ? ((+r[what || 'goals'] || 0) / g).toFixed(1) : '—'; };
 /* A World Cup on the published page is not a ladder of forty-eight. It is
    twelve groups of four and the race for the eight third places, which is
    the only number that spans them — so that is what the page shows, in the
@@ -17508,6 +18112,8 @@ function publicPageHtml() {
   const gd = r => (r.GD > 0 ? '+' : '') + r.GD;
   const mv = tableMoves(st);
   const scorers = scorerTable().filter(r => r.personId), best = bootTop(scorers);
+  // who made the goals: the rachão's other half of the scoring
+  const assists = astShown() ? assistTable() : [], aBest = astTop(assists);
   /* A LIST THAT HAS GROWN. Twenty-odd scorers and as many names on the man
      of the match is a screen and a half of table before the rest of the
      page starts, on a phone, for a reader who nearly always wants the top
@@ -17526,6 +18132,12 @@ function publicPageHtml() {
     '<div class="sub" data-nostar>' + dot(r.teamId) + esc(teamName(r.teamId)) + '</div></td>' +
     '<td class="barc"><div class="bar"><i style="width:' + Math.round(best ? r.goals / best * 100 : 0) + '%;background:' + tc(r.teamId) + '"></i></div></td>' +
     '<td class="n"><b>' + r.goals + '</b></td><td class="n dim pg">' + perGame(r) + '</td></tr>').join(''); };
+  // the same rows, counting the pass instead of the finish
+  const asRows = list => { const place = astPlaces(list); return list.map((r, i) => '<tr' + foldRow('ast', i) + ' style="--tc:' + tc(r.teamId) + '"><td class="n dim">' +
+    place[i] + '</td><td class="tm">' + (astHas(r, aBest) ? '<b>' + esc(r.name) + '</b>' : esc(r.name)) +
+    '<div class="sub" data-nostar>' + dot(r.teamId) + esc(teamName(r.teamId)) + '</div></td>' +
+    '<td class="barc"><div class="bar"><i style="width:' + Math.round(aBest ? r.assists / aBest * 100 : 0) + '%;background:' + tc(r.teamId) + '"></i></div></td>' +
+    '<td class="n"><b>' + r.assists + '</b></td><td class="n dim pg">' + perGame(r, 'assists') + '</td></tr>').join(''); };
   const champ = ph.champion ? '<div class="champ"><span>Champions</span><b>🏆 ' + esc(teamName(ph.champion)) + '</b>' +
     (ph.grand && koNote(ph.grand, false, ph.champion) ? '<em>' + esc(koNote(ph.grand, false, ph.champion)).replace(/, /g, ' › ') + '</em>' : '') +
     '</div>' : '';
@@ -17610,7 +18222,10 @@ function publicPageHtml() {
   };
   /* ── the full table, with form ── */
   const formOf = id => '<span class="fm">' + teamForm(id, 5, true).map(x => '<a href="#m' + esc(x.id) + '" class="' + x.r + '" data-go="' + esc(x.id) + '" title="' + esc(x.t) + '">' + x.r + '</a>').join('') + '</span>';
-  const table = isWorld() ? h2('Groups') + pubGroups(st, true) :
+  /* The knockout over the groups, the same way round as Home and
+     Competition: once there is a bracket, the twelve tables under it are
+     what already happened. */
+  const table = isWorld() ? (koTop ? koRows() : '') + h2('Groups') + pubGroups(st, true) :
     isSeries() ? pubNights(true) :
     h2('Table') + (st.length ? '<div class="tw"><table><tr><th class="n">#</th><th>Team</th><th class="n">P</th>' +
       '<th class="n hs">W</th><th class="n hs">D</th><th class="n hs">L</th><th class="n hs">GF</th><th class="n hs">GA</th>' +
@@ -17693,6 +18308,12 @@ function publicPageHtml() {
     (!bootShown() ? '' : h2('Golden Boot') + (scorers.length ? '<div class="tw"><table><tr><th class="n">#</th><th>Player</th><th></th>' +
       '<th class="n">Goals</th><th class="n pg">Per game</th></tr>' + scRows(scorers) + '</table></div>' +
       foldBtn('boot', scorers.length) : empty('No goals logged yet.'))) +
+    /* Who made them, under who scored them. Only where the rachão is being
+       run: the same dozen people every week, and the pass worth as much as
+       the finish. */
+    (!astShown() ? '' : h2('Assists') + (assists.length ? '<div class="tw"><table><tr><th class="n">#</th><th>Player</th><th></th>' +
+      '<th class="n">Assists</th><th class="n pg">Per game</th></tr>' + asRows(assists) + '</table></div>' +
+      foldBtn('ast', assists.length) : empty('No assists logged yet.'))) +
     goalShare() +
     // cards only when the bulletin carries them: the same choice for the email and the page
     (d.opt.cards && d.cards.length ? h2('Discipline') + '<div class="tw"><table><tr><th>Player</th><th class="n">Yellow</th><th class="n">Red</th></tr>' +
@@ -17787,11 +18408,44 @@ function publicPageHtml() {
     return h2('Teams') + '<div class="tmpick">' + pick + '</div>' + blocks +
       '<div class="empty" data-tmnone>Pick your badge above to see your own fixtures \u2014 kick-off, court and opponent.</div>';
   })();
+  /* EVERY PLAYER, the table the tool keeps, on the page the players read.
+     Who they are, who they play for now, and what they have done across
+     every season on record — not only this one. The page is read on a
+     phone, so the top ten show and the rest are a tap away, the way the
+     Golden Boot is. */
+  const playersPane = (() => {
+    let C = null;
+    try { C = careers(); } catch (e) { return h2('Players') + empty('No players yet.'); }
+    const rows = Object.values(C.by || {}).filter(c => c && !c.g)
+      .sort((a, b) => b.G - a.G || b.P - a.P || String(a.n || '').localeCompare(String(b.n || '')));
+    if (!rows.length) return h2('Players') + empty('No players yet.');
+    const withA = astShown();
+    const stars = n => n > 5 ? '&#9733;&times;' + n : '&#9733;'.repeat(n);
+    return h2('Players') +
+      '<div class="tw"><table><tr><th>Player</th><th>Team</th><th class="n hs">Seasons</th>' +
+        '<th class="n">Games</th><th class="n">Goals</th>' + (withA ? '<th class="n">Assists</th>' : '') +
+        // on a phone the seasons, hat-tricks and cards fold away; games,
+        // goals, assists, the man of the match and the titles do not
+        '<th class="n hs">HT</th><th class="n">MVP</th><th class="n hs">YC</th><th class="n hs">RC</th>' +
+        '<th>Titles</th></tr>' +
+      rows.map((c, i) => '<tr' + foldRow('pl', i) + (c.now ? ' style="--tc:' + tc(c.now.id) + '"' : '') + '>' +
+        '<td class="tm">' + esc(c.n || '—') + '</td>' +
+        '<td class="sub">' + (c.now ? dot(c.now.id) + esc(c.now.name) : '<span class="dim">&mdash;</span>') + '</td>' +
+        '<td class="n dim hs">' + ((c.rows || []).length || '') + '</td>' +
+        '<td class="n">' + (c.P || 0) + '</td><td class="n"><b>' + (c.G || 0) + '</b></td>' +
+        (withA ? '<td class="n">' + (c.A || '') + '</td>' : '') +
+        '<td class="n dim hs">' + (c.H || '') + '</td><td class="n dim">' + (c.M || '') + '</td>' +
+        '<td class="n dim hs">' + (c.Y || '') + '</td><td class="n dim hs">' + (c.R || '') + '</td>' +
+        '<td style="color:#f2cc4d;white-space:nowrap">' + (c.C ? stars(c.C) : '') + '</td></tr>').join('') +
+      '</table></div>' + foldBtn('pl', rows.length) +
+      '<div class="note">' + plural(rows.length, 'player') + ' on record. Games, goals' +
+        (withA ? ', assists' : '') + ' and awards are every season the league has kept, not only this one.</div>';
+  })();
   const tabs = (isSeries()
       ? [['dash', 'Dashboard'], ['stats', 'Stats'], ['matches', 'Fixtures & Results'],
-         ['teams', 'Teams'], ['honours', 'Honours']]
+         ['teams', 'Teams'], ['players', 'Players'], ['honours', 'Honours']]
       : [['dash', 'Dashboard'], ['table', 'Table'], ['matches', 'Fixtures & Results'],
-         ['teams', 'Teams'], ['stats', 'Stats'], ['honours', 'Honours']])
+         ['teams', 'Teams'], ['players', 'Players'], ['stats', 'Stats'], ['honours', 'Honours']])
     .filter(([k]) => !(isCup() && k === 'table'));
   const ball = ballBare();
   /* The mark, the competition's name and the tabs are one thing, and it
@@ -17821,7 +18475,7 @@ function publicPageHtml() {
     '<nav><div class="wrap"><div class="tabs">' + tabs.map(([k, l], i) => '<button data-t="' + k + '"' + (i ? '' : ' class="on"') + '>' + l + '</button>').join('') + '</div></div></nav></div>' +
     '<main class="wrap" data-ver="%%VER%%">' +
       tabs.map(([k], i) => '<section data-s="' + k + '"' + (i ? ' hidden' : '') + '>' +
-        { dash, table, matches, teams: teamsPane, stats, honours }[k] + '</section>').join('') +
+        { dash, table, matches, teams: teamsPane, players: playersPane, stats, honours }[k] + '</section>').join('') +
     '</main>' +
     '<footer class="wrap pubfoot">© 2026 Outfielder Co · All rights reserved</footer>';
   /* The notice travels with the page. This is the file a stranger is most
@@ -20069,10 +20723,15 @@ function renderBulletin() {
   BLMAP.forEach(([el, k]) => fill(el, k === 'intro' && DB.bulletin.intro == null ? defaultIntro() : (DB.bulletin[k] || '')));
   if (blRef !== DB.bulletin) {          // the tick boxes follow the saved choice whenever the league is replaced
     blRef = DB.bulletin;
-    ['blOnlyActive', 'blIncTable', 'blIncScorers', 'blIncCards', 'blIncLast'].forEach(k => {
+    ['blOnlyActive', 'blIncTable', 'blIncScorers', 'blIncAssists', 'blIncCards', 'blIncLast'].forEach(k => {
       if (DB.bulletin.opts && k in DB.bulletin.opts) $(k).checked = DB.bulletin.opts[k];
     });
   }
+  /* The assists box is only there where there are assists to carry — a
+     rachão with the season's Assists switch on. A tick box that does
+     nothing is worse than no tick box at all. */
+  const aOpt = $('blAssistsOpt');
+  if (aOpt) aOpt.style.display = astShown() ? '' : 'none';
   const d = bulletinParts();
   d.html = emailHtml(d, ballPng(), crestSrc('data'));
   // badges not yet turned into email pictures: make them, then draw the preview again
@@ -20225,9 +20884,9 @@ function grabBulletin() {
     $(el).dataset.db = $(el).value;
   });
   DB.bulletin.opts = {};
-  ['blOnlyActive', 'blIncTable', 'blIncScorers', 'blIncCards', 'blIncLast'].forEach(k => DB.bulletin.opts[k] = $(k).checked);
+  ['blOnlyActive', 'blIncTable', 'blIncScorers', 'blIncAssists', 'blIncCards', 'blIncLast'].forEach(k => DB.bulletin.opts[k] = $(k).checked);
 }
-['blOnlyActive', 'blIncTable', 'blIncScorers', 'blIncCards', 'blIncLast'].forEach(k =>
+['blOnlyActive', 'blIncTable', 'blIncScorers', 'blIncAssists', 'blIncCards', 'blIncLast'].forEach(k =>
   $(k).onchange = () => { grabBulletin(); save(); renderBulletin(); });
 $('blRefresh').onclick = () => { grabBulletin(); save(); renderBulletin(); toast('Preview refreshed.'); };
 ['blSubject', 'blSender', 'blIntro'].forEach(k => $(k).onchange = () => { grabBulletin(); save(); renderBulletin(); });
@@ -20492,7 +21151,56 @@ function flashGoal(which) {
 /* Stamped as the file is published. Two devices quietly running different
    builds is the hardest kind of fault to see from the outside — one of them
    behaves, the other does not, and nothing on either screen says why. */
-const BUILD = '30 Nov 09:43 · 5cf9756'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
+const BUILD = '30 Nov 19:51 · 44b6493'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
+/* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
+
+   Added to a phone's home screen it runs in its own window with no address
+   bar, no reload button and no way to reach "empty cache and reload". The
+   page is one big HTML file served with ordinary caching, so a phone that
+   has taken a copy keeps running it — and nothing anywhere on the screen
+   says the copy is old. A fortnight of work shipped and the one device that
+   mattered never saw any of it.
+
+   So the app asks. It fetches its own address past the cache, reads the
+   build stamp out of what comes back, and if it is not the stamp this copy
+   was built with it says so and offers the button. The fetch is what does
+   the real work: going past the cache replaces what is in it, so the reload
+   afterwards comes up on the new file.
+
+   It fails silently and often — off a file:// copy, with no connection, on
+   a first run — and silence is the right answer every time. Nothing here
+   may ever get between the referee and the match. */
+const VER_EVERY = 10 * 60 * 1000;
+let verAt = 0, verSaid = '';
+async function checkBuild(force) {
+  try {
+    if (BUILD === 'working copy') return;                 // not a published copy
+    if (!/^https?:$/.test(location.protocol)) return;      // opened from a file
+    if (navigator.onLine === false) return;
+    if (!force && Date.now() - verAt < VER_EVERY) return;
+    verAt = Date.now();
+    const r = await fetch(location.pathname + '?v=' + Date.now(), { cache: 'reload' });
+    if (!r || !r.ok) return;
+    const m = (await r.text()).match(/const BUILD = '([^']*)'/);
+    const out = m && m[1] && m[1].indexOf('%%') !== 0 ? m[1] : '';
+    if (!out || out === BUILD || out === verSaid) return;
+    verSaid = out;
+    const bar = $('newVer');
+    if (!bar) return;
+    bar.querySelector('span').textContent = 'A newer version of Outfielder is ready — build ' + out + '.';
+    bar.hidden = false;
+    setBanner();
+  } catch (e) {}
+}
+/* How much of the top of the page the banners have taken, so the rail can
+   shrink by the same amount and its tools stay reachable. */
+function setBanner() {
+  requestAnimationFrame(() => {
+    let h = 0;
+    ['storeWarn', 'newVer'].forEach(id => { const b = $(id); if (b && !b.hidden) h += b.offsetHeight; });
+    document.documentElement.style.setProperty('--banner', h + 'px');
+  });
+}
 const ROLE_KEY = 'futsal.role';
 /* The PIN is asked for once and then not again for five minutes, so a
    refresh — or a phone reloading the page from under you — walks straight
@@ -21187,6 +21895,16 @@ if (!load()) { ROOT.staff = []; save(); }
    else the lower id — so two devices doing this apart reach the same
    answer and have nothing to argue about afterwards. */
 if (dedupePins()) save();
+/* Asked on the way in, and again whenever the app is brought back to the
+   front — which on a phone is how it is opened, over and over, rather than
+   by loading it fresh. */
+$('newVerGo').onclick = () => { try { location.reload(); } catch (e) {} };
+$('newVerNot').onclick = () => { $('newVer').hidden = true; setBanner(); };
+checkBuild(true);
+addEventListener('visibilitychange', () => { if (!document.hidden) checkBuild(); });
+addEventListener('online', () => checkBuild(true));
+// a phone turned on its side rewraps the bar, and the rail has to be told
+addEventListener('resize', setBanner);
 syncLoad();
 if (!$('fxStart').value) $('fxStart').value = defaultStart();
 ['fxRounds', 'fxStart', 'fxTime', 'fxSlot', 'fxCourts', 'fxGap', 'fxDay'].forEach(id =>
