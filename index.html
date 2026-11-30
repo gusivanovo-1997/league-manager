@@ -7029,19 +7029,25 @@ const cancelLine = x => x.off
 /* A season can be league only — "pontos corridos": everyone plays everyone,
    no finals, the table decides the champion. */
 const leagueOnly = () => DB.season.format === 'league' || isSeries();
-/* THE RACHAO. Two, three or four sides, the same night, week after week.
+/* THE RACHAO. Two to ten sides, the same night, week after week.
 
-   A night is the competition. Everybody plays everybody on it, as many
-   times round as the draw asks for, and whoever wins the most games that
-   night takes the night — one title. Nothing is carried over: next week
-   starts level, and the record is how many nights each side has taken.
-   That is how a rachao is actually settled among people who turn up to the
-   same court every week, and it is why there is no table standing over it
-   and no first, second and third at the end of a season that has no end.
+   A night is the competition. The court is drawn as it is played — a
+   pairing out of the hat to start, then the winners stay on and whoever
+   has been sitting out longest comes on — and whoever wins the most games
+   that night takes the night, one title. Nothing is carried over: next
+   week starts level, and the record is how many nights each side has
+   taken. That is how a rachao is actually settled among people who turn up
+   to the same court every week, and it is why there is no table standing
+   over it and no first, second and third at the end of a season that has
+   no end.
 
-   Two sides is the same rule said shorter: whoever won that night. */
+   Two sides is the same rule said shorter: whoever won that night.
+
+   Ten is the cap because the hat has to be a draw and not a queue: with
+   more than that a side would sit out most of an evening waiting for the
+   court, which is a rota, and a rota is what a league is for. */
 const isSeries = () => (DB.season || {}).format === 'rachao';
-const SERIES_MAX = 4;
+const SERIES_MAX = 10;
 /* Every night that has a match on it, and what it came to. A night is
    taken by the side that won most of its games; level on wins, it goes to
    goal difference on the night, and level on that too it is shared. A
@@ -21233,11 +21239,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 06:07 · 8f71986". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 06:11 · 36f2f62". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 06:07 · 8f71986';
+const BUILD_RAW = '01 Dec 06:11 · 36f2f62';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
