@@ -12289,7 +12289,12 @@ function seriesHatCard() {
   const date = seriesTonight(), nx = seriesNext(date);
   if (!nx) return '<div class="card" data-nostar><h3>The court</h3>' +
     '<div class="empty">Two teams at least, and a night to play them on.</div></div>';
-  const live = (DB.fixtures || []).some(f => f && f.status === 'live');
+  /* Drawn, but not while there is a game to play. A clock running anywhere,
+     or the match on this very screen not finished yet, means the next one
+     is not due — and drawing it would put a second game on the court. */
+  const openFx = (DB.fixtures || []).find(f => f && live && f.id === live.id);
+  const busy = (DB.fixtures || []).some(f => f && f.status === 'live') ||
+    !!(openFx && openFx.status !== 'final');
   const slot = (id, cls) => '<span class="hatslot' + (cls ? ' ' + cls : '') + '" data-slot="' + cls + '">' +
     (id ? crest(id, 'md') + '<b>' + esc(teamName(id)) + '</b>'
         : '<i class="hatq">?</i><b class="muted">&mdash;</b>') + '</span>';
@@ -12306,9 +12311,9 @@ function seriesHatCard() {
     '</div>' +
     '<div class="small muted hatnote" id="hatNote">' + note + '</div>' +
     '<div class="row" style="margin-top:10px">' +
-      '<button class="btn accent" id="btnHat"' + (live ? ' disabled' : '') + '>' +
+      '<button class="btn accent" id="btnHat"' + (busy ? ' disabled' : '') + '>' +
         (nx.mode === 'first' ? 'Draw the first game' : 'Draw the next game') + '</button>' +
-      (live ? '<span class="small muted">Finish the match on the court first.</span>' : '') +
+      (busy ? '<span class="small muted">Finish the match on the court first.</span>' : '') +
     '</div></div>';
 }
 /* THE DRAW ITSELF. The names flip past and slow to a stop, which is the
@@ -12557,9 +12562,15 @@ function drawLive() {
        the next one has to be drawn — and the referee is standing on the
        match screen, not on the list behind it. Having to press Close match
        first to find the hat is a step nobody would guess at, and it is the
-       whole reason the court is drawn in the app at all. So it is here too,
-       under the result, the moment the result is in. */
-    (isSeries() && f.status === 'final' ? seriesHatCard() : '') +
+       whole reason the court is drawn in the app at all.
+
+       On EVERY state of the screen, not only a finished one. A match opened
+       and not yet started is the state somebody is most likely to be
+       looking at while wondering where the draw went, and there is no
+       state of this screen where the answer should be "it is on another
+       one". The card says for itself when it cannot be used: the button
+       goes dead while a clock is running. */
+    (isSeries() ? seriesHatCard() : '') +
     '</div>');                                  // end #liveScroll
   if (keepPens && $('pensH')) { $('pensH').value = keepPens[0]; $('pensA').value = keepPens[1]; }
   if (keepScroll && $('liveScroll')) $('liveScroll').scrollTop = keepScroll;
@@ -21151,7 +21162,7 @@ function flashGoal(which) {
 /* Stamped as the file is published. Two devices quietly running different
    builds is the hardest kind of fault to see from the outside — one of them
    behaves, the other does not, and nothing on either screen says why. */
-const BUILD = '30 Nov 19:51 · 44b6493'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
+const BUILD = '30 Nov 19:58 · c7c1f75'.indexOf('%%') === 0 ? 'working copy' : '%%BUILD%%';
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
    Added to a phone's home screen it runs in its own window with no address
