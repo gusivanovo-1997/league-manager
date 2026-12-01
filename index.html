@@ -3790,8 +3790,36 @@ function inLeague(id, fn) {
 const fixTeams = l => {
   if (!Array.isArray(l.teams)) l.teams = [];
   l.teams.forEach(t => { if (t && !Array.isArray(t.players)) t.players = []; });
-  return l;
+  return renumberNights(l);
 };
+/* A RACHÃO'S NIGHTS, NUMBERED IN THE ORDER THEY WERE PLAYED. Since the
+   draw stopped laying out games, a night's games are made one at a time by
+   the hat — and the first game of every night was stamped round 1, because
+   a night with nothing on it yet had no number to follow. So every night
+   was "Night 1", and anything grouped by round (attendance, the takings by
+   round, the fixture list) folded the whole season into a single night.
+   A night's number is its place among the nights that have games on them,
+   by date: worked out from the dates rather than counted up as it goes, so
+   a night edited, moved or filled in late still lands in its right place.
+   Leagues already saved with the fault are put right as they are read —
+   only where two different nights share a number, and only the label:
+   the date, the score, the attendance and the title are all left alone. */
+function renumberNights(l) {
+  if (!l || !l.season || l.season.format !== 'rachao' || !Array.isArray(l.fixtures)) return l;
+  const reg = l.fixtures.filter(f => f && f.stage === 'regular' && f.date);
+  const dates = {};
+  reg.forEach(f => { (dates[f.round] = dates[f.round] || {})[f.date] = 1; });
+  const clash = Object.keys(dates).some(r => Object.keys(dates[r]).length > 1);
+  if (!clash) return l;
+  const order = [...new Set(reg.map(f => f.date))].sort();
+  reg.forEach(f => { f.round = order.indexOf(f.date) + 1; });
+  return l;
+}
+// the number a night takes: its place, by date, among the nights with games on them
+function seriesNightNo(date) {
+  return [...new Set((DB.fixtures || []).filter(f => f && f.stage === 'regular' && f.date)
+    .map(f => f.date).concat([date]))].sort().indexOf(date) + 1;
+}
 // anything saved before leagues existed becomes the first league
 function rootFrom(d) {
   if (d && Array.isArray(d.leagues) && d.leagues.length) {
@@ -7406,10 +7434,13 @@ function seriesPutOn(date, homeId, awayId) {
     DB.season.startTime || '18:00';
   const court = (on.slice().sort((a, b) => courtOrder(a).localeCompare(courtOrder(b))).find(f => f.court) || {}).court || '';
   const f = { id: uid(), stage: 'regular',
-    round: on.length ? Math.max.apply(null, on.map(x => +x.round || 1)) : 1,
+    round: on.length ? Math.max.apply(null, on.map(x => +x.round || 1)) : seriesNightNo(date),
     homeId: homeId, awayId: awayId, date: date, time: nightAt,
     court: court, status: 'scheduled', homeGoals: 0, awayGoals: 0, events: [], edAt: Date.now() };
   DB.fixtures.push(f);
+  /* a night put in between two already played (a game filed under an
+     earlier date) moves the ones after it along, so nobody shares a number */
+  if (!on.length) renumberNights(activeLeague());
   return f;
 }
 /* A RECORD IS CORRECTED, NEVER CUT DOWN.
@@ -21676,11 +21707,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 02:31 · 0360467". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 02:44 · 948c374". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 02:31 · 0360467';
+const BUILD_RAW = '01 Dec 02:44 · 948c374';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
