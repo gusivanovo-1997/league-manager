@@ -1972,6 +1972,8 @@ td.num .gboot,th .gboot{margin:0}
 .hatcard .hatrow.landed .hatslot b{animation:hatpop .34s cubic-bezier(.2,1.5,.4,1) both}
 .hatcard .hatslot.held b{color:var(--accent)}
 .hatcard .hatnote{margin-top:9px;min-height:1.3em}
+.hatcard .hatpick{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.hatcard .hatpick select{max-width:13em}
 /* finishing the night: its own line, and plainly the end of something */
 .hatcard .hatend{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;padding-top:12px;
   border-top:1px solid var(--line)}
@@ -3095,7 +3097,7 @@ tspan.gstar{fill:var(--gold)}
         <!-- only where there are assists to carry: a rachão with the season's
              Assists switch on. A dead tick box is worse than no tick box. -->
         <label class="row small" style="gap:6px" id="blAssistsOpt"><input type="checkbox" id="blIncAssists" checked> assists</label>
-        <label class="row small" style="gap:6px"><input type="checkbox" id="blIncCards"> discipline</label>
+        <label class="row small" style="gap:6px" id="blCardsOpt"><input type="checkbox" id="blIncCards"> discipline</label>
         <label class="row small" style="gap:6px"><input type="checkbox" id="blIncLast"> last round's results</label>
         <div class="spacer"></div>
         <button class="btn" id="blRefresh">Refresh</button>
@@ -3386,7 +3388,7 @@ tspan.gstar{fill:var(--gold)}
            every man of the match with it, here and in the bulletin and on
            the live page — not hidden, not counted. -->
       <label class="row small" style="gap:7px;margin:4px 0 6px"><input type="checkbox" id="stBoot">
-        <b>Count goalscorers</b> — the Golden Boot, the man of the match and the MVP of the round</label>
+        <b>Count goalscorers</b> — the Golden Boot (the man of the match has its own tick below)</label>
       <!-- Assists are not every competition's business. A social league
            where the ball is on the floor and nobody is writing passes down
            should not be asked who made the last one before every goal, so
@@ -3394,8 +3396,18 @@ tspan.gstar{fill:var(--gold)}
            which leaves every competition that already exists as it was.
            It needs the goals counted by name to mean anything, so it goes
            with the tick above. -->
-      <label class="row small" id="stAssistRow" style="gap:7px;margin:0 0 12px"><input type="checkbox" id="stAssist">
+      <label class="row small" id="stAssistRow" style="gap:7px;margin:0 0 6px"><input type="checkbox" id="stAssist">
         <b>Count assists</b> — the pass before the goal, logged against whoever made it</label>
+      <!-- What else a competition records. Each is on unless it is unticked,
+           so a competition that already exists is unchanged; off, it is not
+           asked for on the match screen and not shown anywhere, and nothing
+           recorded before is lost — tick it back and it is all there. -->
+      <label class="row small" style="gap:7px;margin:0 0 6px"><input type="checkbox" id="stMvp">
+        <b>Man of the match</b> — named after every game, and the MVP of the round</label>
+      <label class="row small" style="gap:7px;margin:0 0 6px"><input type="checkbox" id="stCards">
+        <b>Count cards</b> — yellow and red cards on the match screen, the discipline table and suspensions</label>
+      <label class="row small" style="gap:7px;margin:0 0 12px"><input type="checkbox" id="stInj">
+        <b>Track injuries</b> — who is injured and when they are back, beside their name</label>
       <!-- A tournament where nobody is registered: no squads to tick in, no
            numbers, no player database. Every goal goes on the team, and the
            referee is asked for the man of the match as the result is
@@ -4608,6 +4620,18 @@ function allEvents(every) {
    come back empty, so every surface that reads them simply has nothing to
    draw rather than each one needing to be told. */
 const bootOn = () => !DB.season.noBoot;
+/* WHAT A COMPETITION RECORDS. Cards, injuries and the man of the match are
+   each a tick in the competition's settings (and when it is created), the
+   way the goalscorers and the assists already were. They are ON unless
+   switched off — every competition that already exists carries on exactly
+   as it was. Off, the thing is neither asked for on the match screen nor
+   shown anywhere: the buttons that record it go, its columns go, and the
+   source every surface reads (the suspensions, the injuries, the man of the
+   match) reports nothing, so no screen has to be told separately. Nothing
+   recorded before is deleted — tick it back on and it is all there. */
+const cardsOn = () => !(DB.season && DB.season.noCards);
+const injOn = () => !(DB.season && DB.season.noInj);
+const mvpOn = () => !(DB.season && DB.season.noMvp);
 /* A SIMPLE COMPETITION: nobody is registered. A one-day tournament where
    six sides turn up with whoever they brought has no squad list to tick, no
    numbers and no player database — the goals belong to the team, and the
@@ -5351,6 +5375,7 @@ function applyCards(tid, pid, type, want) {
   }
 }
 function cardTable() {
+  if (!cardsOn()) return [];                       // not recorded in this competition: nothing to list, anywhere
   const m = {};
   allEvents().forEach(e => {
     if (e.type !== 'yellow' && e.type !== 'red') return;
@@ -5652,7 +5677,7 @@ function teamPane(t, row, squad) {
     ? '<div class="tbl-wrap"><table><tr><th class="num">#</th><th>Player</th>' +
       (isMgr() ? '<th>Mobile</th>' : '') + '<th class="num">Played</th><th class="num">Goals</th>' +
       (assistOn() ? '<th class="num">A</th>' : '') +
-      '<th class="num">HT</th><th class="num">YC</th>' + (isMgr() ? '<th></th>' : '') + '</tr>' + squad + '</table></div>'
+      '<th class="num">HT</th>' + (cardsOn() ? '<th class="num">YC</th>' : '') + (isMgr() ? '<th></th>' : '') + '</tr>' + squad + '</table></div>'
     : '<div class="empty">No players yet — approve registrations or add manually.</div>';
   const ti = titlesOf(t.id);
   return teamViz(t, row) +
@@ -5727,12 +5752,12 @@ function teamStatsPane(t) {
       sc.map(r => '<tr><td>' + plLink(r.personId, esc(r.name)) + '</td><td class="num">' + r.goals + '</td>' +
         '<td class="num">' + r.games + '</td></tr>').join('') + '</table></div>'
       : '<div class="empty">No goals yet.</div>') +
-    '<h3 style="margin:18px 0 8px">Discipline</h3>' +
+    (!cardsOn() ? '' : '<h3 style="margin:18px 0 8px">Discipline</h3>' +
     (cd.length ? '<div class="tbl-wrap"><table><tr><th>Player</th><th class="num">Yellow</th><th class="num">Red</th><th></th></tr>' +
       cd.map(r => '<tr><td>' + plLink(r.personId, esc(r.name)) + '</td><td class="num">' + r.y + '</td>' +
         '<td class="num">' + r.r + '</td><td>' + (r.susp ? '<span class="pill bad">suspension due</span>' : '') + '</td></tr>').join('') +
       '</table></div>'
-      : '<div class="empty">Nothing to report — no cards.</div>');
+      : '<div class="empty">Nothing to report — no cards.</div>'));
 }
 
 /* the block that sits on every team card */
@@ -8386,7 +8411,7 @@ function renderPeople() {
         '<td class="small">' + esc(p.emergencyName || '—') + (p.emergencyPhone ? ' · ' + esc(p.emergencyPhone) : '') + '</td>' +
         '<td class="small muted">' + esc((p.seasons || []).join(', ') || '—') + '</td>' +
         '<td>' + (p.signature && p.signature.strokes && p.signature.strokes.length ? '<span class="pill ok">yes</span>' : '<span class="pill bad">no</span>') + '</td>' +
-        '<td style="white-space:nowrap"><button class="btn sm" data-person="' + p.id + '">View</button> <button class="btn sm injb" data-inj="' + p.id + '" aria-label="Injury" data-tip="Injury">' + INJ_ICON + '</button> ' +
+        '<td style="white-space:nowrap"><button class="btn sm" data-person="' + p.id + '">View</button> ' + (injOn() ? '<button class="btn sm injb" data-inj="' + p.id + '" aria-label="Injury" data-tip="Injury">' + INJ_ICON + '</button> ' : '') +
           '<button class="btn sm" data-pers-edit="' + p.id + '">Edit</button></td></tr>';
     }).join('') : '<tr><td colspan="8" class="empty">No people yet.</td></tr>');
   $('peopleTbl').querySelectorAll('[data-person]').forEach(b => b.onclick = () => viewPerson(b.dataset.person));
@@ -8724,10 +8749,10 @@ function renderTeams() {
         '<td class="num">' + attendCount(pl.personId) + '</td>' +
         '<td class="num">' + g + '</td>' +
         (assistOn() ? '<td class="num">' + (allEvents().filter(e => e.type === 'assist' && e.personId === pl.personId).length || '') + '</td>' : '') +
-        '<td class="num">' + (ht[pl.personId] || '') + '</td><td class="num">' + y + '</td>' +
+        '<td class="num">' + (ht[pl.personId] || '') + '</td>' + (cardsOn() ? '<td class="num">' + y + '</td>' : '') +
         (isMgr() ? '<td style="width:' + (isSeries() ? 232 : 190) + 'px;text-align:right;white-space:nowrap">' +
           (isSeries() ? swapBtn(t.id, pl.personId) + ' ' : '') +
-          '<button class="btn sm injb" data-inj="' + pl.personId + '" aria-label="Injury" data-tip="Injury">' + INJ_ICON + '</button> <button class="btn sm" data-pedit="' + t.id + '|' + pl.personId + '">Edit</button> ' +
+          (injOn() ? '<button class="btn sm injb" data-inj="' + pl.personId + '" aria-label="Injury" data-tip="Injury">' + INJ_ICON + '</button> ' : '') + '<button class="btn sm" data-pedit="' + t.id + '|' + pl.personId + '">Edit</button> ' +
           '<button class="btn sm bad" data-prem="' + t.id + '|' + pl.personId + '">Remove</button></td>' : '') +
         '</tr>';
     }).join('');
@@ -9336,8 +9361,8 @@ function renderPlayerList(data) {
   // every heading sorts the list, as the Sort by box does
   const th = (k, label, num) => '<th' + (num ? ' class="num"' : '') + ' data-sort="' + k + '"' + (sort === k ? ' aria-sort="descending"' : '') + '>' + label + '</th>';
   $('plList').innerHTML = '<div class="card' + (freshView ? '' : ' still') + '">' + (rows.length ? '<div class="tbl-wrap"><table class="pltbl"><tr>' +
-    th('n', 'Player') + th('team', 'Team now') + th('s', 'Seasons', 1) + th('p', 'Games', 1) + th('g', 'Goals', 1) + th('h', 'HT', 1) + th('m', 'MVP', 1) +
-    th('c', 'YC', 1) + '<th class="num">RC</th>' + th('t', 'Titles') + (isMgr() ? th('pay', 'Paid', 1) : '') + '</tr>' +
+    th('n', 'Player') + th('team', 'Team now') + th('s', 'Seasons', 1) + th('p', 'Games', 1) + th('g', 'Goals', 1) + th('h', 'HT', 1) + (mvpOn() ? th('m', 'MVP', 1) : '') +
+    (cardsOn() ? th('c', 'YC', 1) + '<th class="num">RC</th>' : '') + th('t', 'Titles') + (isMgr() ? th('pay', 'Paid', 1) : '') + '</tr>' +
     rows.map(c => {
       const t = seasonTeam(lastS(c), last(c));
       return '<tr data-pl="' + esc(c.pid) + '" style="--tc:' + esc(t.colour) + '"><td>' + avatar(c) + '<b>' + plLink(c.pid, esc(c.n)) + '</b>' +
@@ -9345,7 +9370,7 @@ function renderPlayerList(data) {
           availPill(c.pid) + '</td>' +
         '<td class="small">' + (c.now ? crest(c.now.id, 'sm') + esc(c.now.name) : '<span class="muted">—</span>') + '</td>' +
         '<td class="num">' + c.rows.length + '</td><td class="num">' + c.P + '</td><td class="num"><b>' + c.G + '</b></td><td class="num">' + (c.H || '') + '</td>' +
-        '<td class="num">' + (c.M || '') + '</td><td class="num">' + (c.Y || '') + '</td><td class="num">' + (c.R || '') + '</td>' +
+        (mvpOn() ? '<td class="num">' + (c.M || '') + '</td>' : '') + (cardsOn() ? '<td class="num">' + (c.Y || '') + '</td><td class="num">' + (c.R || '') + '</td>' : '') +
         '<td>' + titleStars(c) + '</td>' + (isMgr() ? '<td class="num money">' + (attendCount(c.pid) ? '$' + money(attendCount(c.pid) * feeOf()) : '') + '</td>' : '') + '</tr>';
     }).join('') + '</table></div>'
     : '<div class="empty">No players' + (q || tk ? ' for this choice' : ' yet') + '.</div>') + '</div>';
@@ -9404,7 +9429,7 @@ function renderPlayer(data, c) {
       tile('Goals', c.G, per + ' per game') +
       (assistOn() || c.A ? tile('Assists', c.A, c.A ? 'the pass before the goal' : 'none yet') : '') +
       tile('Hat-tricks', c.H, c.H ? 'three or more in a match' : 'none yet') +
-      tile('MVP', c.M, c.RM ? plural(c.RM, 'round') + ' as MVP of the round' : 'match MVP awards') +
+      (mvpOn() ? tile('MVP', c.M, c.RM ? plural(c.RM, 'round') + ' as MVP of the round' : 'match MVP awards') : '') +
       tile('Cards', c.Y + ' / ' + c.R, 'yellow / red') +
       tile('Titles', c.C, c.S ? plural(c.S, 'Silver Cup') : c.C ? 'championships' : 'no title yet') +
       ((n) => tile('Golden Boots', (n ? BOOT_ICON : '') + n,
@@ -9419,7 +9444,7 @@ function renderPlayer(data, c) {
   const key = x => x.s.live ? 'live:' : x.s.manual ? 'man:' + x.s.id : 'rec:' + x.s.id;
   html += '<div class="card"><h3>Season by season</h3>' + (c.rows.length ? '<div class="tbl-wrap"><table class="plcar"><tr><th>Season</th><th>Team</th>' +
     '<th class="num">Games</th><th class="num">Goals</th>' + (assistOn() || c.A ? '<th class="num">A</th>' : '') +
-    '<th class="num">HT</th><th class="num">MVP</th><th class="num">YC</th><th class="num">RC</th><th></th>' + (mgr ? '<th></th>' : '') + '</tr>' +
+    '<th class="num">HT</th>' + (mvpOn() ? '<th class="num">MVP</th>' : '') + (cardsOn() ? '<th class="num">YC</th><th class="num">RC</th>' : '') + '<th></th>' + (mgr ? '<th></th>' : '') + '</tr>' +
     c.rows.slice().reverse().map(x => { const s = x.s, r = x.r;
       return '<tr><td><b>' + esc(s.title) + '</b>' + (s.live ? ' <span class="pill acc">now</span>' : '') +
         (s.manual ? ' <span class="pill" data-tip="Added by hand">added</span>' : '') + (r.fixed ? ' <span class="pill warn" data-tip="Numbers corrected by a manager">corrected</span>' : '') +
@@ -9427,8 +9452,8 @@ function renderPlayer(data, c) {
       '<td class="pltms">' + ((r.t || []).length ? r.t.map(id => teamChip(s, id)).join('<span class="muted"> → </span>') : '<span class="muted">—</span>') + '</td>' +
       '<td class="num">' + (+r.P || 0) + '</td><td class="num"><b>' + (+r.G || 0) + '</b></td>' +
       (assistOn() || c.A ? '<td class="num">' + (+r.A || '') + '</td>' : '') +
-      '<td class="num">' + (+r.H || '') + '</td><td class="num">' + (+r.M || '') + '</td>' +
-      '<td class="num">' + (+r.Y || '') + '</td><td class="num">' + (+r.R || '') + '</td>' +
+      '<td class="num">' + (+r.H || '') + '</td>' + (mvpOn() ? '<td class="num">' + (+r.M || '') + '</td>' : '') +
+      (cardsOn() ? '<td class="num">' + (+r.Y || '') + '</td><td class="num">' + (+r.R || '') + '</td>' : '') +
       '<td>' + (r.C ? '<span class="gstar gtc" style="margin:0" data-tip="Champions">' + CROWN_SVG + '</span>' : '') + (r.S ? ' <span class="plsv" data-tip="Silver Cup">🥈</span>' : '') + '</td>' +
       (mgr ? '<td style="text-align:right">' + (s.other ? '' : '<button class="btn sm" data-sedit="' + esc(key(x)) + '">Edit</button>') + '</td>' : '') + '</tr>'; }).join('') +
     '</table></div>' : '<div class="empty">No games on record yet.</div>') +
@@ -12436,6 +12461,8 @@ function seriesHatCard() {
   const openFx = (DB.fixtures || []).find(f => f && live && f.id === live.id);
   const busy = (DB.fixtures || []).some(f => f && f.status === 'live') ||
     !!(openFx && openFx.status !== 'final');
+  // a game drawn (or chosen) for tonight that has not kicked off: its sides can still be changed
+  const pend = seriesPending(date);
   const slot = (id, cls) => '<span class="hatslot' + (cls ? ' ' + cls : '') + '" data-slot="' + cls + '">' +
     (id ? crest(id, 'md') + '<b>' + esc(teamName(id)) + '</b>'
         : '<i class="hatq">?</i><b class="muted">&mdash;</b>') + '</span>';
@@ -12462,8 +12489,28 @@ function seriesHatCard() {
     '<div class="row" style="margin-top:10px">' +
       '<button class="btn accent" id="btnHat"' + (busy || stale ? ' disabled' : '') + '>' +
         (nx.mode === 'first' ? 'Draw the first game' : 'Draw the next game') + '</button>' +
-      (busy ? '<span class="small muted">Finish the match on the court first.</span>' : '') +
+      (busy && !pend ? '<span class="small muted">Finish the match on the court first.</span>' : '') +
     '</div>' +
+    /* OR PICK THEM BY HAND. The hat is the usual way, not the only one: a
+       side that has to leave early, a pairing the court agrees on, a draw
+       that landed on somebody who is not ready. So the two sides can always
+       be chosen instead — the home side starts on whoever is staying on (or
+       the side already drawn), and the away side is anybody else. Before a
+       game has kicked off its sides can still be changed here; once it is
+       under way they are fixed, like any other result. */
+    (() => {
+      const ids = (DB.teams || []).map(t => t.id);
+      const h0 = pend ? pend.homeId : nx.mode === 'stay' ? nx.stays : '';
+      const a0 = pend ? pend.awayId : '';
+      const opts = sel => '<option value="">&mdash; choose &mdash;</option>' + ids.map(id =>
+        '<option value="' + esc(id) + '"' + (id === sel ? ' selected' : '') + '>' + esc(teamName(id)) + '</option>').join('');
+      const off = stale || (busy && !pend);
+      return '<div class="hatpick"><span class="small muted">' + (pend ? 'Change who plays:' : 'Or choose the game yourself:') + '</span>' +
+        '<select id="hatH" aria-label="Home side"' + (off ? ' disabled' : '') + '>' + opts(h0) + '</select>' +
+        '<i class="hatv">v</i>' +
+        '<select id="hatA" aria-label="Away side"' + (off ? ' disabled' : '') + '>' + opts(a0) + '</select>' +
+        '<button class="btn" id="btnHatPick"' + (off ? ' disabled' : '') + '>' + (pend ? 'Change the teams' : 'Put this game on') + '</button></div>';
+    })() +
     /* FINISHING THE NIGHT, on a line of its own and saying what it does.
        The hat makes games for as long as it is pressed, so something has to
        say when the court is done with — and tucked in beside the draw as a
@@ -12506,8 +12553,46 @@ function paintNightEnd() {
     plural(n, 'game') + ' played. Closes ' + fmtDate(date) + ', lodges the result and brings up the next night.');
   b.onclick = seriesEndNight;
 }
+/* A game on tonight's court that has not kicked off yet: no clock run, no
+   event logged, no goal. Its two sides are still only a decision, so they
+   can be changed; anything further along is a game being played. */
+function seriesUnstarted(f) {
+  if (!f || f.status === 'final' || isOff(f)) return false;
+  const c = f.clock || {}, here = live && live.id === f.id;
+  return !(c.running || +c.elapsed > 0 || (here && (live.running || +live.elapsed > 0)) ||
+    (f.events || []).length || +f.homeGoals || +f.awayGoals);
+}
+function seriesPending(date) {
+  return (DB.fixtures || []).find(f => f && f.stage === 'regular' && f.date === date && f.status === 'live' && seriesUnstarted(f)) ||
+    ((live && live.id) ? (DB.fixtures || []).find(f => f && f.id === live.id && f.date === date && seriesUnstarted(f)) : null) || null;
+}
+function seriesPickGame() {
+  const h = ($('hatH') || {}).value, a = ($('hatA') || {}).value;
+  if (!h || !a) return toast('Choose both sides.', 'bad');
+  if (h === a) return toast('A side cannot play itself.', 'bad');
+  const date = seriesTonight();
+  if (seriesStale(date)) return toast(fmtDate(date) + ' was never finished — finish it first.', 'bad');
+  if (nightShut(date)) return toast(fmtDate(date) + ' is finished — nothing more goes on it.', 'bad');
+  const pend = seriesPending(date);
+  if (pend) {
+    if (!seriesUnstarted(pend)) return toast('That game has kicked off — its sides are fixed now.', 'bad');
+    pend.homeId = h; pend.awayId = a; pend.edAt = Date.now();
+    if (save() === false) return;
+    toast(teamName(h) + ' v ' + teamName(a) + ' — the teams are changed.', 'ok');
+    if (live && live.id === pend.id) openLive(pend.id); else render();
+    return;
+  }
+  if ((DB.fixtures || []).some(f => f && f.status === 'live')) return toast('Finish the match on the court first.', 'bad');
+  const f = seriesPutOn(date, h, a);
+  if (!f) return toast('That game could not be put on.', 'bad');
+  if (save() === false) return;
+  toast(teamName(h) + ' v ' + teamName(a) + ' — on the court.', 'ok');
+  openLive(f.id);
+}
 function bindSeriesHat() {
   paintNightEnd();
+  const pk = $('btnHatPick');
+  if (pk) pk.onclick = seriesPickGame;
   const b = $('btnHat');
   if (b) b.onclick = runSeriesHat;
   const e = $('btnHatEnd');
@@ -12684,8 +12769,8 @@ function drawLive() {
           (locked ? '' :
           '<button class="btn sm ok" data-ev="goal|' + which + '|' + pl.personId + '">Goal</button>' +
           (assistOn() ? '<button class="btn sm ast" data-ev="assist|' + which + '|' + pl.personId + '">Assist</button>' : '') +
-          '<button class="btn sm" style="background:rgba(255,210,77,.15);border-color:rgba(255,210,77,.5)" data-ev="yellow|' + which + '|' + pl.personId + '">YC</button>' +
-          '<button class="btn sm bad" data-ev="red|' + which + '|' + pl.personId + '">RC</button>' +
+          (cardsOn() ? '<button class="btn sm" style="background:rgba(255,210,77,.15);border-color:rgba(255,210,77,.5)" data-ev="yellow|' + which + '|' + pl.personId + '">YC</button>' +
+          '<button class="btn sm bad" data-ev="red|' + which + '|' + pl.personId + '">RC</button>' : '') +
           '<button class="btn sm injb" data-ev="injury|' + which + '|' + pl.personId + '" aria-label="Injured" data-tip="Injured">' + INJ_ICON + '</button>' +
           swapBtn(tid, pl.personId)) + '</div>';
       }).join('') : '<div class="empty">No players in this squad.</div>') +
@@ -12699,8 +12784,8 @@ function drawLive() {
           (locked ? '' :
           '<button class="btn sm ok" data-ev="goal|' + which + '|' + pid + '">Goal</button>' +
           (assistOn() ? '<button class="btn sm ast" data-ev="assist|' + which + '|' + pid + '">Assist</button>' : '') +
-          '<button class="btn sm" style="background:rgba(255,210,77,.15);border-color:rgba(255,210,77,.5)" data-ev="yellow|' + which + '|' + pid + '">YC</button>' +
-          '<button class="btn sm bad" data-ev="red|' + which + '|' + pid + '">RC</button>') + '</div>';
+          (cardsOn() ? '<button class="btn sm" style="background:rgba(255,210,77,.15);border-color:rgba(255,210,77,.5)" data-ev="yellow|' + which + '|' + pid + '">YC</button>' +
+          '<button class="btn sm bad" data-ev="red|' + which + '|' + pid + '">RC</button>' : '')) + '</div>';
       }).join('') +
       (simpleComp() ? '' : '<button class="btn sm" data-addguest="' + f.id + '|' + tid + '" style="margin-top:6px">+ Guest player</button>') +
       (locked ? '' :
@@ -13049,7 +13134,7 @@ const INJ_TYPES = ['Achilles', 'Ankle', 'Back', 'Calf', 'Concussion', 'Cut', 'De
   'Elbow', 'Foot', 'Fracture', 'Groin', 'Hamstring', 'Hand', 'Head', 'Hip', 'Illness',
   'Knee', 'Neck', 'Ribs', 'Shoulder', 'Thigh', 'Wrist'];
 const injuryOf = pid => { const p = person(pid), j = p && p.injury;
-  if (!j) return null;
+  if (!j || !injOn()) return null;
   const back = j.weeks ? addDays(j.at, 7 * j.weeks) : null;
   return back && back <= todayISO() ? null : Object.assign({ back }, j); };
 /* What it says beside the name. Where the injury has been named it is the
@@ -13126,7 +13211,7 @@ function legRounds() {
 const cardPhase = f => !f || f.stage !== 'regular' ? 'F'
   : 'L' + Math.max(1, Math.ceil((f.round || 1) / legRounds()));
 const suspOf = pid => { const p = person(pid); const s = p && p.susp;
-  return s && s.games > 0 ? s : null; };
+  return cardsOn() && s && s.games > 0 ? s : null; };
 const SUSP_ICON = '<i class="susic" aria-hidden="true"><svg viewBox="0 0 24 24">' +
   '<rect x="4.5" y="1.8" width="15" height="20.4" rx="2.4" fill="#e23a3a" stroke="#8e1414" stroke-width="1.2"/>' +
   '<rect x="6" y="3.2" width="12" height="7" rx="1.6" fill="#fff" opacity=".15"/></svg></i>';
@@ -13251,7 +13336,7 @@ function dropMatchInjury(f, pid) {
   const p = person(pid);
   if (p && p.injury && p.injury.fid === f.id && !(f.events || []).some(e => e.type === 'injury' && e.personId === pid)) delete p.injury;
 }
-document.addEventListener('click', e => { const b = e.target.closest('[data-inj]'); if (b) { e.preventDefault(); e.stopPropagation(); editInjury(b.dataset.inj); } }, true);
+document.addEventListener('click', e => { const b = injOn() && e.target.closest('[data-inj]'); if (b) { e.preventDefault(); e.stopPropagation(); editInjury(b.dataset.inj); } }, true);
 function addEvent(f, type, which, pid) {
   f.events = f.events || [];
   f.events.push({ id: uid(), seq: (f.events.reduce((m, e) => Math.max(m, e.seq || 0), 0) + 1),
@@ -13450,6 +13535,7 @@ function finaliseMatch(f) {
      in — whoever closes the match knows who was on the court, and a list
      that argues with them is no use. */
   const mvpPicker = () => {
+    if (!mvpOn()) return '';                       // this competition does not name one
     const inSet = new Set(attendedIn(f));
     const grp = tid => {
       const t = team(tid);
@@ -13798,7 +13884,7 @@ function editResult(id) {
     '<div class="row" style="gap:6px;margin-top:8px">' +
       '<button class="btn sm ok" data-add="goal|h">+ Goal ' + esc(teamName(f0.homeId)) + '</button>' +
       '<button class="btn sm ok" data-add="goal|a">+ Goal ' + esc(teamName(f0.awayId)) + '</button>' +
-      '<button class="btn sm" data-add="yellow|h">+ Card</button></div>' +
+      (cardsOn() ? '<button class="btn sm" data-add="yellow|h">+ Card</button>' : '') + '</div>' +
     '<div class="rescore"><span>Score from these goals</span><b id="reCalc"></b></div>' +
     '<label class="row small" style="gap:7px"><input type="checkbox" id="reOver"' + (f0.manual ? ' checked' : '') + '>' +
       ' Set the score by hand instead (a forfeit, a goal nobody logged)</label>' +
@@ -14805,6 +14891,8 @@ function renderStats() {
       : '<tr><td colspan="6" class="empty">No players yet.</td></tr>');
 
   const cd = cardTable();
+  const cdCard = $('cardTbl').closest('.card');
+  if (cdCard) cdCard.hidden = !cardsOn();           // the Discipline card goes with the cards
   $('cardTbl').innerHTML = '<tr><th>Player</th><th>Team</th><th class="num">Yellow</th><th class="num">Red</th><th>Status</th></tr>' +
     (cd.length ? cd.map(r => '<tr><td>' + plLink(r.personId, esc(r.name)) + '</td>' +
       '<td class="small muted">' + crest(r.teamId) + '' +
@@ -14936,7 +15024,7 @@ function goalsByPlayer(f) {
   return by;
 }
 function matchMvp(f) {
-  if (!bootOn() || !f || f.status !== 'final') return null;
+  if (!bootOn() || !mvpOn() || !f || f.status !== 'final') return null;
   /* A match can name its own man of the match, and when it does that is who
      it is: a keeper who kept his side in it, a defender who never gave a
      yard, anyone the goals cannot see. It counts in their record like any
@@ -15346,6 +15434,7 @@ function renderSettings() {
   $('stReportSub').placeholder = DB.season.name || '';
   $('stBoot').checked = bootOn();
   $('stAssist').checked = !!DB.season.assists;
+  $('stMvp').checked = mvpOn(); $('stCards').checked = cardsOn(); $('stInj').checked = injOn();
   $('stSimple').checked = simpleComp();
   $('stNoSilver').checked = !!DB.season.noSilver;
   $('st3rd').checked = !!DB.finals3rd;
@@ -15418,6 +15507,9 @@ $('btnSaveSettings').onclick = () => {
   }
   if ($('stBoot').checked) delete DB.season.noBoot; else DB.season.noBoot = true;
   if ($('stAssist').checked) DB.season.assists = true; else delete DB.season.assists;
+  if ($('stMvp').checked) delete DB.season.noMvp; else DB.season.noMvp = true;
+  if ($('stCards').checked) delete DB.season.noCards; else DB.season.noCards = true;
+  if ($('stInj').checked) delete DB.season.noInj; else DB.season.noInj = true;
   if ($('stSimple').checked) DB.season.simple = true; else delete DB.season.simple;
   if ($('stNoSilver').checked) DB.season.noSilver = true; else delete DB.season.noSilver;
   if ($('st3rd').checked !== !!DB.finals3rd) set3rd($('st3rd').checked);
@@ -18810,7 +18902,7 @@ function publicPageHtml() {
         '<th class="n">Games</th><th class="n">Goals</th>' + (withA ? '<th class="n">Assists</th>' : '') +
         // on a phone the seasons, hat-tricks and cards fold away; games,
         // goals, assists, the man of the match and the titles do not
-        '<th class="n hs">HT</th><th class="n">MVP</th><th class="n hs">YC</th><th class="n hs">RC</th>' +
+        '<th class="n hs">HT</th>' + (mvpOn() ? '<th class="n">MVP</th>' : '') + (cardsOn() ? '<th class="n hs">YC</th><th class="n hs">RC</th>' : '') +
         '<th>Titles</th></tr>' +
       rows.map((c, i) => '<tr' + foldRow('pl', i) + keys(c) + ' data-i="' + i + '"' + (c.now ? ' style="--tc:' + tc(c.now.id) + '"' : '') + '>' +
         '<td class="tm">' + esc(c.n || '—') + '</td>' +
@@ -18818,8 +18910,8 @@ function publicPageHtml() {
         '<td class="n dim hs">' + ((c.rows || []).length || '') + '</td>' +
         '<td class="n">' + (c.P || 0) + '</td><td class="n"><b>' + (c.G || 0) + '</b></td>' +
         (withA ? '<td class="n">' + (c.A || '') + '</td>' : '') +
-        '<td class="n dim hs">' + (c.H || '') + '</td><td class="n dim">' + (c.M || '') + '</td>' +
-        '<td class="n dim hs">' + (c.Y || '') + '</td><td class="n dim hs">' + (c.R || '') + '</td>' +
+        '<td class="n dim hs">' + (c.H || '') + '</td>' + (mvpOn() ? '<td class="n dim">' + (c.M || '') + '</td>' : '') +
+        (cardsOn() ? '<td class="n dim hs">' + (c.Y || '') + '</td><td class="n dim hs">' + (c.R || '') + '</td>' : '') +
         '<td style="color:#f2cc4d;white-space:nowrap">' + (c.C ? stars(c.C) : '') + '</td></tr>').join('') +
       '</table></div>' + foldBtn('pl', rows.length) +
       '<div class="note">' + plural(rows.length, 'player') + ' on record. Games, goals' +
@@ -21158,6 +21250,8 @@ function renderBulletin() {
   /* The assists box is only there where there are assists to carry — a
      rachão with the season's Assists switch on. A tick box that does
      nothing is worse than no tick box at all. */
+  const cOpt = $('blCardsOpt');
+  if (cOpt) cOpt.style.display = cardsOn() ? '' : 'none';   // no cards recorded, no discipline to send
   const aOpt = $('blAssistsOpt');
   if (aOpt) aOpt.style.display = astShown() ? '' : 'none';
   const d = bulletinParts();
@@ -21582,11 +21676,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 12:23 · 2f21aab". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 02:31 · 0360467". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 12:23 · 2f21aab';
+const BUILD_RAW = '01 Dec 02:31 · 0360467';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -21977,11 +22071,34 @@ function newLeague() {
      be on screen is the wrong question — and it answered no for an owner
      who had one of somebody else's leagues open at the time. */
   if (!isOwner()) { toast('Creating a competition is the owner’s to do.', 'bad'); return; }
-  const nm = prompt('What is the new league called?', 'New league');
-  if (nm === null) return;
+  /* What it is called, and what it records — asked together, because what
+     a competition counts is decided when it is set up, not discovered on
+     the first match night. The same ticks are in its settings afterwards. */
+  const tick = (id, on, label, what) => '<label class="row small" style="gap:7px;margin:6px 0">' +
+    '<input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '><span><b>' + label + '</b> &mdash; ' + what + '</span></label>';
+  modal('New competition',
+    '<div class="field"><label>Name</label><input id="nlName" value="New league" maxlength="60"></div>' +
+    '<div class="small" style="font-weight:600;margin:12px 0 2px">What it records</div>' +
+    tick('nlBoot', true, 'Goalscorers', 'the Golden Boot') +
+    tick('nlAst', false, 'Assists', 'the pass before the goal') +
+    tick('nlMvp', true, 'Man of the match', 'named after every game, and the MVP of the round') +
+    tick('nlCards', true, 'Cards', 'yellow and red, the discipline table and suspensions') +
+    tick('nlInj', true, 'Injuries', 'who is out and when they are back') +
+    '<div class="small muted" style="margin-top:6px">All of these can be changed later in the competition&rsquo;s settings.</div>',
+    [{ label: 'Cancel' }, { label: 'Create', cls: 'accent', fn: () => makeLeague({
+      name: $('nlName').value, boot: $('nlBoot').checked, assists: $('nlAst').checked,
+      mvp: $('nlMvp').checked, cards: $('nlCards').checked, inj: $('nlInj').checked }) }]);
+  setTimeout(() => { const n = $('nlName'); if (n) { n.focus(); n.select(); } }, 50);
+}
+function makeLeague(o) {
   const l = blankLeague();
-  l.name = String(nm).trim() || 'New league';
+  l.name = String(o.name || '').trim() || 'New league';
   l.season.name = l.name;
+  if (!o.boot) l.season.noBoot = true;
+  if (o.assists && o.boot) l.season.assists = true;
+  if (!o.mvp) l.season.noMvp = true;
+  if (!o.cards) l.season.noCards = true;
+  if (!o.inj) l.season.noInj = true;
   ROOT.leagues.push(l);
   ROOT.active = l.id;
   bindDB();
