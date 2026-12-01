@@ -18961,14 +18961,14 @@ function publicPageHtml() {
     if (!rows.length) return h2('Players') + empty('No players yet.');
     const withA = astShown();
     const stars = n => n > 5 ? '&#9733;&times;' + n : '&#9733;'.repeat(n);
-    /* FINDING A PLAYER, in a rachão: by name, by team, and ranked by goals,
+    /* FINDING A PLAYER, in every format: by name, by team, and ranked by goals,
        assists or appearances. The same dozen people play every week, so
        "where am I" and "who has played most" are the questions asked of
        this tab — and a list ten rows deep with the rest folded away answers
        neither. The rows carry what they are filtered and sorted by; the
        page's own script does the rest, and keeps the choice across the
        refresh after every goal. */
-    const find = isSeries();
+    const find = true;                             // every format: a league's players are asked the same questions
     const teamsOn = find ? DB.teams.filter(t => rows.some(c => c.now && c.now.id === t.id)) : [];
     const tools = !find ? '' : '<style>' + PUB_PLFIND_CSS + '</style><div class="plfind">' +
       '<input type="search" data-plq placeholder="Search players" aria-label="Search players">' +
@@ -21759,11 +21759,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 03:27 · 75a43c2". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 03:29 · 916719c". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 03:27 · 75a43c2';
+const BUILD_RAW = '01 Dec 03:29 · 916719c';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
