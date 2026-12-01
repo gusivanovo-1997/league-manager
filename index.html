@@ -2031,6 +2031,21 @@ td.num .gboot,th .gboot{margin:0}
 .crt.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .crt.add{border-style:dashed;color:var(--dim);font-weight:600}
 .crt:disabled{cursor:default}
+/* the Golden Boot race: a bar a scorer, the leaders lit */
+.brace{display:flex;flex-direction:column;gap:7px}
+.brow{display:grid;grid-template-columns:1.6em minmax(8em,13em) 1fr 2.4em;align-items:center;gap:10px}
+.brow .bpl{color:var(--dim);font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.brow .bnm{display:flex;align-items:center;gap:8px;min-width:0}
+.brow .bnm>span{display:flex;flex-direction:column;min-width:0;line-height:1.2}
+.brow .bnm b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brow .bnm i{font-style:normal;font-size:calc(11px * var(--fs));color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brow .bnm .crest{margin:0;flex:0 0 auto}
+.brow .bbar{height:12px;border-radius:999px;background:var(--chip);overflow:hidden}
+.brow .bbar i{display:block;height:100%;border-radius:999px;background:var(--chipline)}
+.brow.lead .bbar i{background:var(--accent)}
+.brow .bgl{font-weight:800;font-variant-numeric:tabular-nums;font-size:calc(16px * var(--fs))}
+.brow.lead .bgl,.brow.lead .bpl{color:var(--accent)}
+@media (max-width:640px){.brow{grid-template-columns:1.4em minmax(6.5em,9em) 1fr 2em;gap:7px}}
 /* THE MATCH-NIGHT ACTIONS. Close match, Full screen, Another match and
    Finish the night are what a referee reaches for between games, so they
    wear one look — the outlined, heavy ember button Finish the night was
@@ -2687,7 +2702,7 @@ tspan.gstar{fill:var(--gold)}
     <!-- The race opens Home: it is the one picture that says where the
          season is. Its own copy, with its own ids, because Stats keeps one
          too and two elements cannot share a name. -->
-    <div class="card leaguecard" id="homeRaceCard"><h3>Title race</h3><div id="homeRace"></div></div>
+    <div class="card leaguecard" id="homeRaceCard"><h3 class="racehd">Title race</h3><div id="homeRace"></div></div>
     <div class="grid g2">
       <div class="card leaguecard"><h3 id="dashTableH">Standings</h3><div id="dashTable"></div></div>
       <div class="card bootcard"><h3>Golden Boot</h3><div id="dashScorers"></div></div>
@@ -2954,7 +2969,7 @@ tspan.gstar{fill:var(--gold)}
       </div>
       <div id="tableSeries"></div>
     </div>
-    <div class="card leaguecard" id="tableRaceCard" style="display:none"><h3>Title race</h3><div id="tableRace"></div></div>
+    <div class="card leaguecard" id="tableRaceCard" style="display:none"><h3 class="racehd">Title race</h3><div id="tableRace"></div></div>
     <div class="card" id="cardSeasonTable">
       <div class="row" style="margin-bottom:10px">
         <h3 style="margin:0">Season table</h3>
@@ -3002,7 +3017,7 @@ tspan.gstar{fill:var(--gold)}
 
   <!-- ══════════════ STATS ══════════════ -->
   <section class="view" data-view="stats">
-    <div class="card leaguecard"><h3>Title race</h3><div id="dashRace"></div></div>
+    <div class="card leaguecard"><h3 class="racehd">Title race</h3><div id="dashRace"></div></div>
     <div class="card"><h3>Goals scored each round</h3><div id="vizRoundAvg"></div></div>
     <div class="grid g2 wide">
       <div class="card bootcard"><h3>Golden Boot <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">— the top 10</span></h3>
@@ -6458,6 +6473,39 @@ function vizRace() {
     '</svg>';
 }
 
+/* THE GOLDEN BOOT RACE — a rachão's race. A rachão's title race was the
+   count of nights won, which is already on the page twice over (the title
+   cards, the roll of honour); what nobody could see at a glance was who is
+   scoring. So in a rachão the race is the Golden Boot: the top ten scorers,
+   a bar each, the length of it their goals. It reads the same list the
+   Golden Boot does (scorerTable), so the two can never disagree: level on
+   goals is level in the race — they share a place, and everybody on the
+   top score is lit. `dot` draws the crest, which is the one thing the app
+   and the players' page draw differently. */
+const BOOT_RACE_N = 10;
+function bootRace(dot) {
+  const sc = scorerTable().filter(r => r.personId && r.goals > 0).slice(0, BOOT_RACE_N);
+  if (!sc.length) return '<div class="empty">' + (bootOn() ? 'No goals yet &mdash; the first one starts the race.'
+    : 'Goalscorers are not being counted in this competition.') + '</div>';
+  const top = sc[0].goals, place = bootPlaces(sc);
+  return '<div class="brace" role="img" aria-label="Top ' + sc.length + ' scorers by goals">' + sc.map((r, i) =>
+    '<div class="brow' + (bootHas(r, top) ? ' lead' : '') + '" title="' + esc(r.name + ' — ' + plural(r.goals, 'goal')) + '">' +
+      '<span class="bpl">' + place[i] + '</span>' +
+      '<span class="bnm">' + dot(r.teamId) + '<span><b>' + esc(r.name) + '</b><i>' + esc(teamName(r.teamId)) + '</i></span></span>' +
+      '<span class="bbar"><i style="width:' + Math.max(4, Math.round(r.goals / top * 100)) + '%"></i></span>' +
+      '<span class="bgl">' + r.goals + '</span></div>').join('') + '</div>';
+}
+/* The race a card shows: the Golden Boot in a rachão, the title anywhere
+   else. The card's heading says which, so it changes with the format. */
+function paintRace(id) {
+  const host = $(id);
+  if (!host) return;
+  const hd = host.parentNode && host.parentNode.querySelector('.racehd');
+  if (hd) hd.textContent = isSeries() ? 'Golden Boot race' : 'Title race';
+  if (isSeries()) { host.innerHTML = bootRace(tid => crest(tid, 'sm')); return; }
+  host.innerHTML = vizRace();
+  raceRun(id);
+}
 /* every element the frame writes to, found once rather than sixty times a second */
 function raceBind(host) {
   const gs = [].slice.call(host.querySelectorAll('.race-g'));
@@ -6830,8 +6878,7 @@ function renderDash() {
      lines saying nothing. The groups above are the picture. */
   $('homeRaceCard').hidden = !!wc;
   if (!wc) {
-    $('homeRace').innerHTML = vizRace();
-    raceRun('homeRace');                               // Home's copy of the season, played through
+    paintRace('homeRace');                             // Home's copy of the season, played through
     /* Nothing is written beside the heading. The lines on the chart say who
        is ahead and by how much, which is what the chart is for; a sentence
        repeating it in grey earned its place three times over and never
@@ -13875,10 +13922,11 @@ function paintSeries() {
      first night to the last, the way the season is read everywhere else */
   const rc = $('tableRaceCard');
   if (rc) {
-    const svg = vizRace();
-    const on = svg.indexOf('<svg') >= 0;
+    // a rachão's race is the Golden Boot's, and shows as soon as there is anything to show
+    const svg = isSeries() ? '' : vizRace();
+    const on = isSeries() || svg.indexOf('<svg') >= 0;
     rc.style.display = on ? '' : 'none';
-    if (on) { $('tableRace').innerHTML = svg; raceRun('tableRace'); }
+    if (on) paintRace('tableRace');
     else $('tableRace').innerHTML = '';
   }
   $('seriesNote').textContent = !T.board.length && !T.done ? ''
@@ -14955,8 +15003,7 @@ function renderStatCharts() {
      dashboard too, under a heading that said one thing while a second card
      with the same id quietly overwrote it with another — both cards have
      gone, and Stats had its own of each all along. */
-  $('dashRace').innerHTML = vizRace();
-  raceRun('dashRace');                                 // the season played through, heads and all
+  paintRace('dashRace');                             // the season played through, heads and all
   $('vizRoundAvg').innerHTML = vizRoundAvg();
   const st = standings();
   const goals = st.map(r => Object.assign({}, r, playedAll(r.id))).sort((a, b) => b.GF - a.GF || a.name.localeCompare(b.name));
@@ -17747,6 +17794,29 @@ const PUB_HON_CSS =
   '.swon .swy{flex:1;min-width:0;font-size:11.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;opacity:.82}' +
   '.swon .swp{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}' +
   '.swon.none{color:var(--dim)}';
+const PUB_BOOTRACE_CSS =
+  '.brace{display:flex;flex-direction:column;gap:8px}' +
+  '.brow{display:grid;grid-template-columns:1.6em minmax(8em,13em) 1fr 2.4em;align-items:center;gap:10px}' +
+  '.brow .bpl{color:var(--dim);font-weight:700;text-align:right;font-variant-numeric:tabular-nums}' +
+  '.brow .bnm{display:flex;align-items:center;gap:8px;min-width:0}' +
+  '.brow .bnm>span{display:flex;flex-direction:column;min-width:0;line-height:1.2}' +
+  '.brow .bnm b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}' +
+  '.brow .bnm i{font-style:normal;font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+  '.brow .bnm .cr{width:22px;height:22px;margin:0;flex:0 0 auto}' +
+  '.brow .bbar{height:12px;border-radius:999px;background:var(--card2);overflow:hidden}' +
+  '.brow .bbar i{display:block;height:100%;border-radius:999px;background:#5a5b64}' +
+  '.brow.lead .bbar i{background:var(--grad)}' +
+  '.brow .bgl{font-weight:800;font-variant-numeric:tabular-nums;font-size:16px}' +
+  '.brow.lead .bgl,.brow.lead .bpl{color:var(--acc)}' +
+  '@media (max-width:640px){.brow{grid-template-columns:1.4em minmax(6.5em,9em) 1fr 2em;gap:7px}}';
+/* The players' search, a rachão's own: a name, a team, and what to rank by. */
+const PUB_PLFIND_CSS =
+  '.plfind{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 10px}' +
+  '.plfind input,.plfind select{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;' +
+    'padding:9px 12px;font:inherit;font-size:14px;min-width:0}' +
+  '.plfind input{flex:1 1 14em}.plfind select{flex:0 1 auto}' +
+  '.plfind input:focus,.plfind select:focus{outline:none;border-color:var(--acc)}' +
+  '.plcount{font-size:12px;color:var(--dim);margin:0 0 8px}';
 const PUB_SHARE_CSS =
   '.share{position:relative;width:100%;aspect-ratio:16/8;min-height:240px;border-radius:14px;overflow:hidden;background:var(--card)}' +
   '.sh-t{position:absolute;padding:3px;container-type:size;animation:shIn .6s cubic-bezier(.22,1,.36,1) var(--d) both}' +
@@ -18555,7 +18625,8 @@ function publicPageHtml() {
   /* The race first — where the season has got to — then the teams, then
      who is scoring, then the share of the goals, and the season's shape
      last. */
-  const stats = (isSeries() ? pubWins() : '') + pubRaceBlock(h2) +
+  const stats = (isSeries() ? pubWins() + h2('Golden Boot race') + '<style>' + PUB_BOOTRACE_CSS + '</style>' +
+      '<div class="tw pad">' + bootRace(dot) + '</div>' : pubRaceBlock(h2)) +
     h2('Teams') + (st.length ? '<div class="tw"><table><tr><th>Team</th><th class="n">P</th><th class="n">GF</th><th class="n">GA</th>' +
       '<th class="n">Per game</th><th class="n hs">Clean sheets</th></tr>' +
       st.map(r0 => {
@@ -18679,14 +18750,33 @@ function publicPageHtml() {
     if (!rows.length) return h2('Players') + empty('No players yet.');
     const withA = astShown();
     const stars = n => n > 5 ? '&#9733;&times;' + n : '&#9733;'.repeat(n);
-    return h2('Players') +
+    /* FINDING A PLAYER, in a rachão: by name, by team, and ranked by goals,
+       assists or appearances. The same dozen people play every week, so
+       "where am I" and "who has played most" are the questions asked of
+       this tab — and a list ten rows deep with the rest folded away answers
+       neither. The rows carry what they are filtered and sorted by; the
+       page's own script does the rest, and keeps the choice across the
+       refresh after every goal. */
+    const find = isSeries();
+    const teamsOn = find ? DB.teams.filter(t => rows.some(c => c.now && c.now.id === t.id)) : [];
+    const tools = !find ? '' : '<style>' + PUB_PLFIND_CSS + '</style><div class="plfind">' +
+      '<input type="search" data-plq placeholder="Search players" aria-label="Search players">' +
+      '<select data-plteam aria-label="Team"><option value="">All teams</option>' +
+        teamsOn.map(t => '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>').join('') + '</select>' +
+      '<select data-plsort aria-label="Sort by"><option value="g">Most goals</option>' +
+        (withA ? '<option value="a">Most assists</option>' : '') +
+        '<option value="p">Most appearances</option><option value="n">Name A&ndash;Z</option></select></div>' +
+      '<div class="plcount" data-plcount hidden></div>';
+    const keys = c => !find ? '' : ' data-pl data-pn="' + esc(String(c.n || '').toLowerCase()) + '" data-pt="' +
+      esc(c.now ? c.now.id : '') + '" data-g="' + (c.G || 0) + '" data-a="' + (c.A || 0) + '" data-p="' + (c.P || 0) + '"';
+    return h2('Players') + tools +
       '<div class="tw"><table><tr><th>Player</th><th>Team</th><th class="n hs">Seasons</th>' +
         '<th class="n">Games</th><th class="n">Goals</th>' + (withA ? '<th class="n">Assists</th>' : '') +
         // on a phone the seasons, hat-tricks and cards fold away; games,
         // goals, assists, the man of the match and the titles do not
         '<th class="n hs">HT</th><th class="n">MVP</th><th class="n hs">YC</th><th class="n hs">RC</th>' +
         '<th>Titles</th></tr>' +
-      rows.map((c, i) => '<tr' + foldRow('pl', i) + (c.now ? ' style="--tc:' + tc(c.now.id) + '"' : '') + '>' +
+      rows.map((c, i) => '<tr' + foldRow('pl', i) + keys(c) + ' data-i="' + i + '"' + (c.now ? ' style="--tc:' + tc(c.now.id) + '"' : '') + '>' +
         '<td class="tm">' + esc(c.n || '—') + '</td>' +
         '<td class="sub">' + (c.now ? dot(c.now.id) + esc(c.now.name) : '<span class="dim">&mdash;</span>') + '</td>' +
         '<td class="n dim hs">' + ((c.rows || []).length || '') + '</td>' +
@@ -18781,6 +18871,50 @@ function pubClient() {
       bs[i].textContent = on ? 'Show the top 10' : 'Show all ' + (bs[i].getAttribute('data-all') || '');
     }
   }
+  /* THE PLAYERS' SEARCH. Held here like the folded lists, for the same
+     reason: the page swaps itself for a newer one after every goal, and a
+     search box that emptied itself under the reader would be no use. With
+     nothing typed, every team and the goals order, the list is the list as
+     published, folded to its top ten; anything else shows every player who
+     matches, in the order asked for. */
+  var plq = '', plteam = '', plsort = 'g';
+  function applyPl() {
+    var q = document.querySelector('[data-plq]'), tm = document.querySelector('[data-plteam]'), so = document.querySelector('[data-plsort]');
+    if (!q) return;
+    if (q.value !== plq) q.value = plq;
+    if (tm) { tm.value = plteam; if (tm.value !== plteam) { plteam = ''; tm.value = ''; } }
+    if (so) { so.value = plsort; if (so.value !== plsort) { plsort = 'g'; so.value = 'g'; } }
+    var rows = [].slice.call(document.querySelectorAll('tr[data-pl]'));
+    if (!rows.length) return;
+    var body = rows[0].parentNode, more = document.querySelector('[data-more="pl"]'), cnt = document.querySelector('[data-plcount]');
+    var words = plq.toLowerCase().trim(), plain = !words && !plteam && plsort === 'g';
+    var num = function (r, k) { return +r.getAttribute('data-' + k) || 0; };
+    rows.sort(function (a, b) {
+      if (plain || plsort === 'g') return num(a, 'i') - num(b, 'i');
+      if (plsort === 'n') return a.getAttribute('data-pn').localeCompare(b.getAttribute('data-pn'));
+      return num(b, plsort) - num(a, plsort) || num(b, 'g') - num(a, 'g') || num(a, 'i') - num(b, 'i');
+    });
+    rows.forEach(function (r) { body.appendChild(r); });
+    if (plain) { rows.forEach(function (r) { r.hidden = false; }); if (more) more.hidden = false; if (cnt) cnt.hidden = true; applyMore(); return; }
+    var n = 0;
+    rows.forEach(function (r) {
+      var ok = (!words || r.getAttribute('data-pn').indexOf(words) >= 0) && (!plteam || r.getAttribute('data-pt') === plteam);
+      r.hidden = !ok; if (ok) n++;
+    });
+    if (more) more.hidden = true;
+    if (cnt) { cnt.hidden = false; cnt.textContent = n ? n + ' of ' + rows.length + ' players' : 'No player matches.'; }
+  }
+  function plInput(e) {
+    var t = e.target;
+    if (!t || !t.hasAttribute) return;
+    if (t.hasAttribute('data-plq')) plq = t.value;
+    else if (t.hasAttribute('data-plteam')) plteam = t.value;
+    else if (t.hasAttribute('data-plsort')) plsort = t.value;
+    else return;
+    applyPl();
+  }
+  document.addEventListener('input', plInput);
+  document.addEventListener('change', plInput);
   var team = '';
   try { team = sessionStorage.getItem('futsal.team') || ''; } catch (e) {}
   function pickTeam(id) {
@@ -18817,7 +18951,7 @@ function pubClient() {
       return;
     }
     var mb = e.target && e.target.closest ? e.target.closest('[data-more]') : null;
-    if (mb) { var mk = mb.getAttribute('data-more'); shown[mk] = !shown[mk]; applyMore(); return; }
+    if (mb) { var mk = mb.getAttribute('data-more'); shown[mk] = !shown[mk]; applyMore(); applyPl(); return; }
     var tb = e.target && e.target.closest ? e.target.closest('[data-tmb]') : null;
     if (tb) { pickTeam(tb.getAttribute('data-tmb')); return; }
     var b = e.target && e.target.closest ? e.target.closest('[data-t]') : null;
@@ -18840,7 +18974,7 @@ function pubClient() {
       el.textContent = '\u25CF ' + txt;
     }
   }
-  show(cur); pickTeam(team); applyMore(); ago(); setInterval(ago, 30000);
+  show(cur); pickTeam(team); applyMore(); applyPl(); ago(); setInterval(ago, 30000);
   clocks(); setInterval(clocks, 1000);
   // every orange on the page walks the house palettes, as the tool's rail does
   var PAL = ['#ff924d', '#d6d3ce', '#9ad3da', '#86c5e8', '#5fd3d3', '#7fd6b0', '#00a8a8', '#ada69c'], STEP = 7000, HOLD = 4500;
@@ -18898,7 +19032,7 @@ function pubClient() {
         if (!h) return;
         /* innerHTML never runs the scripts it brings in, so everything the
            page does for itself has to be started again by hand here. */
-        document.getElementById('app').innerHTML = h; show(cur); pickTeam(team); applyMore(); ago(); clocks(); paintHere();
+        document.getElementById('app').innerHTML = h; show(cur); pickTeam(team); applyMore(); applyPl(); ago(); clocks(); paintHere();
         if (window.__raceStart) window.__raceStart(1);
       }).body();
     }).version();
@@ -21412,11 +21546,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 01:28 · d59db65". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 02:20 · f36503c". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 01:28 · d59db65';
+const BUILD_RAW = '01 Dec 02:20 · f36503c';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
