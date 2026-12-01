@@ -19750,7 +19750,15 @@ const SYNC_ROOT = { staff: 1 };
 const metaOf = k => SYNC_ROOT[k] ? staffDoc() : DB[k];
 function staffDoc() {
   const lg = ROOT.active;
-  const out = (ROOT.staff || []).filter(s => s && !s.owner && rolesOf(s)[lg])
+  const L0 = activeLeague(), boss = L0 && L0.ownerId;
+  /* The league's owner is only ever sent as its owner. A machine whose own
+     owner is somebody else holds them as an ordinary record — a manager of
+     the league, with the PIN cleared if it clashed with the local owner's —
+     and sending THAT up replaced the owner on the shared list with a manager
+     who had no PIN, until the owner's own machine put it back: two machines
+     undoing each other, and every new tablet joining in between finding no
+     owner on the league at all. */
+  const out = (ROOT.staff || []).filter(s => s && !s.owner && rolesOf(s)[lg] && s.id !== boss)
     .map(s => ({ id: s.id, name: s.name || '', nameAt: +s.nameAt || 0,
       pin: String(s.pin || ''), pinAt: +s.pinAt || 0, role: rolesOf(s)[lg] }));
   const own = (ROOT.staff || []).find(s => s && s.owner);
@@ -19761,10 +19769,32 @@ function staffDoc() {
      one that must not be readable when it gets there. The others are a
      manager's to read back to somebody who has forgotten theirs, which is
      the whole reason they are on this list, so they go as they are. */
-  if (own && (ownsLeague(own, L) || !(L && L.ownerId)))
+  /* An owner known to this league by another id (claimSameOwner) goes up
+     as that id, with the PIN hashed for it — or, where the other computer
+     has set a newer one since, that one — so the shared list keeps naming
+     the same owner and nobody else's copy changes hands. */
+  const as = own && L && L.ownerId && L.ownerId !== own.id && (own.aka || []).indexOf(L.ownerId) >= 0 ? L.ownerId : null;
+  if (own && as) {
+    const mine = { pinHash: own.pin ? pinHash(own.pin, as) : '', pinAt: +own.pinAt || 0 }, far = (own.akaPin || {})[as];
+    const pick = far && (+far.pinAt || 0) > mine.pinAt ? far : mine;
+    if (pick.pinHash) out.push({ id: as, name: own.name || 'Owner', nameAt: +own.nameAt || 0,
+      pinHash: pick.pinHash, pinAt: +pick.pinAt || 0, role: 'owner' });
+  } else if (own && (ownsLeague(own, L) || !(L && L.ownerId)))
     out.push({ id: own.id, name: own.name || 'Owner', nameAt: +own.nameAt || 0,
       pinHash: own.pinHash || (own.pin ? pinHash(own.pin, own.id) : ''),
       pinAt: +own.pinAt || 0, role: 'owner' });
+  // somebody else's league: its owner goes back up exactly as it came down
+  else if (L && L.ownerRec && L.ownerRec.id === L.ownerId && L.ownerRec.pinHash)
+    out.push(Object.assign({}, L.ownerRec, { role: 'owner' }));
+  /* A league with an owner this machine cannot speak for — it came down
+     before the record was kept — sends no list at all rather than one with
+     nobody in charge of it. null: syncDiff and the full sends leave it out. */
+  else if (L && L.ownerId) {
+    // what this machine holds of them still says who they are, if it kept their PIN
+    const o = (ROOT.staff || []).find(x => x && x.id === L.ownerId && x.pinHash);
+    if (!o) return null;
+    out.push({ id: o.id, name: o.name || 'Owner', nameAt: +o.nameAt || 0, pinHash: o.pinHash, pinAt: +o.pinAt || 0, role: 'owner' });
+  }
   return out.sort((a, b) => String(a.id).localeCompare(String(b.id)));   // one order, so the hash is steady
 }
 /* A MACHINE THAT MADE ITSELF AN OWNER. Setting a PIN on an unused copy is
@@ -19787,7 +19817,7 @@ function staffDoc() {
    it travels, so it is the answer wherever the tool is opened. */
 const selfMade = own => !ROOT.leagues.some(l => l && !l.demo &&
   ((!l.joined && (l.name || (l.teams || []).length || (l.fixtures || []).length || (l.people || []).length)) ||
-   (own && l.ownerId && l.ownerId === own.id)));
+   (own && l.ownerId && (l.ownerId === own.id || (own.aka || []).indexOf(l.ownerId) >= 0))));
 let ownerTaken = false;                  // the placeholder was the one signed in: they go back to the gate
 function staffPut(rec) {
   if (!rec || !rec.id) return;
@@ -19830,6 +19860,14 @@ function staffPut(rec) {
     if (!own) { const o = { id: rec.id, name: rec.name || 'Owner', nameAt: +rec.nameAt || 0,
       pin: '', pinHash: '', pinAt: 0, owner: true, roles: {} };
       takePin(o, rec); ROOT.staff.push(o); return; }
+    if (own.id !== rec.id && (own.aka || []).indexOf(rec.id) >= 0) {
+      /* This machine's owner under the id the league knows them by. Nothing
+         to add; a newer PIN set over there is kept so it is what goes back up
+         (see staffDoc), rather than this machine's older one undoing it. */
+      if (newer(rec, Object.assign({ pinAt: +own.pinAt || 0 }, (own.akaPin || {})[rec.id] || {})))
+        own.akaPin = Object.assign({}, own.akaPin, { [rec.id]: { pinHash: String(rec.pinHash || ''), pinAt: +rec.pinAt || 0 } });
+      return;
+    }
     if (own.id !== rec.id) {
       /* The placeholder hands the machine over. Everything this owner holds
          is local to the tablet — a PIN typed into an empty copy — and the
@@ -19900,7 +19938,14 @@ function staffMerge(list) {
      fresh copy does — does not thereby own THIS one. */
   const theirs = inc.find(r => r && r.role === 'owner' && r.id);
   const L = activeLeague();
-  if (L && theirs) L.ownerId = theirs.id;
+  if (L && theirs) {
+    L.ownerId = theirs.id;
+    /* and the record itself, as it came: a machine that is not the owner's
+       sends it back up exactly so (staffDoc), and its PIN hash is what tells
+       the owner signing in here that the league is theirs (claimSameOwner) */
+    L.ownerRec = { id: theirs.id, name: theirs.name || 'Owner', nameAt: +theirs.nameAt || 0,
+      pinHash: String(theirs.pinHash || ''), pinAt: +theirs.pinAt || 0 };
+  }
   const still = {};
   inc.forEach(r => { if (r && r.id) { still[r.id] = 1; staffPut(r); } });
   (ROOT.staff || []).slice().forEach(s => {
@@ -20001,7 +20046,7 @@ function metaMerge(k, inc, ours) {
 function syncDoc() {
   const d = {};
   SYNC_LISTS.forEach(n => d[n] = DB[n] || []);
-  SYNC_META.forEach(k => d[k] = metaOf(k));
+  SYNC_META.forEach(k => { const v = metaOf(k); if (!(v === null && SYNC_ROOT[k])) d[k] = v; });
   return d;
 }
 function shadowOf(doc) {
@@ -20094,6 +20139,7 @@ function syncDiff() {
   });
   SYNC_META.forEach(k => {
     const v = now[k], mk = a.meta[k];
+    if (v === null && SYNC_ROOT[k]) return;          // a staff list this machine cannot vouch for: see staffDoc
     if (plainObj(v) && plainObj(mk)) {
       const f = {}; let d = null, hit = false;
       Object.keys(v).forEach(x => { if (mk[x] !== syncHash(v[x])) { f[x] = v[x]; hit = true; } });
@@ -20466,11 +20512,14 @@ async function syncWaiting() {
   if (!me || askBusy || Date.now() - askedAt < 60000) return;
   const want = (ROOT.leagues || []).filter(l => {
     const c = (l && l.publish) || {};
-    return l.id !== ROOT.active && c.url && c.key && c.share && !l.demo && !roleIn(l);
+    /* the open league as well: signed in with no role on it is exactly the
+       case where its staff list has to be asked for again */
+    return c.url && c.key && c.share && !l.demo && !roleIn(l) && l.notMe !== l.ownerId;
   });
   if (!want.length) return;
   askBusy = true; askedAt = Date.now();
-  let got = false;
+  let got = false, claimed = null;
+  const was = role;
   try {
     for (let i = 0; i < want.length; i++) {
       const l = want[i], c = l.publish;
@@ -20480,12 +20529,16 @@ async function syncWaiting() {
       if (!Array.isArray(list)) continue;
       inLeague(l.id, () => staffMerge(list));
       if (roleIn(l)) got = true;
+      else if (claimSameOwner(l)) { got = true; claimed = leagueById(l.id) || l; }
     }
   } finally { askBusy = false; }
   if (!got) return;
   save();
+  role = roleIn(activeLeague()) || role;
   paintLeagueBar(); paintAccess();
-  toast('You have been added to another competition \u2014 it is on the league button now.', 'ok');
+  if (role !== was) { $('roleChip').className = 'rolechip' + (isMgr() ? '' : ' ref'); $('roleName').textContent = whoLabel(); buildNav(); render(); }
+  toast(claimed ? leagueName(claimed) + ' is yours on this computer now.'
+    : 'You have been added to another competition \u2014 it is on the league button now.', 'ok');
 }
 function syncSoon(now) {
   if (!syncOn() || syncQuiet) return;
@@ -21103,7 +21156,7 @@ async function sendMine() {
     (DB[n] || []).forEach(x => { if (x && x.id) set[n][x.id] = x; });
     del[n] = (theirs[n] || []).map(x => x && x.id).filter(id => id && !set[n][id]);
   });
-  SYNC_META.forEach(k => meta[k] = metaOf(k));
+  SYNC_META.forEach(k => { const v = metaOf(k); if (!(v === null && SYNC_ROOT[k])) meta[k] = v; });
   const w = await syncPost({ action: 'push', base: r.rev || 0, set, del, meta });
   if (!w || !w.ok) return toast('Could not send: ' + ((w && w.error) || 'no answer') + '.', 'bad');
   SY.rev = w.rev || 0;
@@ -21813,11 +21866,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 04:46 · 6132835". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 05:45 · c971eac". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 04:46 · 6132835';
+const BUILD_RAW = '01 Dec 05:45 · c971eac';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -21928,7 +21981,41 @@ const isMgr = () => role === 'manager';
    before it joined. Being shut out of your own competition because you
    installed the tool twice would be a cure worse than the illness. */
 const ownsLeague = (p, l) => !!(p && ((p.owner && !(l && l.joined)) ||
-  (l && l.ownerId && l.ownerId === p.id)));
+  (l && l.ownerId && (l.ownerId === p.id || (p.aka || []).indexOf(l.ownerId) >= 0))));
+/* THE SAME OWNER, SET UP TWICE. Gus set an owner PIN on this computer, made
+   a competition here, and then pasted the code for a league he runs from
+   another computer. Each machine had made its own owner — the same PIN, but
+   two different people as far as the tool could tell — so the league named
+   somebody this computer did not know, his own PIN reached nothing on it,
+   and with no role he was drawn as a referee of his own competition.
+
+   A matching PIN is strong evidence and not proof: two people can choose the
+   same four digits. So it is asked, once, in so many words — the same rule
+   as making an owner at the gate — and a yes makes the league's owner id
+   another name for this machine's owner (p.aka). A no is remembered on the
+   league so it is not asked every minute. */
+const sameOwnerAs = (l, force) => !!(me && me.owner && me.pin && l && l.joined && l.ownerId &&
+  !ownsLeague(me, l) && l.ownerRec && l.ownerRec.id === l.ownerId && l.ownerRec.pinHash &&
+  l.ownerRec.pinHash === pinHash(me.pin, l.ownerId) &&
+  (force || l.notMe !== l.ownerId));
+function claimSameOwner(l, force) {
+  if (!sameOwnerAs(l, force)) return false;
+  const nm = leagueName(l);
+  if (!ask(nm + ' is run by its owner on another computer, who signs in with the same PIN as you.\n\n' +
+      'Is that you?\n\nSay yes only if it is: ' + nm + ' is then yours to run on this computer as well.')) {
+    l.notMe = l.ownerId; save(); return false;
+  }
+  // ask() may have reloaded the root from storage: work on the current copies
+  const L = leagueById(l.id) || l, who = (ROOT.staff || []).find(x => x && x.id === me.id) || me;
+  me = who;
+  who.aka = [...new Set((who.aka || []).concat(L.ownerId))];
+  delete L.notMe;
+  // the copy of them that came down as somebody else is the same person: it goes
+  ROOT.staff = (ROOT.staff || []).filter(x => !(x && !x.owner && x.id === L.ownerId));
+  if (L.id === ROOT.active) role = roleIn(L);
+  save();
+  return true;
+}
 const ownerHere = () => ownsLeague(me, activeLeague());
 /* WHAT IS ON THE SWITCHER. The owner of the copy sees every league on it,
    always — a league can stop being yours to RUN, it can never stop being
@@ -22128,6 +22215,9 @@ function unlock(person) {
   // stay where you were if you are allowed to be there, otherwise your first league
   if (!mine.some(l => l.id === ROOT.active)) { ROOT.active = mine[0].id; bindDB(); }
   role = roleIn(activeLeague());
+  if (!role && claimSameOwner(activeLeague())) { person = me; role = roleIn(activeLeague()); }
+  // still nothing: ask the league who is on it now, rather than in a minute's time (syncWaiting)
+  if (!role) askedAt = 0;
   rememberRole(person.id);
   $('gate').classList.remove('on');
   $('roleChip').style.display = '';
@@ -22153,7 +22243,7 @@ function switchLeague(id) {
      and the owner of a copy sees all of it — but there is nothing to open
      until that league says who they are, so it says so rather than drawing
      an empty competition with no role behind it. */
-  if (!roleIn(l)) {
+  if (!roleIn(l) && !claimSameOwner(l, true)) {
     closeLeagueMenu();
     return toast(leagueName(l) + ' was joined from another machine\u2019s code and has not named you on it yet. ' +
       'Sign in with the PIN that league knows you by, or ask its owner to add you.', 'bad');
