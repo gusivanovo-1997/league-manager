@@ -13358,12 +13358,18 @@ function serveSuspensions(f) {
   /* A count kept before the season was read in halves was the league's whole
      count, which is the first half's as far as anybody has played. */
   const carry = p => { if (ph === 'L1' && p.ycSeen != null && p.ycSeenL1 == null) p.ycSeenL1 = p.ycSeen; };
-  const ycIn = pid => allEvents().filter(e => e.type === 'yellow' && e.personId === pid && mineStage(e)).length;
-  /* Every yellow of this half INCLUDING tonight's. The settled matches come
-     from allEvents(), which does not carry a match until its result is in,
-     so tonight's are counted from the sheet in front of us. */
-  const ycAll = pid => ycIn(pid) +
-    (f.status === 'final' ? 0 : mine.filter(e => e.type === 'yellow' && e.personId === pid).length);
+  /* Every yellow of this half INCLUDING tonight's — and tonight's ONCE.
+     The other matches come from the record (allEvents); tonight's come from
+     the sheet in front of us. allEvents() carries a match that is still
+     live, which is exactly what a match is while its result is being
+     confirmed, so tonight's yellows used to be counted twice: once from the
+     record and once from the sheet. A single yellow read as two, and with
+     the setting at two that was a suspension for one booking — in every
+     format. So the record is read without tonight's match, and the sheet
+     adds it, whatever state the match is in. */
+  const ycIn = pid => allEvents().filter(e => e.type === 'yellow' && e.personId === pid && mineStage(e) &&
+    (e.fixture || {}).id !== f.id).length;
+  const ycAll = pid => ycIn(pid) + (f.events || []).filter(e => e.type === 'yellow' && e.personId === pid).length;
   /* One match per red card, charged ONCE. The yellows have always been
      remembered so the same two are never paid for twice; the red was not,
      so every time the result was settled again — edited, re-confirmed, or
@@ -21759,11 +21765,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 03:29 · 916719c". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 03:48 · 4170ecf". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 03:29 · 916719c';
+const BUILD_RAW = '01 Dec 03:48 · 4170ecf';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
