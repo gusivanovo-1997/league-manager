@@ -6484,7 +6484,7 @@ function vizRace() {
 /* The chart itself, for any race: one line per runner, the camera on the
    band they are actually in, a badge riding each head. The title race and
    a rachão's Golden Boot race are the same picture of different numbers. */
-function raceDraw(series, leader, rounds, unit, aria) {
+function raceDraw(series, leader, rounds, unit, aria, ms) {
   /* The band the camera holds: the lowest and highest any team has reached
      by each round. It can only widen, so the chart opens tight on a first
      round where everyone is on nought or three and pulls back as the leader
@@ -6501,7 +6501,7 @@ function raceDraw(series, leader, rounds, unit, aria) {
   series.forEach(s => tally[s.end] = (tally[s.end] || 0) + 1);
   const widest = Math.min(6, Math.max.apply(null, Object.keys(tally).map(k => tally[k])));
   const R = RACE.LEAD + (widest - 1) * RACE.STEP + RACE.MARK + RACE.GAPX + 30;
-  raceModel = { series, n, leader, lo, hi, R };
+  raceModel = { series, n, leader, lo, hi, R, ms: ms || 0 };
   raceEls = null;
 
   const { W, H, L, MARK } = RACE;
@@ -6538,7 +6538,7 @@ function raceDraw(series, leader, rounds, unit, aria) {
    would otherwise ride the same crest), and the key underneath says who is
    who. Goals are counted the way the Golden Boot counts them (named,
    registered scorers; a guest's goal is the team's), so the two agree. */
-const BOOT_RACE_N = 10;
+const BOOT_RACE_N = 10, BOOT_RACE_MS = 8000;
 const raceInitials = nm => String(nm || '').trim().split(/\s+/).filter(Boolean).slice(0, 2)
   .map(w => w.charAt(0).toUpperCase()).join('') || '?';
 function bootRaceModel() {
@@ -6552,15 +6552,23 @@ function bootRaceModel() {
   const dates = [...new Set((T.roll || []).map(n => n.date).filter(Boolean))]
     .filter(d => nightShut(d) || d !== inPlay).sort();
   if (!dates.length) return { dates, series: [] };
-  const per = {};                                   // per[pid][date] = goals that night
+  const per = {}, scored = {};                      // per[pid][date] = goals that night
   (DB.fixtures || []).forEach(f => {
     if (!f || f.stage !== 'regular' || f.status !== 'final' || isOff(f) || dates.indexOf(f.date) < 0) return;
     (f.events || []).forEach(e => {
       if (e.type !== 'goal' || !e.personId || isGuest(e.personId)) return;
       const r = per[e.personId] = per[e.personId] || {};
       r[f.date] = (r[f.date] || 0) + 1;
+      scored[f.date] = 1;
     });
   });
+  /* A STEP IS A NIGHT SOMEBODY SCORED ON. A night where no counted goal
+     went in — goals logged to the team, a night from before scorers were
+     named — moved no line at all, and a row of those played out as the
+     whole field running flat across the chart with nothing happening. The
+     race is the goals, so it steps from one night with goals to the next. */
+  const steps = dates.filter(d => scored[d]);
+  dates.length = 0; steps.forEach(d => dates.push(d));
   const series = Object.keys(per).map(pid => {
     let g = 0;
     const path = [0].concat(dates.map(d => (g += per[pid][d] || 0)));
@@ -6582,8 +6590,11 @@ function vizBootRace() {
   if (!m.series.length) return '<div class="empty">No goals yet on a finished night.</div>';
   const rounds = m.dates.map(d => ((DB.fixtures || []).find(f => f && f.stage === 'regular' && f.date === d) || {}).round || 1);
   // the leader drawn last, so his badge rides on top
+  /* Eight seconds, start to finish, however many nights there are: a short
+     season does not crawl through two long strokes and a long one does not
+     drag — every night's goals go in at the same even pace either way. */
   return raceDraw(m.series.slice().reverse(), m.series[0].id, rounds, 'goal',
-    'Goals after each night, one line per scorer — the top ' + m.series.length);
+    'Goals after each night, one line per scorer — the top ' + m.series.length, BOOT_RACE_MS);
 }
 /* who is who on the chart: initials, name, team, goals — in race order */
 function bootRaceKey(dot) {
@@ -6734,7 +6745,7 @@ function raceRun(id) {
   raceBind(host);
   const last = raceModel.n - 1;
   if (stillFrame()) { raceFrame(host, last); return; }
-  const MS = Math.max(4000, Math.min(12000, RACE.STEPMS * last));
+  const MS = raceModel.ms || Math.max(4000, Math.min(12000, RACE.STEPMS * last));
   const t0 = performance.now();
   raceFrame(host, 0);
   const tick = now => {
@@ -18075,7 +18086,7 @@ function pubRaceBlock(h2, boot, key) {
   const keepModel = raceModel, keepEls = raceEls;
   const svg = boot ? vizBootRace() : vizRace();
   const m = raceModel;
-  const model = m && { n: m.n, R: m.R, lo: m.lo, hi: m.hi, series: m.series.map(s => ({ path: s.path })) };
+  const model = m && { n: m.n, R: m.R, lo: m.lo, hi: m.hi, ms: m.ms || 0, series: m.series.map(s => ({ path: s.path })) };
   raceModel = keepModel; raceEls = keepEls;
   if (svg.indexOf('<svg') < 0 || !model) {
     // a rachao with no finished night yet still names its race, and says when it starts
@@ -18109,7 +18120,7 @@ function pubRaceBlock(h2, boot, key) {
         'var last=raceModel.n-1,t0=0;' +
         'cancelAnimationFrame(window.__raceRaf||0);clearTimeout(window.__raceEnd||0);' +
         'if(window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches){raceFrame(host,last);return;}' +
-        'var MS=Math.max(4000,Math.min(12000,RACE.STEPMS*last));' +
+        'var MS=raceModel.ms||Math.max(4000,Math.min(12000,RACE.STEPMS*last));' +
         'function tick(now){if(!t0)t0=now;var t=Math.min(1,(now-t0)/MS);raceFrame(host,raceGlide(t)*last);' +
           'if(t<1){window.__raceRaf=requestAnimationFrame(tick);}else{clearTimeout(window.__raceEnd||0);}}' +
         /* and a race that never gets its frames — a tab asleep, a phone
@@ -21748,11 +21759,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 02:54 · 260fd41". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 03:05 · dbf40fc". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 02:54 · 260fd41';
+const BUILD_RAW = '01 Dec 03:05 · dbf40fc';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
