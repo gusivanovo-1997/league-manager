@@ -17728,6 +17728,25 @@ const PUB_NIGHT_CSS =
   '.stag.held{background:var(--grad);color:#1d0f05;border-color:transparent}' +
   '.stag.lead{color:var(--acc);border-color:var(--acc)}' +
   '@media (max-width:640px){.ndate{min-width:100%}}';
+/* A night opened up on Honours, as the app sets it (.shn / .swon), in the
+   page's colours: the +1, and the games it was won with. */
+const PUB_HON_CSS =
+  '.shns{padding:2px 14px}' +
+  '.shn{border-top:1px solid var(--line);padding:12px 0 14px}.shn:first-child{border-top:0}' +
+  '.shnhd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}' +
+  '.shng{margin:9px 0 0;border-collapse:collapse;width:100%;font-size:13px}' +
+  '.shng td{padding:5px 6px;border-top:1px solid var(--line);color:var(--dim)}' +
+  '.shng td.rr{text-align:right}.shng .sc{font-weight:800;font-variant-numeric:tabular-nums;text-align:center;white-space:nowrap;color:var(--ink);width:4.5em}' +
+  '.shng .rw{display:inline-flex;align-items:center;gap:6px;min-width:0}.shng .rw.won{font-weight:800;color:var(--ink)}' +
+  '.shng .cr{width:18px;height:18px;margin:0}' +
+  '.swon{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding:9px 12px;border-radius:12px;' +
+    'background:var(--card2);border:1px solid var(--line)}' +
+  '.shn.took .swon{border-color:transparent;background:var(--grad);color:#1d0f05}' +
+  '.swon .swt{display:flex;align-items:center;gap:8px;min-width:0;font-size:14px}.swon .swt b{font-weight:800}' +
+  '.swon .swt .cr{width:24px;height:24px;margin:0}' +
+  '.swon .swy{flex:1;min-width:0;font-size:11.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;opacity:.82}' +
+  '.swon .swp{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}' +
+  '.swon.none{color:var(--dim)}';
 const PUB_SHARE_CSS =
   '.share{position:relative;width:100%;aspect-ratio:16/8;min-height:240px;border-radius:14px;overflow:hidden;background:var(--card)}' +
   '.sh-t{position:absolute;padding:3px;container-type:size;animation:shIn .6s cubic-bezier(.22,1,.36,1) var(--d) both}' +
@@ -18172,13 +18191,20 @@ function publicPageHtml() {
   };
   /* A rachao's record: what each night came to, and the titles that came
      out of them. This is the table of a competition that has none. */
-  const pubNights = full => {
-    const T = seriesTally(), nm = nameList;
+  /* The count of nights won, one card a side — the front page and the
+     Honours tab show the same cards, so they are drawn once. They are the
+     app's own seriesTitleCards() set in the page's crests. */
+  const pubTitleCards = () => {
+    const T = seriesTally();
     const ord = DB.teams.slice().sort((a, b) => (T.by[b.id] || 0) - (T.by[a.id] || 0) || a.name.localeCompare(b.name));
-    const titles = ord.map(x => '<div class="ttl' + ((T.by[x.id] || 0) === T.best && T.best ? ' lead' : '') + '"' +
+    return ord.map(x => '<div class="ttl' + ((T.by[x.id] || 0) === T.best && T.best ? ' lead' : '') + '"' +
       ((T.when[x.id] || []).length ? ' title="Nights won: ' + esc((T.when[x.id] || []).map(fmtDate).join(', ')) + '"' : '') + '>' +
       dot(x.id) + '<span class="tnm">' + esc(x.name) +
         '<i>' + plural(T.games[x.id] || 0, 'game') + ' won</i></span><b>' + (T.by[x.id] || 0) + '</b></div>').join('');
+  };
+  const pubNights = full => {
+    const T = seriesTally(), nm = nameList;
+    const titles = pubTitleCards();
     const night = x => {
       const won = x.top || x.won || [], over = x.done !== false;
       const held = x.ids && !Array.isArray(x.ids) ? DB.teams.filter(y => x.ids[y.id])
@@ -18239,7 +18265,62 @@ function publicPageHtml() {
      first — the score, the side that took it in bold, and how it was taken
      when it was not taken in normal time. Nothing that has not finished
      appears here: this is the record, not the fixture list. */
-  const pubAllResults = () => {
+  /* HONOURS FOR A RACHAO, AS THE APP HAS THEM. It used to be only the list
+     of every game, so the one thing the tab is for — who has won how many
+     nights — was not on it at all. Now it reads the way Honours does in the
+     app (paintSeriesHonours), from the same titles written down as the
+     nights were played: the count first, one card a side; then every night
+     opened up, tonight's on top while it is being played, each with its
+     games from the last played down to the first and who took it
+     underneath; and every game played after that, as before. */
+  const pubSeriesHonours = () => {
+    if (!DB.teams.length) return h2('Titles &mdash; one for every night won') + empty('No teams yet.');
+    const T = seriesTally();
+    const side = (f, id, right) => { const w = winnerOf(f);
+      return '<span class="rw' + (w === id ? ' won' : w ? ' lost' : '') + '">' +
+        (right ? esc(teamName(id)) + dot(id) : dot(id) + esc(teamName(id))) + '</span>'; };
+    const line = (n, live) => {
+      const won = n.won || n.top || [];
+      const ids = Array.isArray(n.ids) ? n.ids : Object.keys(n.ids || {});
+      const held = DB.teams.filter(t => ids.indexOf(t.id) >= 0);
+      const games = (DB.fixtures || []).filter(f => f && f.date === n.date && f.stage === 'regular' &&
+          f.status === 'final' && !isOff(f) && f.homeId && f.awayId)
+        .sort((a, b) => playOrder(b).localeCompare(playOrder(a)));
+      const tag = live ? '<span class="stag lead">' + (won.length ? esc(nameList(won)) + ' lead' : 'level') +
+        ' &middot; ' + n.played + ' of ' + n.of + '</span>' : '';
+      const verdict = live ? '' :
+        won.length === 1 ? '<div class="swon"><span class="swt">' + dot(won[0]) + '<b>' + esc(teamName(won[0])) + '</b></span>' +
+            '<span class="swy">takes the night &middot; ' + plural((n.w || {})[won[0]] || 0, 'game') + ' won</span>' +
+            '<span class="swp">+1</span></div>'
+        : won.length ? '<div class="swon"><span class="swt">' + won.map(dot).join('') + '<b>' + esc(nameList(won)) + '</b></span>' +
+            '<span class="swy">share the night</span><span class="swp">+1 each</span></div>'
+        : '<div class="swon none"><span class="swt"><b>No winner</b></span><span class="swy">nothing was won on this night</span></div>';
+      return '<div class="shn' + (!live && won.length ? ' took' : '') + '">' +
+        '<div class="shnhd"><span class="ndate">' + esc(fmtDate(n.date)) + '</span>' +
+        '<span class="nwins">' + (held.length ? held : DB.teams).map(t => '<span class="nw' +
+          (!live && won.indexOf(t.id) >= 0 ? ' won' : '') + '">' + dot(t.id) + ((n.w || {})[t.id] || 0) + '</span>').join('') +
+        '</span>' + tag + '</div>' +
+        (games.length ? '<table class="shng">' + games.map(f => { const sc = shownScore(f);
+            return '<tr><td class="rr">' + side(f, f.homeId, true) + '</td>' +
+              '<td class="sc">' + sc.h + '&ndash;' + sc.a + '</td>' +
+              '<td>' + side(f, f.awayId) + '</td></tr>'; }).join('') + '</table>'
+          : '<div class="note">These games are no longer on the schedule. The night stands as it was played.</div>') +
+        verdict + '</div>';
+    };
+    const roll = T.roll.slice().reverse();                      // the latest night first
+    const open = T.board.filter(x => !x.done && x.played);      // and tonight, still being played, above it
+    return '<style>' + PUB_NIGHT_CSS + PUB_HON_CSS + '</style>' +
+      h2('Titles &mdash; one for every night won') +
+      '<div class="ttls">' + pubTitleCards() + '</div>' +
+      '<div class="note">Every night is its own competition: whoever wins the most games on it takes the night, and that is ' +
+        'one title. Nothing is carried over. Each night below runs from the last game played down to the first, with who ' +
+        'took it underneath.</div>' +
+      h2('A night at a time') +
+      (roll.length || open.length ? '<div class="nights shns">' + open.map(n => line(n, true)).join('') +
+          roll.map(n => line(n, false)).join('') + '</div>'
+        : empty('No night has been played yet.'));
+  };
+  const pubAllResults = (head) => {
     const done = DB.fixtures.filter(f => f.status === 'final' && !isOff(f) && f.homeId && f.awayId)
       .sort((a, b) => String((b.date || '') + (b.time || '')).localeCompare(String((a.date || '') + (a.time || ''))));
     const side = (f, id, right) => { const w = winnerOf(f);
@@ -18251,7 +18332,7 @@ function publicPageHtml() {
         : f.aet ? 'extra time'
         : winnerOf(f) ? '' : 'drawn';
     };
-    return h2('Honours') + (!done.length ? empty('No game has been played yet.')
+    return h2(head || 'Honours') + (!done.length ? empty('No game has been played yet.')
       : '<style>.rw{display:inline-flex;align-items:center;min-width:0}.rw.won{font-weight:800;color:var(--ink)}' +
         '.rw.lost{color:var(--dim)}td.rr{text-align:right}.hsc{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}' +
         '.hhow{font-size:12px;color:#f0b44c;white-space:nowrap}</style>' +
@@ -18522,7 +18603,7 @@ function publicPageHtml() {
         '<div class="note">Record reads wins &ndash; draws &ndash; wins, in the order the sides are named. Each pair meet ' +
           plural(perNightMeets(), 'time') + ' a night as the draw was set.</div>');
   };
-  const honours = isSeries() ? pubAllResults() : hl.length ? h2('Titles') + '<div class="tw"><table><tr><th>Team</th><th class="n">Titles</th><th>Won</th></tr>' +
+  const honours = isSeries() ? pubSeriesHonours() + pubAllResults('Every game played') : hl.length ? h2('Titles') + '<div class="tw"><table><tr><th>Team</th><th class="n">Titles</th><th>Won</th></tr>' +
       most.map(g => { const t = champOf(g[0]);
         return '<tr' + (t ? ' style="--tc:' + tc(t.id) + '"' : '') + '><td class="tm">' + (t ? dot(t.id) : '') + '<b class="gt">' + esc(t ? t.name : g[0].champion) + '</b></td>' +
           '<td class="n"><b class="gt">' + g.length + '</b></td><td class="sub">' + g.map(x => x.year).join(', ') + (g.indexOf(h0) >= 0 ? ' ' + nowCh : '') + '</td></tr>'; }).join('') +
@@ -21331,11 +21412,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "30 Nov 23:10 · 0d14684". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 01:28 · d59db65". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '30 Nov 23:10 · 0d14684';
+const BUILD_RAW = '01 Dec 01:28 · d59db65';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
