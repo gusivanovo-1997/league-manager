@@ -7418,6 +7418,30 @@ function nightCut(old, rec, here) {
   // every game it has lost is still on the schedule somewhere: they only moved
   return old.fx.some(id => !now[id] && !(here || fxHere())[id]);
 }
+/* A night that has emptied out altogether — the other half of nightCut, and
+   the half that never got asked. Move the LAST game off a date and the board
+   has nothing to say about that date at all, so the pass over the schedule
+   never reaches it, nightCut is never consulted, and the record simply
+   stayed. That is one win counted on two nights: once on the record of the
+   night it was taken, and again on the night its game was moved to.
+
+   So the record is released only when every game it was written with is now
+   sitting on ANOTHER date — which is to say, counted somewhere else. Short
+   of that it is held, and the two ways of falling short both matter:
+   a game that is gone for good leaves the record the only place it is still
+   counted (nightCut's rule, asked here with an empty night), and a game
+   still on its own date, called off after the night was written down, never
+   moved anywhere — that night was played and is not up for release.
+   A record from before the ids were kept, or with nothing to go on, is left
+   alone either way. */
+const nightGone = (rec, live, here) => {
+  if (!rec || !rec.date || live[rec.date]) return false;
+  if (rec.of == null || !rec.fx || !rec.fx.length) return false;
+  const away = {};
+  (DB.fixtures || []).forEach(f => { if (f && f.id && f.date && f.date !== rec.date) away[f.id] = 1; });
+  if (!rec.fx.every(id => away[id])) return false;
+  return !nightCut(rec, { of: 0, fx: [] }, here);
+};
 /* THE RECORD. A night that has been played is written down — the date, who
    took it, and how many games each side won on it — and it stays written
    whatever happens to the schedule afterwards. Redrawing the year, or
@@ -7430,7 +7454,7 @@ function rollNights() {
   nightBoard().forEach(x => { live[x.date] = x; });
   let changed = false;
   roll.forEach(r => at[r.date] = r);
-  const kept = roll, here = fxHere();
+  let kept = roll; const here = fxHere();
   Object.keys(live).forEach(d => {
     const x = live[d];
     if (!x.done) return;
@@ -7445,6 +7469,16 @@ function rollNights() {
       Object.assign(old, rec); changed = true;
     }
   });
+  /* and the nights that are no longer on the board at all: see nightGone */
+  const left = kept.filter(r => !nightGone(r, live, here));
+  if (left.length !== kept.length) {
+    /* a title leaving the record is the one thing in here worth a way back.
+       brace() is not it — this runs inside every save, and its confirm()
+       would land mid-write on a browser with no room; the silent copy says
+       the same thing to Setup → Step back and nothing to anybody else. */
+    safetyCopy('a night whose games moved leaving the record');
+    kept = left; changed = true;
+  }
   if (changed) DB.titles = kept.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   return changed;
 }
@@ -7452,17 +7486,19 @@ function rollNights() {
    the schedule as it stands. A night that is in both is read from the
    schedule, so a correction shows at once. */
 function rollView() {
-  const at = {}, out = [], here = fxHere();
+  const at = {}, out = [], here = fxHere(), live = {}, board = nightBoard();
   (DB.titles || []).forEach(r => { if (r && r.date) at[r.date] = r; });
+  board.forEach(x => { live[x.date] = x; });
   // a night of the schedule that has been played out writes over its own
   // record — unless it would write less than the record already holds
-  nightBoard().forEach(x => {
+  board.forEach(x => {
     if (!x.done) return;
     const rec = { date: x.date, won: x.title.slice(), w: x.w, ids: Object.keys(x.ids || {}),
       of: x.of, fx: (x.fx || []).slice() };
     if (!nightCut(at[x.date], rec, here)) at[x.date] = rec;
   });
-  Object.keys(at).forEach(d => out.push(at[d]));
+  // a record whose night has emptied out is read exactly as it is written
+  Object.keys(at).forEach(d => { if (!nightGone(at[d], live, here)) out.push(at[d]); });
   return out.sort((a, b) => String(a.date).localeCompare(String(b.date)));
 }
 // the titles each side holds, the games they won taking them, and who leads
@@ -21546,11 +21582,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 02:20 · f36503c". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 12:23 · 2f21aab". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 02:20 · f36503c';
+const BUILD_RAW = '01 Dec 12:23 · 2f21aab';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
