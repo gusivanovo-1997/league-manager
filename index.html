@@ -4761,9 +4761,54 @@ function toggleAttend(f, pid) {
     const p = person(pid);
     if (p && p.injury && injuryOf(pid)) { delete p.injury; toast(personName(pid) + ' ticked in — the injury is cleared.', 'ok'); }
   }
+  const side = (f.guestOf && f.guestOf[pid]) || (personTeam(pid) || {}).id;
   if (i >= 0 && f.guestOf && f.guestOf[pid]) { f.guestOf = Object.assign({}, f.guestOf); delete f.guestOf[pid]; }
+  seriesMirror(f, pid, i < 0, side);
   save();
   return i < 0;                                   // true when they are now marked in
+}
+/* A RACHÃO NIGHT IS TICKED ONCE A TEAM. The same three sides play six or ten
+   games in an hour, and ticking the same squad in again for every one of
+   them was busywork that also looked like it charged them six times (it
+   never did: a fee is per person per night, attendRounds). So who is here
+   for a side is one list for the night: a tick or an untick in any game of
+   it reaches that side's other games still to be finished, and a game put
+   on later starts with the side's list from its latest game that night.
+   A game already played keeps the list it was played with. */
+const seriesNightOf = f => isSeries() && f && f.stage === 'regular' && f.date ?
+  (DB.fixtures || []).filter(x => x && x !== f && x.stage === 'regular' && x.date === f.date && !isOff(x)) : [];
+const attSide = (f, pid) => (f.guestOf && f.guestOf[pid]) || (personTeam(pid) || {}).id;
+function seriesMirror(f, pid, on, tid) {
+  if (!tid) return;
+  seriesNightOf(f).filter(x => x.status !== 'final' && (x.homeId === tid || x.awayId === tid)).forEach(x => {
+    const here = isHere(x, pid);
+    if (on === here) return;
+    x.attended = on ? attendedIn(x).concat(pid) : attendedIn(x).filter(q => q !== pid);
+    if (on && f.guestOf && f.guestOf[pid]) x.guestOf = Object.assign({}, x.guestOf, { [pid]: tid });
+    if (!on && x.guestOf && x.guestOf[pid]) { x.guestOf = Object.assign({}, x.guestOf); delete x.guestOf[pid]; }
+    x.edAt = Date.now();
+  });
+}
+// fills each side of a game not yet played that has nobody ticked in, from
+// that side's latest game of the night; true when anything was added
+function seriesCarry(f) {
+  if (!f || f.status === 'final' || isOff(f)) return false;
+  const night = seriesNightOf(f);
+  if (!night.length) return false;
+  const when = x => x.status === 'final' ? String(+x.finAt || 0).padStart(16, '0') : '9' + String(+x.edAt || 0).padStart(16, '0');
+  let moved = false;
+  [f.homeId, f.awayId].forEach(tid => {
+    if (!tid || attendedIn(f).some(pid => attSide(f, pid) === tid)) return;
+    const from = night.filter(x => (x.homeId === tid || x.awayId === tid) && attendedIn(x).some(pid => attSide(x, pid) === tid))
+      .sort((a, b) => when(b).localeCompare(when(a)))[0];
+    if (!from) return;
+    const ids = attendedIn(from).filter(pid => attSide(from, pid) === tid);
+    f.attended = [...new Set(attendedIn(f).concat(ids))];
+    ids.forEach(pid => { if (from.guestOf && from.guestOf[pid]) f.guestOf = Object.assign({}, f.guestOf, { [pid]: tid }); });
+    moved = true;
+  });
+  if (moved) f.edAt = Date.now();
+  return moved;
 }
 /* NIGHTS TURNED UP TO, NOT GAMES PLAYED. A player pays for the night, and
    turns up once however many games the night holds. That was the same
@@ -4814,6 +4859,7 @@ function askGuest(fid, tid) {
       if (isHere(f, p.id)) { toast(fullName(p) + ' is already ticked in for this match.', 'bad'); return false; }
       f.guestOf = Object.assign({}, f.guestOf, { [p.id]: tid });
       f.attended = attendedIn(f).concat(p.id);
+      seriesMirror(f, p.id, true, tid);          // a rachão guest is in for the side's other games tonight too
       if (save() === false) return;
       render(); liveTicker();
       toast(fullName(p) + ' is in as a guest of ' + teamName(tid) + ' — $' + money(feeOf()) + ' added.', 'ok');
@@ -7479,7 +7525,7 @@ function seriesPutOn(date, homeId, awayId) {
   const on = (DB.fixtures || []).filter(f => f && f.stage === 'regular' && f.date === date);
   const free = on.filter(f => f.status === 'scheduled' && !isOff(f))
     .sort((a, b) => courtOrder(a).localeCompare(courtOrder(b)))[0];
-  if (free) { free.homeId = homeId; free.awayId = awayId; free.edAt = Date.now(); return free; }
+  if (free) { free.homeId = homeId; free.awayId = awayId; free.edAt = Date.now(); seriesCarry(free); return free; }
   /* ONE KICK-OFF FOR THE WHOLE NIGHT. The games are drawn as the night
      runs, so a ladder of kick-off times — 19:00, 19:12, 19:24 — is a
      fiction: nobody knows when the sixth game will start, and writing a
@@ -7495,6 +7541,7 @@ function seriesPutOn(date, homeId, awayId) {
     homeId: homeId, awayId: awayId, date: date, time: nightAt,
     court: court, status: 'scheduled', homeGoals: 0, awayGoals: 0, events: [], edAt: Date.now() };
   DB.fixtures.push(f);
+  seriesCarry(f);                                 // the sides arrive ticked in as they were for their last game
   /* a night put in between two already played (a game filed under an
      earlier date) moves the ones after it along, so nobody shares a number */
   if (!on.length) renumberNights(activeLeague());
@@ -12025,7 +12072,8 @@ function openLive(id) {
                period: c.period || (c.half === 2 ? 'H2' : 'H1'), t0: c.t0 || 0 }
            : { id, running: false, elapsed: 0, half: 1, period: 'H1', t0: 0 };
   // opening stamps it as in use here, so the other window never clears it as "stuck"
-  if (f.status !== 'final') { if (f.status === 'scheduled') f.status = 'live'; f.openedAt = Date.now(); f.openedBy = DEVICE; f.openedWin = WIN; save(); }
+  // a rachão game opened that was put on before this carried over: it arrives ticked in too
+  if (f.status !== 'final') { seriesCarry(f); if (f.status === 'scheduled') f.status = 'live'; f.openedAt = Date.now(); f.openedBy = DEVICE; f.openedWin = WIN; save(); }
   if (live.running) startTick();               // a match already under way
   /* THE COURT IS CLAIMED AS IT IS OPENED. The lease, the heartbeat and the
      web app's refusal to let two tablets write to one fixture were all in
@@ -12664,7 +12712,7 @@ function seriesPickGame() {
   const pend = seriesPending(date);
   if (pend) {
     if (!seriesUnstarted(pend)) return toast('That game has kicked off — its sides are fixed now.', 'bad');
-    pend.homeId = h; pend.awayId = a; pend.edAt = Date.now();
+    pend.homeId = h; pend.awayId = a; pend.edAt = Date.now(); seriesCarry(pend);
     if (save() === false) return;
     toast(teamName(h) + ' v ' + teamName(a) + ' — the teams are changed.', 'ok');
     if (live && live.id === pend.id) openLive(pend.id); else render();
@@ -21765,11 +21813,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 03:48 · 4170ecf". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 04:46 · 6132835". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 03:48 · 4170ecf';
+const BUILD_RAW = '01 Dec 04:46 · 6132835';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
