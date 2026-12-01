@@ -946,6 +946,16 @@ body.cupmode .leaguecard{display:none}
 .race-head{stroke:var(--card);stroke-width:1.4}
 .race-mark{filter:drop-shadow(0 1px 3px rgba(0,0,0,.5))}
 .race-mark image{pointer-events:none}
+.race-ini{fill:#fff;font:800 11px 'Segoe UI',system-ui,sans-serif;letter-spacing:.3px;pointer-events:none;
+  paint-order:stroke;stroke:rgba(0,0,0,.35);stroke-width:2px}
+/* the key under a Golden Boot race: who each badge is */
+.rkey{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px}
+.rk{display:inline-flex;align-items:center;gap:6px;font-size:calc(12.5px * var(--fs));color:var(--dim)}
+.rk b{color:var(--text);font-weight:700}.rk em{font-style:normal;display:inline-flex;align-items:center;gap:4px}
+.rk em .crest{margin:0}
+.rki{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;color:#fff;font:800 9.5px 'Segoe UI',system-ui,sans-serif;
+  font-style:normal;border:1.5px solid rgba(255,255,255,.8)}
+.rkg{font-weight:800;font-variant-numeric:tabular-nums;color:var(--text)}.rk.lead .rkg{color:var(--accent)}
 .race-lbl{fill:var(--text);font-size:calc(19px * var(--fs));font-family:'Segoe UI',system-ui,sans-serif;
   font-weight:800;font-variant-numeric:tabular-nums;transition:fill .2s}
 .race-g.lead .race-pts{fill:var(--accent)}
@@ -2033,21 +2043,6 @@ td.num .gboot,th .gboot{margin:0}
 .crt.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .crt.add{border-style:dashed;color:var(--dim);font-weight:600}
 .crt:disabled{cursor:default}
-/* the Golden Boot race: a bar a scorer, the leaders lit */
-.brace{display:flex;flex-direction:column;gap:7px}
-.brow{display:grid;grid-template-columns:1.6em minmax(8em,13em) 1fr 2.4em;align-items:center;gap:10px}
-.brow .bpl{color:var(--dim);font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
-.brow .bnm{display:flex;align-items:center;gap:8px;min-width:0}
-.brow .bnm>span{display:flex;flex-direction:column;min-width:0;line-height:1.2}
-.brow .bnm b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.brow .bnm i{font-style:normal;font-size:calc(11px * var(--fs));color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.brow .bnm .crest{margin:0;flex:0 0 auto}
-.brow .bbar{height:12px;border-radius:999px;background:var(--chip);overflow:hidden}
-.brow .bbar i{display:block;height:100%;border-radius:999px;background:var(--chipline)}
-.brow.lead .bbar i{background:var(--accent)}
-.brow .bgl{font-weight:800;font-variant-numeric:tabular-nums;font-size:calc(16px * var(--fs))}
-.brow.lead .bgl,.brow.lead .bpl{color:var(--accent)}
-@media (max-width:640px){.brow{grid-template-columns:1.4em minmax(6.5em,9em) 1fr 2em;gap:7px}}
 /* THE MATCH-NIGHT ACTIONS. Close match, Full screen, Another match and
    Finish the night are what a referee reaches for between games, so they
    wear one look — the outlined, heavy ember button Finish the night was
@@ -6484,6 +6479,12 @@ function vizRace() {
     return { id: t.id, name: t.name, colour: t.colour || '#8a8279', path, end: pts };
   }).sort((a, b) => a.end - b.end);          // the leader drawn last, so its badge rides on top
 
+  return raceDraw(series, leader, rounds, T ? 'title' : 'point', 'Points after each match night, one line per team');
+}
+/* The chart itself, for any race: one line per runner, the camera on the
+   band they are actually in, a badge riding each head. The title race and
+   a rachão's Golden Boot race are the same picture of different numbers. */
+function raceDraw(series, leader, rounds, unit, aria) {
   /* The band the camera holds: the lowest and highest any team has reached
      by each round. It can only widen, so the chart opens tight on a first
      round where everyone is on nought or three and pulls back as the leader
@@ -6509,15 +6510,15 @@ function vizRace() {
     '<line class="viz-grid" x1="' + L + '" x2="' + (W - R) + '"/>' +
     '<text class="race-ax" x="' + (L - 6) + '" text-anchor="end"></text>').join('') + '</g>';
   return '<svg class="viz-race" viewBox="0 0 ' + W + ' ' + H + '" role="img" ' +
-    'aria-label="Points after each match night, one line per team">' + grid +
+    'aria-label="' + esc(aria) + '">' + grid +
     series.map(s => '<g class="race-g' + (s.id === leader ? ' lead' : '') + '">' +
-      '<title>' + esc(s.name + ' — ' + plural(s.end, T ? 'title' : 'point')) + '</title>' +
+      '<title>' + esc(s.name + ' — ' + plural(s.end, unit)) + '</title>' +
       '<path class="race-line"/><path class="race-tie"/>' +
       '<circle class="race-head" r="4.3" fill="' + esc(s.colour) + '"/>' +
       // the badge a team rides behind: its crest, or its colour where it has none
       // a team with no crest of its own rides the blank shield, as it does everywhere else
-      '<g class="race-mark"><image href="' + esc(logoOf(s.id) || SHIELD) + '" x="' + (-MARK / 2) + '" y="' + (-MARK / 2) +
-        '" width="' + MARK + '" height="' + MARK + '" preserveAspectRatio="xMidYMid meet"/></g>' +
+      '<g class="race-mark">' + (s.mark || '<image href="' + esc(logoOf(s.id) || SHIELD) + '" x="' + (-MARK / 2) + '" y="' + (-MARK / 2) +
+        '" width="' + MARK + '" height="' + MARK + '" preserveAspectRatio="xMidYMid meet"/>') + '</g>' +
       '<text class="race-lbl"><tspan class="race-pts"></tspan></text>' +
     '</g>').join('') +
     '<text class="race-ax" x="' + L + '" y="' + (H - 6) + '">Start</text>' +
@@ -6527,26 +6528,72 @@ function vizRace() {
 }
 
 /* THE GOLDEN BOOT RACE — a rachão's race. A rachão's title race was the
-   count of nights won, which is already on the page twice over (the title
-   cards, the roll of honour); what nobody could see at a glance was who is
-   scoring. So in a rachão the race is the Golden Boot: the top ten scorers,
-   a bar each, the length of it their goals. It reads the same list the
-   Golden Boot does (scorerTable), so the two can never disagree: level on
-   goals is level in the race — they share a place, and everybody on the
-   top score is lit. `dot` draws the crest, which is the one thing the app
-   and the players' page draw differently. */
+   count of nights won, which the page already says twice over; what nobody
+   could see was who is scoring. So in a rachão the race is the Golden Boot:
+   the same animated chart as the title race, one line for each of the top
+   ten scorers, climbing by their goals one finished night at a time — a
+   step for every night played and finished, so the chart moves when the
+   night is closed rather than with every goal. A scorer rides a badge in
+   his team's colour with his initials on it (two players from one team
+   would otherwise ride the same crest), and the key underneath says who is
+   who. Goals are counted the way the Golden Boot counts them (named,
+   registered scorers; a guest's goal is the team's), so the two agree. */
 const BOOT_RACE_N = 10;
-function bootRace(dot) {
-  const sc = scorerTable().filter(r => r.personId && r.goals > 0).slice(0, BOOT_RACE_N);
-  if (!sc.length) return '<div class="empty">' + (bootOn() ? 'No goals yet &mdash; the first one starts the race.'
-    : 'Goalscorers are not being counted in this competition.') + '</div>';
-  const top = sc[0].goals, place = bootPlaces(sc);
-  return '<div class="brace" role="img" aria-label="Top ' + sc.length + ' scorers by goals">' + sc.map((r, i) =>
-    '<div class="brow' + (bootHas(r, top) ? ' lead' : '') + '" title="' + esc(r.name + ' — ' + plural(r.goals, 'goal')) + '">' +
-      '<span class="bpl">' + place[i] + '</span>' +
-      '<span class="bnm">' + dot(r.teamId) + '<span><b>' + esc(r.name) + '</b><i>' + esc(teamName(r.teamId)) + '</i></span></span>' +
-      '<span class="bbar"><i style="width:' + Math.max(4, Math.round(r.goals / top * 100)) + '%"></i></span>' +
-      '<span class="bgl">' + r.goals + '</span></div>').join('') + '</div>';
+const raceInitials = nm => String(nm || '').trim().split(/\s+/).filter(Boolean).slice(0, 2)
+  .map(w => w.charAt(0).toUpperCase()).join('') || '?';
+function bootRaceModel() {
+  if (!bootOn()) return null;
+  const T = seriesTally();
+  /* The nights finished: written down in the roll, and not the night still
+     in play — a night whose drawn games are all played is in the roll
+     already, but it only climbs the chart once somebody presses Finish.
+     A night gone by from before there was a Finish button still counts. */
+  const inPlay = seriesTonight();
+  const dates = [...new Set((T.roll || []).map(n => n.date).filter(Boolean))]
+    .filter(d => nightShut(d) || d !== inPlay).sort();
+  if (!dates.length) return { dates, series: [] };
+  const per = {};                                   // per[pid][date] = goals that night
+  (DB.fixtures || []).forEach(f => {
+    if (!f || f.stage !== 'regular' || f.status !== 'final' || isOff(f) || dates.indexOf(f.date) < 0) return;
+    (f.events || []).forEach(e => {
+      if (e.type !== 'goal' || !e.personId || isGuest(e.personId)) return;
+      const r = per[e.personId] = per[e.personId] || {};
+      r[f.date] = (r[f.date] || 0) + 1;
+    });
+  });
+  const series = Object.keys(per).map(pid => {
+    let g = 0;
+    const path = [0].concat(dates.map(d => (g += per[pid][d] || 0)));
+    const t = personTeam(pid), colour = (t && t.colour) || '#8a8279';
+    return { id: pid, name: personName(pid), teamId: t ? t.id : null, colour, path, end: g };
+  }).filter(x => x.end > 0)
+    .sort((a, b) => b.end - a.end || a.name.localeCompare(b.name)).slice(0, BOOT_RACE_N);
+  const M = RACE.MARK;
+  series.forEach(x => {
+    x.mark = '<circle r="' + (M / 2 - 1) + '" fill="' + esc(x.colour) + '" stroke="rgba(255,255,255,.85)" stroke-width="2"/>' +
+      '<text class="race-ini" text-anchor="middle" dy=".35em">' + esc(raceInitials(x.name)) + '</text>';
+  });
+  return { dates, series };
+}
+function vizBootRace() {
+  const m = bootRaceModel();
+  if (!m) return '<div class="empty">Goalscorers are not being counted in this competition.</div>';
+  if (!m.dates.length) return '<div class="empty">The first night finished starts the race.</div>';
+  if (!m.series.length) return '<div class="empty">No goals yet on a finished night.</div>';
+  const rounds = m.dates.map(d => ((DB.fixtures || []).find(f => f && f.stage === 'regular' && f.date === d) || {}).round || 1);
+  // the leader drawn last, so his badge rides on top
+  return raceDraw(m.series.slice().reverse(), m.series[0].id, rounds, 'goal',
+    'Goals after each night, one line per scorer — the top ' + m.series.length);
+}
+/* who is who on the chart: initials, name, team, goals — in race order */
+function bootRaceKey(dot) {
+  const m = bootRaceModel();
+  if (!m || !m.series.length) return '';
+  const best = m.series[0].end;
+  return '<div class="rkey">' + m.series.map(x => '<span class="rk' + (x.end === best ? ' lead' : '') + '">' +
+    '<i class="rki" style="background:' + esc(x.colour) + '">' + esc(raceInitials(x.name)) + '</i>' +
+    '<b>' + esc(x.name) + '</b>' + (x.teamId ? '<em>' + dot(x.teamId) + esc(teamName(x.teamId)) + '</em>' : '') +
+    '<span class="rkg">' + x.end + '</span></span>').join('') + '</div>';
 }
 /* The race a card shows: the Golden Boot in a rachão, the title anywhere
    else. The card's heading says which, so it changes with the format. */
@@ -6555,8 +6602,7 @@ function paintRace(id) {
   if (!host) return;
   const hd = host.parentNode && host.parentNode.querySelector('.racehd');
   if (hd) hd.textContent = isSeries() ? 'Golden Boot race' : 'Title race';
-  if (isSeries()) { host.innerHTML = bootRace(tid => crest(tid, 'sm')); return; }
-  host.innerHTML = vizRace();
+  host.innerHTML = isSeries() ? vizBootRace() + bootRaceKey(tid => crest(tid, 'sm')) : vizRace();
   raceRun(id);
 }
 /* every element the frame writes to, found once rather than sixty times a second */
@@ -14076,8 +14122,8 @@ function paintSeries() {
   const rc = $('tableRaceCard');
   if (rc) {
     // a rachão's race is the Golden Boot's, and shows as soon as there is anything to show
-    const svg = isSeries() ? '' : vizRace();
-    const on = isSeries() || svg.indexOf('<svg') >= 0;
+    const svg = isSeries() ? vizBootRace() : vizRace();
+    const on = svg.indexOf('<svg') >= 0;
     rc.style.display = on ? '' : 'none';
     if (on) paintRace('tableRace');
     else $('tableRace').innerHTML = '';
@@ -17953,21 +17999,6 @@ const PUB_HON_CSS =
   '.swon .swy{flex:1;min-width:0;font-size:11.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;opacity:.82}' +
   '.swon .swp{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}' +
   '.swon.none{color:var(--dim)}';
-const PUB_BOOTRACE_CSS =
-  '.brace{display:flex;flex-direction:column;gap:8px}' +
-  '.brow{display:grid;grid-template-columns:1.6em minmax(8em,13em) 1fr 2.4em;align-items:center;gap:10px}' +
-  '.brow .bpl{color:var(--dim);font-weight:700;text-align:right;font-variant-numeric:tabular-nums}' +
-  '.brow .bnm{display:flex;align-items:center;gap:8px;min-width:0}' +
-  '.brow .bnm>span{display:flex;flex-direction:column;min-width:0;line-height:1.2}' +
-  '.brow .bnm b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}' +
-  '.brow .bnm i{font-style:normal;font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-  '.brow .bnm .cr{width:22px;height:22px;margin:0;flex:0 0 auto}' +
-  '.brow .bbar{height:12px;border-radius:999px;background:var(--card2);overflow:hidden}' +
-  '.brow .bbar i{display:block;height:100%;border-radius:999px;background:#5a5b64}' +
-  '.brow.lead .bbar i{background:var(--grad)}' +
-  '.brow .bgl{font-weight:800;font-variant-numeric:tabular-nums;font-size:16px}' +
-  '.brow.lead .bgl,.brow.lead .bpl{color:var(--acc)}' +
-  '@media (max-width:640px){.brow{grid-template-columns:1.4em minmax(6.5em,9em) 1fr 2em;gap:7px}}';
 /* The players' search, a rachão's own: a name, a team, and what to rank by. */
 const PUB_PLFIND_CSS =
   '.plfind{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 10px}' +
@@ -18015,17 +18046,25 @@ const PUB_HERE = '<span class="hereb" id="hereb" hidden title="Watching this pag
   '<path d="M15.7 14.3c.5-.2 1-.3 1.6-.3 2.6 0 4.2 1.6 4.2 4"/></svg><b>1</b><em>watching</em></span>';
 const PUB_RACE_CSS =
   '.viz-race{width:100%;height:330px;overflow:visible}' +
+  // on a phone the box would letterbox the chart in empty space: let it take its own shape
+  '@media (max-width:640px){.viz-race{height:auto}}' +
   '.race-line{fill:none;stroke:#6b6c75;stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round;opacity:.5}' +
   '.race-g.lead .race-line{stroke:var(--acc);stroke-width:3.4;opacity:1}' +
   '.race-tie{fill:none;stroke:var(--line);stroke-width:1;opacity:0}' +
   '.race-head{stroke:var(--card);stroke-width:1.4}' +
   '.race-mark{filter:drop-shadow(0 1px 3px rgba(0,0,0,.5))}' +
   '.race-mark image{pointer-events:none}' +
+  '.race-ini{fill:#fff;font:800 11px "Segoe UI",system-ui,sans-serif;letter-spacing:.3px;paint-order:stroke;stroke:rgba(0,0,0,.35);stroke-width:2px}' +
+  '.rkey{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px}' +
+  '.rk{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--dim)}' +
+  '.rk b{color:var(--ink);font-weight:700}.rk em{font-style:normal;display:inline-flex;align-items:center;gap:4px}.rk em .cr{width:16px;height:16px;margin:0}' +
+  '.rki{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;color:#fff;font:800 9.5px "Segoe UI",system-ui,sans-serif;font-style:normal;border:1.5px solid rgba(255,255,255,.8)}' +
+  '.rkg{font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink)}.rk.lead .rkg{color:var(--acc)}' +
   '.race-lbl{fill:var(--ink);font:800 19px "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}' +
   '.race-g.lead .race-pts{fill:var(--acc)}' +
   '.race-ax{fill:var(--dim);font:11.5px "Segoe UI",system-ui,sans-serif}' +
   '.viz-grid{stroke:var(--line);stroke-width:1}';
-function pubRaceBlock(h2) {
+function pubRaceBlock(h2, boot, key) {
   /* vizRace is how the chart is drawn, and it leaves the model and the
      elements it was drawn into behind for the animation to use. Building
      the page for the players calls it too — a few seconds after every save,
@@ -18034,14 +18073,17 @@ function pubRaceBlock(h2) {
      part-way and never finished. What is on screen is put back exactly as
      it was; nothing can run in between, so no frame ever sees the swap. */
   const keepModel = raceModel, keepEls = raceEls;
-  const svg = vizRace();
+  const svg = boot ? vizBootRace() : vizRace();
   const m = raceModel;
   const model = m && { n: m.n, R: m.R, lo: m.lo, hi: m.hi, series: m.series.map(s => ({ path: s.path })) };
   raceModel = keepModel; raceEls = keepEls;
-  if (svg.indexOf('<svg') < 0 || !model) return '';              // not enough played to say anything
-  return h2('Title race') +
+  if (svg.indexOf('<svg') < 0 || !model) {
+    // a rachao with no finished night yet still names its race, and says when it starts
+    return boot ? h2('Golden Boot race') + '<div class="tw pad">' + svg + '</div>' : '';
+  }
+  return h2(boot ? 'Golden Boot race' : 'Title race') +
     '<style>' + PUB_RACE_CSS + '</style>' +
-    '<div class="tw pad" id="pubRace" data-model="' + esc(JSON.stringify(model)) + '">' + svg + '</div>' +
+    '<div class="tw pad" id="pubRace" data-model="' + esc(JSON.stringify(model)) + '">' + svg + (key || '') + '</div>' +
     '<scr' + 'ipt>(function(){' +
       'var RACE=' + JSON.stringify(RACE) + ',raceModel=null,raceEls=null;' +
       'var raceFrame=' + raceFrame.toString() + ';' +
@@ -18784,8 +18826,7 @@ function publicPageHtml() {
   /* The race first — where the season has got to — then the teams, then
      who is scoring, then the share of the goals, and the season's shape
      last. */
-  const stats = (isSeries() ? pubWins() + h2('Golden Boot race') + '<style>' + PUB_BOOTRACE_CSS + '</style>' +
-      '<div class="tw pad">' + bootRace(dot) + '</div>' : pubRaceBlock(h2)) +
+  const stats = (isSeries() ? pubWins() + pubRaceBlock(h2, true, bootRaceKey(dot)) : pubRaceBlock(h2)) +
     h2('Teams') + (st.length ? '<div class="tw"><table><tr><th>Team</th><th class="n">P</th><th class="n">GF</th><th class="n">GA</th>' +
       '<th class="n">Per game</th><th class="n hs">Clean sheets</th></tr>' +
       st.map(r0 => {
@@ -21707,11 +21748,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 02:44 · 948c374". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 02:54 · 260fd41". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 02:44 · 948c374';
+const BUILD_RAW = '01 Dec 02:54 · 260fd41';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
