@@ -6603,7 +6603,7 @@ function bootRaceKey(dot) {
   const best = m.series[0].end;
   return '<div class="rkey">' + m.series.map(x => '<span class="rk' + (x.end === best ? ' lead' : '') + '">' +
     '<i class="rki" style="background:' + esc(x.colour) + '">' + esc(raceInitials(x.name)) + '</i>' +
-    '<b>' + esc(x.name) + '</b>' + (x.teamId ? '<em>' + dot(x.teamId) + esc(teamName(x.teamId)) + '</em>' : '') +
+    '<b>' + esc(x.name) + '</b>' +                 // the badge already wears the team's colour: no crest, no team name
     '<span class="rkg">' + x.end + '</span></span>').join('') + '</div>';
 }
 /* The race a card shows: the Golden Boot in a rachão, the title anywhere
@@ -21759,11 +21759,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 03:05 · dbf40fc". Nothing
+   the answer, and BUILD came out as the literal "01 Dec 03:27 · 75a43c2". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 03:05 · dbf40fc';
+const BUILD_RAW = '01 Dec 03:27 · 75a43c2';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
