@@ -8013,7 +8013,8 @@ function wcBracketHtml(opt) {
      there is a lie the bracket tells confidently. Until then the slots hold
      their codes and nothing else. */
   const anyGrp = WC_GRD > 0 && DB.fixtures.some(f => (f.round || 0) <= WC_GRD && f.status === 'final');
-  const seeds = (!WC_GRD || anyGrp) ? wcSeeds() : {};
+  // opt.noGuess: the players' page names nobody in a tie until the knockout is drawn
+  const seeds = (!WC_GRD || anyGrp) && !(opt.noGuess && WC_GRD) ? wcSeeds() : {};
   let guessed = false;
   const box = m => {
     const f = byM[m], code = WC_CODE[m];
@@ -18494,8 +18495,10 @@ function publicPageHtml() {
      format are fixed by the table — 1st v 4th and 2nd v 3rd for the gold,
      5th v 8th and 6th v 7th for the silver — so a player can see who they
      would meet long before the semi-finals are locked. Until they are, each
-     place is filled from the table as it stands, and says so; once they are,
-     the real ties and their scores take over. The same picture as the
+     place says only where it comes from ("1st", "4th") and names nobody: a
+     side standing in a semi-final it may never reach reads as the draw, so no
+     name goes in until every group game is played and the semis are locked.
+     Then the real ties and their scores take over. The same picture as the
      tool's Finals tab, on the dashboard and under the table. */
   const finalsFmt = (DB.season.format || 'finals') === 'finals' && !leagueOnly() && !isCup() && !isWorld();
   const fullBracket = () => {
@@ -18515,7 +18518,8 @@ function publicPageHtml() {
     const semi = (stage, label, a, b, cls) => {
       const f = g(stage);
       const when = f && (f.date || f.time) ? '<span>' + esc([f.date ? fmtDate(f.date) : '', f.time || ''].filter(Boolean).join(' \u00b7 ')) + '</span>' : '';
-      const ids = f ? [f.homeId, f.awayId] : [(st[a - 1] || {}).id, (st[b - 1] || {}).id];
+      // no names until the semis are drawn: a side in a tie it may not reach reads as the draw
+      const ids = f ? [f.homeId, f.awayId] : [null, null];
       return '<div class="brkm' + (f ? '' : ' proj') + (cls ? ' ' + cls : '') + (f && f.status === 'final' ? ' done' : '') + '">' +
         '<div class="brkl">' + esc(label) + ' \u2014 ' + ord(a) + ' v ' + ord(b) + when + '</div>' +
         row(ids[0], a, '', f) + row(ids[1], b, '', f) +
@@ -18546,8 +18550,8 @@ function publicPageHtml() {
       '<div class="brkc">' + tie('SVF', 'Silver final', 'Winner of silver semi 1', 'Winner of silver semi 2', 'brks') +
         (DB.finals3rd || g('SV3') ? tie('SV3', 'Silver 3rd place', 'Loser of silver semi 1', 'Loser of silver semi 2') : '') +
         won('SVF', 'Silver Cup winners') + '</div></div>';
-    return (proj ? '<div class="brkp">If the table ended today. The places move until the last game of the season, ' +
-      'and the semi-finals are drawn from the final table.</div>' : '') + gold + silver;
+    return (proj ? '<div class="brkp">The semi-finals are drawn from the final table, once every game of the ' +
+      'group stage has been played. Until then each place says where it comes from.</div>' : '') + gold + silver;
   };
   /* THE TOURNAMENT BRACKET, for the formats that have one — a group stage
      into a knockout (a Champions League, a Copa, the World Cup) and a
@@ -18557,7 +18561,7 @@ function publicPageHtml() {
      marked projected. It is sized to the rounds there are, so a last-16
      bracket is not drawn at the width of a last-32 one. */
   const tourBracket = () => {
-    let h = wcBracketHtml({ dot: dot });
+    let h = wcBracketHtml({ dot: dot, noGuess: true });
     const per = (wcCols(101) || []).length || 1;
     return h.replace('class="wbrkin"', 'class="wbrkin" style="min-width:' + (per * 2 * 150 + 190) + 'px"');
   };
@@ -21976,11 +21980,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "02 Dec 01:30 · 2454fe3". Nothing
+   the answer, and BUILD came out as the literal "02 Dec 01:48 · 22d857e". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '02 Dec 01:30 · 2454fe3';
+const BUILD_RAW = '02 Dec 01:48 · 22d857e';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
