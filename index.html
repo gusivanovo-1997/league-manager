@@ -8021,8 +8021,15 @@ function wcBracketHtml(opt) {
     const proj = !f && WC_MRD[m] === WC_GRD + 1 ? seeds[m] : null;
     const guess = !!(proj && (proj.h || proj.a));
     if (guess) guessed = true;
-    const hid = f ? f.homeId : proj ? proj.h : null;
-    const aid = f ? f.awayId : proj ? proj.a : null;
+    /* THROUGH AS SOON AS THEY WIN. A tie is only made once both matches
+       feeding it are finished, but the side that won the first of them is
+       through the moment that result is confirmed — so its slot says so,
+       and waits only for the other half. The third-place play-off takes the
+       beaten semi-finalists the same way. */
+    const fed = i => { const n = (WC_FEED[m] || [])[i], x = n && byM[n];
+      return x && x.status === 'final' ? (m === 103 ? loserOf(x) : winnerOf(x)) : null; };
+    const hid = (f && f.homeId) || (proj ? proj.h : null) || fed(0);
+    const aid = (f && f.awayId) || (proj ? proj.a : null) || fed(1);
     const w = f ? winnerOf(f) : null;
     const done = !!f && f.status === 'final';
     const pens = done && f.homePens != null && f.homeGoals === f.awayGoals;
@@ -14862,9 +14869,14 @@ function bracketHtml(mini) {
      one right edge however long the names are, and a tie that went to
      extra time and then penalties says so on its own line rather than
      pushing the score about. */
-  const bx = (f, label, metal, win) => {
+  const bx = (f, label, metal, win, pre) => {
     const head = inner => '<div class="st"><span class="sttx">' + label + '</span>' +
       (inner ? '<span class="stp">' + inner + '</span>' : '') + '</div>';
+    /* a semi's winner is in the final the moment the semi is confirmed: the
+       box names them and waits only for the other semi */
+    if (!f && pre && (pre[0] || pre[1])) return '<div class="bx ' + metal + '">' + head('') +
+      pre.slice(0, 2).map((id, i) => '<div class="sd"><span class="sdt">' + (id ? crest(id) + '<span class="nm">' + esc(teamName(id)) + '</span>'
+        : '<span class="muted small">' + esc(pre[2 + i]) + '</span>') + '</span><span class="sdg"><span class="muted">\u2013</span></span></div>').join('') + '</div>';
     if (!f) return '<div class="bx ' + metal + '">' + head('') + '<div class="muted small">awaiting the round before</div></div>';
     const w = winnerOf(f), pens = f.homePens != null && f.awayPens != null && f.homeGoals === f.awayGoals;
     const line = (tid, g, p) => '<div class="sd' + (w === tid ? ' win ' + metal : '') + '">' +
@@ -14912,14 +14924,15 @@ function bracketHtml(mini) {
   return wrap(
       '<div class="fsec gold"><div class="fhd goldtxt">★ The Championship — 1st to 4th</div><div class="bracket">' +
         '<div>' + bx(sf1, 'Gold semi-final 1 — 1st v 4th', 'gold', '→ Grand final') + bx(sf2, 'Gold semi-final 2 — 2nd v 3rd', 'gold', '→ Grand final') + '</div>' +
-        '<div>' + bx(fin, 'Grand final', 'gold', '★ Champions') + (DB.finals3rd || p3 ? bx(p3, '3rd-place play-off', 'gold', '🥉 3rd place') : '') + '</div>' +
+        '<div>' + bx(fin, 'Grand final', 'gold', '★ Champions', [winnerOf(sf1), winnerOf(sf2), 'awaiting semi-final 1', 'awaiting semi-final 2']) +
+          (DB.finals3rd || p3 ? bx(p3, '3rd-place play-off', 'gold', '🥉 3rd place', [loserOf(sf1), loserOf(sf2), 'awaiting semi-final 1', 'awaiting semi-final 2']) : '') + '</div>' +
         '<div>' + crown(champ, 'gold', 'Champion', champ ? DB.season.name : 'decided by the grand final', true) + places(podiumOf('gold')) + '</div>' +
       '</div></div>' +
       (sv1 || sv2 || DB.teams.length >= 8 ?
       '<div class="fsec silver"><div class="fhd silvertxt">✦ The Silver Cup — 5th to 8th</div><div class="bracket">' +
         '<div>' + bx(sv1, 'Silver semi-final 1 — 5th v 8th', 'silver', '→ Silver final') + bx(sv2, 'Silver semi-final 2 — 6th v 7th', 'silver', '→ Silver final') + '</div>' +
-        '<div>' + bx(svf, 'Silver final', 'silver', 'Silver winners') +
-          (DB.finals3rd || get('SV3') ? bx(get('SV3'), 'Silver 3rd-place play-off', 'silver', '🥉 3rd place') : '') + '</div>' +
+        '<div>' + bx(svf, 'Silver final', 'silver', 'Silver winners', [winnerOf(sv1), winnerOf(sv2), 'awaiting silver semi 1', 'awaiting silver semi 2']) +
+          (DB.finals3rd || get('SV3') ? bx(get('SV3'), 'Silver 3rd-place play-off', 'silver', '🥉 3rd place', [loserOf(sv1), loserOf(sv2), 'awaiting silver semi 1', 'awaiting silver semi 2']) : '') + '</div>' +
         '<div>' + crown(silverWin, 'silver', 'Silver final winners', silverWin ? DB.season.name : 'decided by the silver final', false) +
           places(podiumOf('silver')) + '</div>' +
       '</div></div>' : ''));
@@ -18526,12 +18539,14 @@ function publicPageHtml() {
         (f && f.status === 'final' && koNote(f, true) ? '<div class="brkn">' + esc(koNote(f, true)) + '</div>' : '') + '</div>';
     };
     // a final or a play-off: the real tie, else who it is waiting for
-    const tie = (stage, label, waitA, waitB, cls) => {
+    const tie = (stage, label, waitA, waitB, cls, from) => {
       const f = g(stage);
+      // before the tie exists, a side whose semi is confirmed is already in it
+      const pre = i => { const x = from && g(from[i]); return x && x.status === 'final' ? (from[2] ? loserOf(x) : winnerOf(x)) : null; };
       const when = f && (f.date || f.time) ? '<span>' + esc([f.date ? fmtDate(f.date) : '', f.time || ''].filter(Boolean).join(' \u00b7 ')) + '</span>' : '';
       return '<div class="brkm' + (cls ? ' ' + cls : '') + (f && f.status === 'final' ? ' done' : '') + '">' +
         '<div class="brkl">' + esc(label) + when + '</div>' +
-        row(f && f.homeId, 0, waitA, f) + row(f && f.awayId, 0, waitB, f) +
+        row((f && f.homeId) || pre(0), 0, waitA, f) + row((f && f.awayId) || pre(1), 0, waitB, f) +
         (f && f.status === 'final' && koNote(f, true) ? '<div class="brkn">' + esc(koNote(f, true)) + '</div>' : '') + '</div>';
     };
     const won = (stage, title) => { const f = g(stage), w = f && f.status === 'final' ? winnerOf(f) : null;
@@ -18541,14 +18556,14 @@ function publicPageHtml() {
     const gold = '<div class="brkh gold">\u2605 The Championship \u2014 1st to 4th</div><div class="brk">' +
       '<div class="brkc">' + semi('SF1', 'Semi-final 1', 1, 4) + semi('SF2', 'Semi-final 2', 2, 3) + '</div>' +
       '<div class="brkj" aria-hidden="true"><i></i></div>' +
-      '<div class="brkc">' + tie('F', 'Grand final', 'Winner of semi-final 1', 'Winner of semi-final 2', 'brkf') +
-        (third ? tie('P3', '3rd place', 'Loser of semi-final 1', 'Loser of semi-final 2') : '') + won('F', 'Champions') + '</div></div>';
+      '<div class="brkc">' + tie('F', 'Grand final', 'Winner of semi-final 1', 'Winner of semi-final 2', 'brkf', ['SF1', 'SF2']) +
+        (third ? tie('P3', '3rd place', 'Loser of semi-final 1', 'Loser of semi-final 2', '', ['SF1', 'SF2', 1]) : '') + won('F', 'Champions') + '</div></div>';
     const silverOn = !DB.season.noSilver && (st.length >= 8 || DB.fixtures.some(f => /^SV/.test(f.stage)));
     const silver = !silverOn ? '' : '<div class="brkh silver">\u2726 The Silver Cup \u2014 5th to 8th</div><div class="brk">' +
       '<div class="brkc">' + semi('SV1', 'Silver semi-final 1', 5, 8) + semi('SV2', 'Silver semi-final 2', 6, 7) + '</div>' +
       '<div class="brkj" aria-hidden="true"><i></i></div>' +
-      '<div class="brkc">' + tie('SVF', 'Silver final', 'Winner of silver semi 1', 'Winner of silver semi 2', 'brks') +
-        (DB.finals3rd || g('SV3') ? tie('SV3', 'Silver 3rd place', 'Loser of silver semi 1', 'Loser of silver semi 2') : '') +
+      '<div class="brkc">' + tie('SVF', 'Silver final', 'Winner of silver semi 1', 'Winner of silver semi 2', 'brks', ['SV1', 'SV2']) +
+        (DB.finals3rd || g('SV3') ? tie('SV3', 'Silver 3rd place', 'Loser of silver semi 1', 'Loser of silver semi 2', '', ['SV1', 'SV2', 1]) : '') +
         won('SVF', 'Silver Cup winners') + '</div></div>';
     return (proj ? '<div class="brkp">The semi-finals are drawn from the final table, once every game of the ' +
       'group stage has been played. Until then each place says where it comes from.</div>' : '') + gold + silver;
@@ -21980,11 +21995,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "02 Dec 01:48 · 22d857e". Nothing
+   the answer, and BUILD came out as the literal "02 Dec 05:56 · 9522e47". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '02 Dec 01:48 · 22d857e';
+const BUILD_RAW = '02 Dec 05:56 · 9522e47';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
