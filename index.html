@@ -15201,7 +15201,8 @@ function matchMvp(f) {
   return { ids: [ids[x % ids.length]], goals: pick.goals, drawn: true };
 }
 function roundTopScorer(r) {
-  if (!bootOn()) return null;
+  // the MVP of the round rides the man-of-the-match switch, as Setup says it does
+  if (!bootOn() || !mvpOn()) return null;
   const n = {};
   const sides = [];
   r.fx.forEach(f => {
@@ -15215,10 +15216,31 @@ function roundTopScorer(r) {
     });
     Object.values(side).forEach(s => { if (s.un) sides.push(s); });
   });
-  const best = Math.max(0, ...Object.values(n)), ids = Object.keys(n).filter(k => n[k] === best);
-  // the MVP is the real player with the most goals; unattributed goals are left out of it.
-  // level tallies share it
-  return best ? { goals: best, ids } : null;
+  const best = Math.max(0, ...Object.values(n));
+  if (!best) return null;
+  // the MVP is the real player with the most goals; unattributed goals are left out of it
+  let ids = Object.keys(n).filter(k => n[k] === best);
+  /* ONE NAME, EVERY FORMAT. Level on goals used to mean a shared award, and a
+     round where four players scored one each had four MVPs — which is no MVP.
+     So it goes to the most goals; level on those, the most assists in the
+     round where the competition counts them; level on that too, or with no
+     assists being counted, it is drawn by lot. The lot is seeded from the
+     round's own games, so every screen, the bulletin and the players' page
+     name the same one, and it does not change when the page is opened again. */
+  let ast = null;
+  if (ids.length > 1 && assistOn()) {
+    const a = {};
+    r.fx.forEach(f => (f.events || []).forEach(e => {
+      if (!e.adj && e.type === 'assist' && e.personId && ids.indexOf(e.personId) >= 0) a[e.personId] = (a[e.personId] || 0) + 1;
+    }));
+    ast = Math.max(0, ...ids.map(id => a[id] || 0));
+    if (ast) ids = ids.filter(id => (a[id] || 0) === ast);
+  }
+  if (ids.length === 1) return { goals: best, ids, assists: ast || 0 };
+  ids = ids.slice().sort();                                          // a fixed order to draw from
+  let x = 0x811c9dc5; const seed = r.fx.map(f => f.id).sort().join('|') + '|rmvp';
+  for (let i = 0; i < seed.length; i++) { x ^= seed.charCodeAt(i); x = Math.imul(x, 0x01000193) >>> 0; }
+  return { goals: best, ids: [ids[x % ids.length]], assists: ast || 0, drawn: true };
 }
 const scorerNames = t => t.ids.map(id => esc(personName(id))).join(' & ');
 /* Several players can share the round, and often do. Each of them scored
@@ -21866,11 +21888,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "01 Dec 05:45 · c971eac". Nothing
+   the answer, and BUILD came out as the literal "02 Dec 01:13 · 0c2c3b2". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '01 Dec 05:45 · c971eac';
+const BUILD_RAW = '02 Dec 01:13 · 0c2c3b2';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
