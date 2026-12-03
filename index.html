@@ -2887,6 +2887,11 @@ tspan.gstar{fill:var(--gold)}
           <option value="ko">Knockout bracket — 4, 8, 16 or 32 teams, seeded</option>
           <option value="world">World Cup — 48 teams, 12 groups of 4</option></select></div>
       </div>
+      <!-- Saved the moment it is ticked, not with Generate: generating
+           throws the draw away, and this is no reason to. -->
+      <label class="row small" style="gap:7px;margin:2px 0 12px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" id="fxSwap" style="margin-top:3px">
+        <span style="flex:1"><b>Move players between teams</b> — an arrow button beside every player, on the squads, the
+        attendance sheet and the match screen, to move them across before a game or during one</span></label>
       <div class="row">
         <button class="btn accent" id="btnGenFx">Generate fixtures</button>
         <button class="btn sm" id="btnNewSeason">Start a new season…</button>
@@ -8893,8 +8898,8 @@ function renderTeams() {
         '<td class="num">' + g + '</td>' +
         (assistOn() ? '<td class="num">' + (allEvents().filter(e => e.type === 'assist' && e.personId === pl.personId).length || '') + '</td>' : '') +
         '<td class="num">' + (ht[pl.personId] || '') + '</td>' + (cardsOn() ? '<td class="num">' + y + '</td>' : '') +
-        (isMgr() ? '<td style="width:' + (isSeries() ? 232 : 190) + 'px;text-align:right;white-space:nowrap">' +
-          (isSeries() ? swapBtn(t.id, pl.personId) + ' ' : '') +
+        (isMgr() ? '<td style="width:' + (swapOn() ? 232 : 190) + 'px;text-align:right;white-space:nowrap">' +
+          (swapOn() ? swapBtn(t.id, pl.personId) + ' ' : '') +
           (injOn() ? '<button class="btn sm injb" data-inj="' + pl.personId + '" aria-label="Injury" data-tip="Injury">' + INJ_ICON + '</button> ' : '') + '<button class="btn sm" data-pedit="' + t.id + '|' + pl.personId + '">Edit</button> ' +
           '<button class="btn sm bad" data-prem="' + t.id + '|' + pl.personId + '">Remove</button></td>' : '') +
         '</tr>';
@@ -10464,6 +10469,15 @@ function generateFixtures(keepHistory) {
   save(); render();
   toast(fixtures.length + ' matches generated over ' + roundNo + ' rounds.', 'ok');
 }
+$('fxSwap').onchange = () => {
+  if (!requireMgr('Changing who can be moved between teams')) { $('fxSwap').checked = swapOn(); return; }
+  DB.season.swap = $('fxSwap').checked;
+  save(); render();
+  if (currentView === 'live') drawLive();
+  if (currentView === 'attend') renderAttend();
+  toast(DB.season.swap ? 'The arrows are on — a player can be moved to another side from any squad.'
+    : 'The arrows are off.', 'ok');
+};
 $('btnGenFx').onclick = () => {
   if (!requireMgr('Generating the draw')) return;
   const start = $('fxStart').value;
@@ -11051,6 +11065,7 @@ function renderFixtures() {
   $('btnAddFx').style.display = isMgr() ? '' : 'none';
   fill('fxFormat', DB.season.format || 'finals');
   fxLoad();                       // the boxes as they were last set
+  $('fxSwap').checked = swapOn();
   paintDrawOpts();
   const reg = DB.fixtures.filter(f => f.stage === 'regular');
   const rounds = [...new Set(reg.map(f => f.round))].sort((a, b) => a - b);
@@ -13228,7 +13243,16 @@ const SWAP_ICON = '<i class="swapic" aria-hidden="true"><svg viewBox="0 0 24 24"
    rachão night is run from the live screen with the sides being argued
    about at the touchline, so making somebody go back to Teams to move a
    player was asking them to leave the match to do it. */
-const swapBtn = (tid, pid) => isSeries() && isMgr()
+/* The arrows used to be a rachão's alone. A pickup group run as a league
+   or a group stage + finals has the same Thursday problem — somebody drops
+   out at the last minute and the sides are evened up at the touchline — so
+   it is a tick under Generate draw now. Never set, it is what it always
+   was: on for a rachão, off for everything else, so no existing competition
+   changes. DB.season.swap holds the tick once somebody has made it. Moving
+   a player rewrites nothing already played: every goal and card carries the
+   side it was scored for. */
+const swapOn = () => DB.season.swap != null ? !!DB.season.swap : isSeries();
+const swapBtn = (tid, pid) => swapOn() && isMgr()
   ? '<button class="btn sm swapb" data-pswap="' + esc(tid) + '|' + esc(pid) + '" ' +
     'aria-label="Move to another side" data-tip="Move to another side">' + SWAP_ICON + '</button>' : '';
 function swapPlayer(tid, pid) {
@@ -13238,8 +13262,8 @@ function swapPlayer(tid, pid) {
     '<div class="field"><label>To which side?</label><select id="swTo">' +
       others.map(x => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') +
     '</select></div>' +
-    '<div class="small muted">Rachão sides are re-cut week to week, so this is an ordinary move and not a ' +
-      'correction. It is written on ' + esc(personName(pid)) + '’s record with today’s date — ' +
+    '<div class="small muted">' + (isSeries() ? 'Rachão sides are re-cut week to week, so this is an ordinary move and not a ' +
+      'correction. ' : 'Goals and cards already played stay with the side they were scored for. ') + 'It is written on ' + esc(personName(pid)) + '’s record with today’s date — ' +
       'their page keeps every one of them under <b>Team moves</b>.</div>',
     [{ label: 'Cancel' }, { label: 'Move', cls: 'accent', fn: () => {
       const f0 = team(tid), dest = team($('swTo').value);
@@ -21995,11 +22019,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "02 Dec 05:56 · 9522e47". Nothing
+   the answer, and BUILD came out as the literal "03 Dec 05:29 · e5c70ea". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '02 Dec 05:56 · 9522e47';
+const BUILD_RAW = '03 Dec 05:29 · e5c70ea';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
