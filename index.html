@@ -2061,6 +2061,16 @@ td.num .gboot,th .gboot{margin:0}
 @keyframes nightdue{50%{box-shadow:0 0 0 4px rgba(255,138,61,.35)}}
 @media (prefers-reduced-motion:reduce){.btn.nact.end.due{animation:none}}
 .courts .btn.nact{padding:5px 14px}
+#liveDone[hidden]{display:none}       /* a pill sets its own display, which beats [hidden] */
+.btn.nact.wipe{background:linear-gradient(135deg,#e5484d,#c0343a);border-color:transparent;color:#fff}
+.btn.nact.wipe:hover:not(:disabled){background:linear-gradient(135deg,#ee5a5f,#c93c42)}
+.btn.nact.fin{background:linear-gradient(135deg,#2fbf71,#1f9a58);border-color:transparent;color:#fff}
+.btn.nact.fin:hover:not(:disabled){background:linear-gradient(135deg,#3ccc7e,#24a560)}
+/* A goal is the ball, not the word: the same ball the rail rolls and the
+   unattributed-goal button carries, so a referee scanning a squad finds it
+   by its shape. */
+.btn.gball{display:inline-flex;align-items:center;justify-content:center;padding:3px 9px}
+.btn.gball svg{width:1.55em;height:1.55em;display:block;flex:0 0 auto;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
 .pill.guestp{color:#c9a7ff;border-color:rgba(201,167,255,.5);background:rgba(201,167,255,.08)}
 :root[data-theme="light"] .pill.guestp{color:#6b3fc0}
 .pill.goldp{color:var(--gold);border-color:rgba(255,197,61,.55);background:rgba(255,197,61,.1)}
@@ -2920,6 +2930,14 @@ tspan.gstar{fill:var(--gold)}
         <button class="btn nact" id="btnCloseTop" data-tip="Close the open match, or clear one left running">Close match</button>
         <button class="btn nact" id="btnFull" data-tip="Put the match on a TV or a projector">Full screen</button>
         <button class="btn nact end" id="btnNightEnd" hidden>&#10003; Finish the night</button>
+        <!-- What ends a match lives up here with what opens and closes one,
+             not at the foot of the log: the log is at the bottom of the
+             screen now, under the squads, and a referee looking for Finalise
+             should not have to scroll past both teams to find it. Red to
+             wipe it, green to confirm it, and always the last two. -->
+        <button class="btn nact wipe" id="btnWipeTop" hidden data-tip="Wipe it back to unplayed, as if it never happened">Reset as unplayed</button>
+        <button class="btn nact fin" id="btnFinalTop" hidden>Finalise result</button>
+        <span class="pill ok" id="liveDone" hidden>result confirmed</span>
         <div class="spacer"></div>
         <span class="muted small" id="liveHint">Referee / scorer mode — tap a player to log the event.</span>
       </div>
@@ -11987,6 +12005,23 @@ $('btnCloseTop').onclick = () => {
   toast(plural(still.length, 'match', 'matches') + ' put back on the schedule.', 'ok');
 };
 $('btnLiveLoad').onclick = () => { openLive($('liveSel').value); };
+/* The bar's red and green: there only while a match is open, Reset for a
+   manager, Finalise for whoever may still change the result. Once a
+   referee's result is confirmed the green button gives way to the pill
+   that says so; a manager's reads Update result. */
+function paintMatchEnds(f) {
+  const w = $('btnWipeTop'), g = $('btnFinalTop'), d = $('liveDone');
+  if (!w) return;
+  const mayEdit = !!f && (f.status !== 'final' || isMgr());
+  w.hidden = !(f && isMgr());
+  g.hidden = !mayEdit;
+  g.textContent = f && f.status === 'final' ? 'Update result' : 'Finalise result';
+  d.hidden = !(f && !mayEdit);
+}
+const openFx = () => { const f = fxNow(DB.fixtures.find(x => x.id === live.id));
+  if (!f) toast('That match is no longer there.', 'bad'); return f; };
+$('btnWipeTop').onclick = () => { const f = openFx(); if (f) resetMatch(f); };
+$('btnFinalTop').onclick = () => { const f = openFx(); if (f) finaliseMatch(f); };
 
 /* ── full screen, for a TV or a projector ────────────────────────────────
    The scoreboard, the log and both squads go up on the wall; the fixture
@@ -12874,6 +12909,7 @@ function drawLive() {
   // opening or closing a match does not go through render(), and the strip
   // overhead has to know either way
   document.body.classList.toggle('inmatch', !!f && currentView === 'live');
+  paintMatchEnds(f);
   if (!f) { drawNextUp(); return; }
   // a confirmed result: a referee may look and tick attendance, only a manager may change it
   const locked = f.status === 'final' && !isMgr();
@@ -12926,7 +12962,7 @@ function drawLive() {
           (g ? ' <span class="pill ok goalcount">' + BALL + g + '</span>' : '') +
           (y ? ' <span class="pill warn">' + y + 'Y</span>' : '') + (r ? ' <span class="pill bad">R</span>' : '') + availPill(pl.personId) + '</span>' +
           (locked ? '' :
-          '<button class="btn sm ok" data-ev="goal|' + which + '|' + pl.personId + '">Goal</button>' +
+          '<button class="btn sm ok gball" data-ev="goal|' + which + '|' + pl.personId + '" aria-label="Goal" data-tip="Goal">' + BALL_MINI + '</button>' +
           (assistOn() ? '<button class="btn sm ast" data-ev="assist|' + which + '|' + pl.personId + '">Assist</button>' : '') +
           (cardsOn() ? '<button class="btn sm" style="background:rgba(255,210,77,.15);border-color:rgba(255,210,77,.5)" data-ev="yellow|' + which + '|' + pl.personId + '">YC</button>' +
           '<button class="btn sm bad" data-ev="red|' + which + '|' + pl.personId + '">RC</button>' : '') +
@@ -12941,7 +12977,7 @@ function drawLive() {
           '<span class="nm">' + esc(liveName(f, pid)) + ' <span class="pill guestp">guest</span>' +
             (g ? ' <span class="pill ok goalcount">' + BALL + g + '</span>' : '') + '</span>' +
           (locked ? '' :
-          '<button class="btn sm ok" data-ev="goal|' + which + '|' + pid + '">Goal</button>' +
+          '<button class="btn sm ok gball" data-ev="goal|' + which + '|' + pid + '" aria-label="Goal" data-tip="Goal">' + BALL_MINI + '</button>' +
           (assistOn() ? '<button class="btn sm ast" data-ev="assist|' + which + '|' + pid + '">Assist</button>' : '') +
           (cardsOn() ? '<button class="btn sm" style="background:rgba(255,210,77,.15);border-color:rgba(255,210,77,.5)" data-ev="yellow|' + which + '|' + pid + '">YC</button>' +
           '<button class="btn sm bad" data-ev="red|' + which + '|' + pid + '">RC</button>' : '')) + '</div>';
@@ -13013,13 +13049,32 @@ function drawLive() {
     /* Level in a knockout, so there is a shoot-out to come: the board for it
        goes above the log, where the next thing to happen belongs. */
     penZone(f, shown.h === shown.a) +
-    '<div class="card"><div class="row" style="margin-bottom:8px"><h3 style="margin:0">Match log</h3>' +
-      '<div class="spacer"></div>' +
-      (isMgr() ? '<button class="btn sm bad" id="btnWipe" data-tip="Wipe it back to unplayed, as if it never happened">Reset as unplayed</button>' : '') +
-      (f.status !== 'final' ? '<button class="btn sm" id="btnClose">Close match</button>' : '') +
-      (f.status !== 'final' || isMgr() ? '<button class="btn sm" id="btnUndo">Undo last</button>' +
-        '<button class="btn ok" id="btnFinal">' + (f.status === 'final' ? 'Update result' : 'Finalise result') +
-        '</button>' : '<span class="pill ok">result confirmed</span>') + '</div>' +
+    '<div class="grid g2 squads">' + side(f.homeId, 'h') + side(f.awayId, 'a') + '</div>' +
+    (f.stage !== 'regular' ? '<div class="card"><h3>Finals — penalty shoot-out (only if drawn)</h3>' +
+      '<div class="row"><input type="number" id="pensH" min="0" style="width:70px" data-fx="' + f.id + '" data-db="' + (f.homePens == null ? '' : f.homePens) + '"' + (locked ? ' disabled' : '') + ' value="' + (f.homePens == null ? '' : f.homePens) + '">' +
+      '<span class="muted">' + esc(teamName(f.homeId)) + ' &nbsp;–&nbsp; ' + esc(teamName(f.awayId)) + '</span>' +
+      '<input type="number" id="pensA" min="0" style="width:70px" data-fx="' + f.id + '" data-db="' + (f.awayPens == null ? '' : f.awayPens) + '"' + (locked ? ' disabled' : '') + ' value="' + (f.awayPens == null ? '' : f.awayPens) + '">' +
+      (locked ? '' : '<button class="btn sm" id="btnPens">Save shoot-out</button>') + '</div></div>' : '') +
+    /* THE HAT, WHERE THE NIGHT ACTUALLY ENDS. A rachão game finishes and
+       the next one has to be drawn — and the referee is standing on the
+       match screen, not on the list behind it. Having to press Close match
+       first to find the hat is a step nobody would guess at, and it is the
+       whole reason the court is drawn in the app at all.
+
+       On EVERY state of the screen, not only a finished one. A match opened
+       and not yet started is the state somebody is most likely to be
+       looking at while wondering where the draw went, and there is no
+       state of this screen where the answer should be "it is on another
+       one". The card says for itself when it cannot be used: the button
+       goes dead while a clock is running. */
+    (isSeries() ? seriesHatCard() : '') +
+    /* THE LOG, AT THE FOOT. The squads are what a referee works from all
+       game, so they come straight under the score; the log is the record,
+       read back afterwards, and it grows longer as the game goes on — at
+       the bottom it grows into empty screen instead of pushing both teams
+       down. Its buttons went to the bar at the top (Close, Reset,
+       Finalise); a wrong line is still taken off with its own ×. */
+    '<div class="card"><h3 style="margin:0 0 8px">Match log</h3>' +
       /* THE LOG, UNDER THE SIDE IT BELONGS TO. One list with the team's name
          written at the end of every line made a referee read the name to
          know whose goal it was — on the one screen where the two sides are
@@ -13047,29 +13102,8 @@ function drawLive() {
         };
         return '<div class="evcols">' + col(f.homeId, f.awayId, 'h') + col(f.awayId, f.homeId, 'a') + '</div>';
       })()
-        : '<div class="empty">No events yet. Tap a player below as the game runs.</div>') +
+        : '<div class="empty">No events yet. Tap a player above as the game runs.</div>') +
     '</div>' +
-    // squads under the log, so the log grows downward into the screen rather
-    // than pushing the score off the top of it
-    '<div class="grid g2 squads">' + side(f.homeId, 'h') + side(f.awayId, 'a') + '</div>' +
-    (f.stage !== 'regular' ? '<div class="card"><h3>Finals — penalty shoot-out (only if drawn)</h3>' +
-      '<div class="row"><input type="number" id="pensH" min="0" style="width:70px" data-fx="' + f.id + '" data-db="' + (f.homePens == null ? '' : f.homePens) + '"' + (locked ? ' disabled' : '') + ' value="' + (f.homePens == null ? '' : f.homePens) + '">' +
-      '<span class="muted">' + esc(teamName(f.homeId)) + ' &nbsp;–&nbsp; ' + esc(teamName(f.awayId)) + '</span>' +
-      '<input type="number" id="pensA" min="0" style="width:70px" data-fx="' + f.id + '" data-db="' + (f.awayPens == null ? '' : f.awayPens) + '"' + (locked ? ' disabled' : '') + ' value="' + (f.awayPens == null ? '' : f.awayPens) + '">' +
-      (locked ? '' : '<button class="btn sm" id="btnPens">Save shoot-out</button>') + '</div></div>' : '') +
-    /* THE HAT, WHERE THE NIGHT ACTUALLY ENDS. A rachão game finishes and
-       the next one has to be drawn — and the referee is standing on the
-       match screen, not on the list behind it. Having to press Close match
-       first to find the hat is a step nobody would guess at, and it is the
-       whole reason the court is drawn in the app at all.
-
-       On EVERY state of the screen, not only a finished one. A match opened
-       and not yet started is the state somebody is most likely to be
-       looking at while wondering where the draw went, and there is no
-       state of this screen where the answer should be "it is on another
-       one". The card says for itself when it cannot be used: the button
-       goes dead while a clock is running. */
-    (isSeries() ? seriesHatCard() : '') +
     '</div>');                                  // end #liveScroll
   if (keepPens && $('pensH')) { $('pensH').value = keepPens[0]; $('pensA').value = keepPens[1]; }
   if (keepScroll && $('liveScroll')) $('liveScroll').scrollTop = keepScroll;
@@ -13181,20 +13215,8 @@ function drawLive() {
   if ($('btnReset')) $('btnReset').onclick = () => {
     live.running = false; clearInterval(liveTimer); live.elapsed = 0; syncClock(); drawLive();
   };
-  if ($('btnUndo')) $('btnUndo').onclick = () => {
-    const fx = cur(); if (!fx) return;
-    const log = (fx.events || []).filter(e => !e.adj).sort((a, b) => a.seq - b.seq);
-    if (!log.length) return;
-    const last = log[log.length - 1];
-    fx.events = fx.events.filter(e => e.id !== last.id);
-    if (last.type === 'injury' && last.personId) dropMatchInjury(fx, last.personId);
-    syncScore(fx); save(); drawLive();
-  };
-  if ($('btnClose')) $('btnClose').onclick = () => closeMatch(f);
-  if ($('btnWipe')) $('btnWipe').onclick = () => resetMatch(f);
   if ($('btnPenOpen')) $('btnPenOpen').onclick = () => { live.penOpen = f.id; renderLive(); };
   if ($('btnFullTimeFinal')) $('btnFullTimeFinal').onclick = () => finaliseMatch(f);
-  if ($('btnFinal')) $('btnFinal').onclick = () => finaliseMatch(f);
   if ($('btnPens')) $('btnPens').onclick = () => {
     const fx = cur(); if (!fx) return;
     if (fx.status === 'final' && !isMgr()) return requireMgr('Changing a confirmed shoot-out');
@@ -22019,11 +22041,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "03 Dec 05:29 · e5c70ea". Nothing
+   the answer, and BUILD came out as the literal "04 Dec 02:47 · 201b98a". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '03 Dec 05:29 · e5c70ea';
+const BUILD_RAW = '04 Dec 02:47 · 201b98a';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
