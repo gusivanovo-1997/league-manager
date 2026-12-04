@@ -350,8 +350,13 @@ body.bcasting #shell main{padding:0;max-width:none}
 body.bcasting .view[data-view="live"] > .card{display:none}
 #liveBody.bcast.pseudo{height:100vh;height:100dvh}
 #liveBody.bcast{position:relative}
-#fsExit{position:absolute;right:1.2vw;top:1.2vh;z-index:205;opacity:.35;transition:opacity .2s}
-#fsExit:hover{opacity:1}
+/* Full screen's own bar: the way out and the way to confirm the result,
+   in the colours they carry on the bar at the top of the match screen —
+   which full screen does not show. In the flow above the board, not
+   floating over it, and at full strength: the faint corner "Exit" it
+   replaces was easy to miss on a TV across a hall. */
+#fsBar{display:flex;justify-content:flex-end;gap:.8vw;flex:0 0 auto;margin-bottom:1.2vh}
+#liveBody.bcast #fsBar .btn{opacity:1;font-size:clamp(calc(14px * var(--fs)),1.05vw,24px);padding:.9vh 1.3vw}
 @media (max-width:760px){
   /* a phone held up at the court is not a projector: keep it legible instead */
   #liveBody.bcast .scoreboard .tm .sc{font-size:64px;letter-spacing:-2px}
@@ -12037,15 +12042,34 @@ function goFullscreen(el) {
   return Promise.resolve(req.call(el));
 }
 function fsChrome() {
-  const body = $('liveBody'), old = $('fsExit');
+  const body = $('liveBody'), old = $('fsBar');
   if (old) old.remove();
   if (!body.classList.contains('bcast')) return;
-  const b = document.createElement('button');
-  b.id = 'fsExit';
-  b.className = 'btn sm';
-  b.innerHTML = icon('shrink') + 'Exit';
-  b.onclick = () => { fsWanted = false; if (fsOn()) document.exitFullscreen(); else leaveBroadcast(); };
-  body.appendChild(b);
+  // out of full screen, either kind, and kept out: fsWanted would put it back
+  const leave = () => { fsWanted = false;
+    if (fsOn()) return Promise.resolve(document.exitFullscreen()).catch(() => {});
+    leaveBroadcast(); return Promise.resolve(); };
+  const bar = document.createElement('div');
+  bar.id = 'fsBar';
+  const x = document.createElement('button');
+  x.id = 'fsExit';
+  x.className = 'btn nact';
+  x.innerHTML = icon('shrink') + 'Exit full screen';
+  x.onclick = () => leave();
+  bar.appendChild(x);
+  /* Finalise leaves full screen FIRST and confirms after: what it asks
+     (the man of the match, a shoot-out, a check) comes up in a dialog that
+     lives outside the match, which full screen would keep out of sight. */
+  const f = DB.fixtures.find(y => y.id === live.id);
+  if (f && (f.status !== 'final' || isMgr())) {
+    const g = document.createElement('button');
+    g.id = 'fsFinal';
+    g.className = 'btn nact fin';
+    g.textContent = f.status === 'final' ? 'Update result' : 'Finalise result';
+    g.onclick = () => leave().then(() => { const fx = fxNow(DB.fixtures.find(y => y.id === live.id)); if (fx) finaliseMatch(fx); });
+    bar.appendChild(g);
+  }
+  body.insertBefore(bar, body.firstChild);
 }
 function enterBroadcast(why) {
   $('liveBody').classList.add('bcast', 'pseudo');
@@ -22117,11 +22141,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "04 Dec 03:12 · 171c975". Nothing
+   the answer, and BUILD came out as the literal "04 Dec 03:14 · 2626068". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '04 Dec 03:12 · 171c975';
+const BUILD_RAW = '04 Dec 03:14 · 2626068';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
