@@ -14364,6 +14364,7 @@ $('btnLockFinals').onclick = () => {
     DB.fixtures.push(mk('SV1', st[4].id, st[7].id)); // silver: 5 v 8
     DB.fixtures.push(mk('SV2', st[5].id, st[6].id)); //         6 v 7
   }
+  DB.season.koSig = koSigOf(st);        // the table this bracket was drawn from
   if (save() === false) return;
   render();
   toast('Semi-finals locked: gold 1v4 and 2v3' + (silver ? ', silver 5v8 and 6v7.' : '.'), 'ok');
@@ -14486,11 +14487,13 @@ function spreadKO() {
    lock them yourself. */
 function autoFinals() {
   if (leagueOnly() || isCup() || isWorld() || DB.season.noAutoFinals) return false;
-  if (DB.fixtures.some(f => f.stage !== 'regular')) return false;        // a bracket already exists
   const reg = DB.fixtures.filter(f => f.stage === 'regular');
-  if (!reg.length || !reg.every(f => f.status === 'final' || isOff(f))) return false;
+  const done = reg.length > 0 && reg.every(f => f.status === 'final' || isOff(f));
+  if (DB.fixtures.some(f => f.stage !== 'regular')) return refreshFinals(done);   // a bracket already exists
+  if (!done) return false;
   const st = standings();
   if (st.length < 4) return false;
+  DB.season.koSig = koSigOf(st);                                         // the table the bracket was drawn from
   const night = lastRegularNight(), when = night ? addDays(night.date, seasonStep()) : '';
   DB.fixtures.push(blankKO('SF1', st[0].id, st[3].id, night, when));     // gold: 1 v 4
   DB.fixtures.push(blankKO('SF2', st[1].id, st[2].id, night, when));     //       2 v 3
@@ -14499,6 +14502,59 @@ function autoFinals() {
     DB.fixtures.push(blankKO('SV2', st[5].id, st[6].id, night, when));   //         6 v 7
   }
   return true;
+}
+/* The table a bracket was drawn from: the top eight, in order. */
+const koSigOf = st => st.slice(0, 8).map(r => r.id).join(',');
+/* A BRACKET FOLLOWS THE TABLE UNTIL IT IS PLAYED. The semis used to be drawn
+   once, the moment the last group game was confirmed, and never looked at
+   again — so a group game reset and played again with a different result
+   changed the table and left the semis on the old one, and "Top four only"
+   unticked after that moment never brought the Silver Cup in. Now:
+   - the group stage complete again and the table not the one the bracket
+     was drawn from (koSig), every semi nobody has started is re-paired
+     from it; a semi under way or played is what happened and is left;
+   - the Silver Cup ticked back on, with eight sides, its two semis are put
+     on the gold semis' night; ticked off, untouched ones are taken off.
+   Re-pairing waits for the table to MOVE, so a semi changed by hand on
+   Edit stays as it was set. A bracket drawn before koSig existed has its
+   table taken as it stands, and is re-paired from the next change on. */
+function refreshFinals(done) {
+  const get = s => DB.fixtures.find(f => f.stage === s);
+  const fresh = f => !!f && f.status === 'scheduled' && !(f.events || []).some(e => !e.adj) &&
+    !attendedIn(f).length && f.id !== live.id;
+  const st = standings();
+  let changed = false;
+  if (done && st.length >= 4) {
+    const sig = koSigOf(st);
+    if (DB.season.koSig && DB.season.koSig !== sig) {
+      [['SF1', 0, 3], ['SF2', 1, 2], ['SV1', 4, 7], ['SV2', 5, 6]].forEach(([stg, a, b]) => {
+        const f = get(stg);
+        if (fresh(f) && st[b] && (f.homeId !== st[a].id || f.awayId !== st[b].id)) {
+          f.homeId = st[a].id; f.awayId = st[b].id; changed = true;
+        }
+      });
+    }
+    if (DB.season.koSig !== sig) { DB.season.koSig = sig; changed = true; }
+  }
+  const sf1 = get('SF1'), sv1 = get('SV1'), sv2 = get('SV2');
+  const silver = st.length >= 8 && !DB.season.noSilver;
+  if (silver && sf1 && !sv1 && !sv2 && !get('SVF')) {
+    const sf2 = get('SF2'), times = [sf1, sf2].filter(f => f && f.time).map(f => toMins(f.time));
+    const base = times.length ? Math.min(...times) : null;
+    const night = { time: base == null ? '' : fmtMins(base), court: sf1.court || '' };
+    DB.fixtures.push(blankKO('SV1', st[4].id, st[7].id, night, sf1.date || ''));   // silver: 5 v 8
+    DB.fixtures.push(blankKO('SV2', st[5].id, st[6].id, night, sf1.date || ''));   //         6 v 7
+    /* The night's running order opens with the Silver Cup, so the gold
+       semis not yet started move up behind it rather than share a slot. */
+    if (base != null && !oneDayComp()) [sf1, sf2].forEach(f => {
+      if (fresh(f) && f.date === sf1.date) f.time = fmtMins(base + koRunOrder(f.stage) * koSlot());
+    });
+    changed = true;
+  } else if (!silver && fresh(sv1) && fresh(sv2) && !get('SVF') && !get('SV3')) {
+    DB.fixtures = DB.fixtures.filter(f => f !== sv1 && f !== sv2);
+    changed = true;
+  }
+  return changed;
 }
 /* The next round of a cup. It waits for every tie to be settled — a draw
    with no shoot-out settles nothing, so the round stays open until the
@@ -22041,11 +22097,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "04 Dec 02:47 · 201b98a". Nothing
+   the answer, and BUILD came out as the literal "04 Dec 03:00 · bd24e1d". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '04 Dec 02:47 · 201b98a';
+const BUILD_RAW = '04 Dec 03:00 · bd24e1d';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
