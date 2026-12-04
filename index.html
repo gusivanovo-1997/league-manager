@@ -2037,6 +2037,7 @@ td.num .gboot,th .gboot{margin:0}
 .pencall .row{gap:10px}
 .pball{margin-right:7px;font-size:1.1em;line-height:1}
 .courts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.courts[hidden],#btnAddCourt[hidden]{display:none}
 .courts:empty{display:none}
 .crt{display:inline-flex;align-items:center;gap:6px;cursor:pointer;
   border:1px solid var(--chipline);border-radius:999px;padding:5px 12px;
@@ -2341,7 +2342,6 @@ tspan.gstar{fill:var(--gold)}
   body{overscroll-behavior-y:none}
   .view[data-view="live"].running #liveSel,
   .view[data-view="live"].running #btnLiveLoad,
-  .view[data-view="live"].running #liveHint{display:none}
   /* ...unless another court is being opened. A match on the screen used to
      take the picker away with it, so there was no way left to start a
      second one without closing the first. */
@@ -2617,6 +2617,31 @@ tspan.gstar{fill:var(--gold)}
      there is the rest of the strip to grow into. */
   #rail>#leagueBar .lgmenu{left:0;right:auto;min-width:240px;max-width:calc(100vw - 22px)}
 }
+/* THE CLOCK STAYS BETWEEN THE TEAMS ON A PHONE. It used to drop under
+   them on a row of its own, which pushed the squads half a screen down: on
+   a phone that is the attendance list, the thing being worked through.
+   Now the board is three across at every width — home, the clock and its
+   buttons, away — with the buttons packed small, the periods allowed to
+   wrap, the fouls stacked (count over − +), and the date left to the line
+   above the board, which already says it. */
+@media (max-width:560px),(max-height:480px) and (orientation:landscape){
+  .scoreboard,#liveBody.bcast .scoreboard{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:6px;align-items:start}
+  .scoreboard>.tm:first-child,.scoreboard>.tm:last-child,.scoreboard>.clock{grid-area:auto}
+  .scoreboard>.clock{padding-top:0;border-top:0;max-width:min(56vw,250px)}
+  .clock .whenline{display:none}
+  .scoreboard .clock .row{gap:4px;flex-wrap:wrap;justify-content:center}
+  .scoreboard .clock .row .btn,#liveBody.bcast .scoreboard .clock .row .btn{min-height:28px;padding:3px 8px;font-size:calc(11px * var(--fs))}
+  .scoreboard .periods{flex-wrap:wrap;gap:3px;margin-top:5px}
+  .scoreboard .per,#liveBody.bcast .scoreboard .per{min-height:26px;padding:2px 7px;font-size:calc(10.5px * var(--fs))}
+  .scoreboard .fsrow{margin-top:5px;gap:4px}
+  .scoreboard .fouls,#liveBody.bcast .scoreboard .fouls{font-size:calc(9.5px * var(--fs));flex-wrap:wrap;justify-content:center;gap:.4em .6em;border-radius:14px}
+  .scoreboard .fouls .fmid{order:-1;flex-basis:100%;min-width:0}
+}
+@media (max-height:480px) and (orientation:landscape){
+  /* on its side there is room: the fouls go back on one line */
+  .scoreboard .fouls,#liveBody.bcast .scoreboard .fouls{flex-wrap:nowrap;font-size:calc(11px * var(--fs))}
+  .scoreboard .fouls .fmid{order:0;flex-basis:auto}
+}
 </style>
 </head>
 <body>
@@ -2711,6 +2736,11 @@ tspan.gstar{fill:var(--gold)}
   <!-- ══════════════ DASHBOARD ══════════════ -->
   <section class="view" data-view="dash">
     <div id="dashOff"></div>
+    <!-- The grand final played: the podium leads Home, with the roll of
+         honour button under it, rather than waiting on the Finals tab for
+         somebody to go and look. -->
+    <div class="card" id="dashPodCard" style="display:none"><h3 class="goldtxt">🏆 Podium</h3><div class="podiums" id="dashPods"></div>
+      <div id="dashPodRec"></div></div>
     <!-- The race opens Home: it is the one picture that says where the
          season is. Its own copy, with its own ids, because Stats keeps one
          too and two elements cannot share a name. -->
@@ -2943,8 +2973,9 @@ tspan.gstar{fill:var(--gold)}
         <button class="btn nact wipe" id="btnWipeTop" hidden data-tip="Wipe it back to unplayed, as if it never happened">Reset as unplayed</button>
         <button class="btn nact fin" id="btnFinalTop" hidden>Finalise result</button>
         <span class="pill ok" id="liveDone" hidden>result confirmed</span>
-        <div class="spacer"></div>
-        <span class="muted small" id="liveHint">Referee / scorer mode — tap a player to log the event.</span>
+        <!-- Another match follows them on the same row: the strip under the
+             bar is only the matches open on this tablet. -->
+        <button type="button" class="btn nact" id="btnAddCourt" hidden>+ Another match</button>
       </div>
       <div class="courts" id="liveCourts"></div>
     </div>
@@ -6982,6 +7013,7 @@ function seasonShape() {
 
 /* ══════════════ DASHBOARD ══════════════ */
 function renderDash() {
+  paintDashPodium();
   const off = cancelNotes();
   $('dashOff').innerHTML = off.length ? '<div class="card cxcard">' + off.map(x =>
     '<div class="cxline' + (x.off ? '' : ' moved') + '">' + (x.off ? OFF_ICON : MOVE_ICON) + '<span>' + esc(cancelLine(x)) + '</span></div>').join('') + '</div>' : '';
@@ -12204,8 +12236,9 @@ function paintCourts(force) {
     (f.homeGoals || 0) + '-' + (f.awayGoals || 0) + '</span>' + crest(f.awayId, 'sm') + '</button>';
   /* Shown even with nothing open: coming back to the app and finding no
      sign of the two matches still counting is how one gets forgotten. */
-  bar.innerHTML = onHere.map(chip).join('') +
-    (live.id ? '<button type="button" class="btn nact" id="btnAddCourt">+ Another match</button>' : '');
+  bar.innerHTML = onHere.map(chip).join('');
+  bar.hidden = !onHere.length;
+  $('btnAddCourt').hidden = !live.id;
   bar.querySelectorAll('[data-crt]').forEach(b => b.onclick = () => {
     if (b.dataset.crt !== live.id) openLive(b.dataset.crt);
   });
@@ -14975,6 +15008,25 @@ function podiumHtml(p) {
     (p.onTable ? '<div class="small muted pnote">No 3rd-place play-off — 3rd goes to the better of the beaten ' +
       'semi-finalists on the table: points, then goal difference, then goals for.</div>' : '') +
     '</div>';
+}
+/* THE PODIUM ON HOME. Any competition with a final (group stage + finals,
+   a cup, a World Cup-style knockout) shows it the moment the grand final
+   has a winner: the Championship podium, the Silver Cup's once its own
+   final is in, and the roll of honour button for a manager — "Update" once
+   it is on there, so a 3rd place decided later, or a final corrected, can
+   be put right from the same place. A cup has no podium, only a champion. */
+function paintDashPodium() {
+  const card = $('dashPodCard'); if (!card) return;
+  const champ = !leagueOnly() ? seasonPhase().champion : null;
+  if (!champ) { card.style.display = 'none'; return; }
+  const pods = [podiumOf('gold'), podiumOf('silver')].filter(p => p && (p.metal === 'gold' ? p.first : p.done));
+  card.style.display = '';
+  $('dashPods').innerHTML = pods.length ? pods.map(podiumHtml).join('')
+    : '<div class="podium gold"><div class="phd goldtxt">Champions</div><div class="pwrap"><div class="pcol p1"><div class="pmed">🏆</div>' +
+      '<div class="pnm">' + crest(champ, 'pod') + esc(teamName(champ)) + '</div><div class="pstep"><b>1</b></div></div></div></div>';
+  $('dashPodRec').innerHTML = isMgr() ? '<div style="text-align:center"><button class="btn ok sm" style="margin-top:10px" data-rechon>' +
+    (honourNow() ? 'Update the roll of honour' : 'Add to roll of honour') + '</button></div>' : '';
+  card.querySelectorAll('[data-rechon]').forEach(b => b.onclick = recordHonour);
 }
 /* the roll of honour for this season: champion, runner-up and 3rd from the championship bracket */
 function recordHonour() {
@@ -22217,11 +22269,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "04 Dec 03:35 · 5d6a20f". Nothing
+   the answer, and BUILD came out as the literal "04 Dec 06:35 · 8db31bc". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '04 Dec 03:35 · 5d6a20f';
+const BUILD_RAW = '04 Dec 06:35 · 8db31bc';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
