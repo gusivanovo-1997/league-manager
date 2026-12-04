@@ -356,7 +356,7 @@ body.bcasting .view[data-view="live"] > .card{display:none}
    screen does not show. Full strength, unlike the dimmed small buttons:
    the faint corner "Exit" they replace was easy to miss across a hall. */
 #liveBody.bcast .btn.sm.fsb{opacity:1}
-.fsrow{justify-content:center;margin-top:6px;gap:6px}
+.fsrow{justify-content:center;margin-top:8px;gap:6px;width:100%}
 @media (max-width:760px){
   /* a phone held up at the court is not a projector: keep it legible instead */
   #liveBody.bcast .scoreboard .tm .sc{font-size:64px;letter-spacing:-2px}
@@ -3033,7 +3033,7 @@ tspan.gstar{fill:var(--gold)}
         <!-- The same switch as Setup's "Top four only", turned round and put
              where the bracket is: Setup is a long way from the Finals tab,
              and a Save there that stops on any other box saves none of it. -->
-        <label class="row small" style="gap:5px"><input type="checkbox" id="finalsSilver"> include the Silver Cup (5th to 8th)</label>
+        <label class="row small" style="gap:5px"><input type="checkbox" id="finalsSilver"> include the Silver Cup (5th to 8th; 5th v 6th with six or seven teams)</label>
         <div class="spacer"></div>
         <button class="btn bad sm" id="btnClearFinals">Clear finals</button>
       </div>
@@ -10835,7 +10835,7 @@ function printTable() {
   if (isSeries()) return toast('A rachão is won a night at a time — there is no table to print.', 'bad');
   const st = standings();
   if (!st.length) return toast('No teams yet — nothing to print.', 'bad');
-  const ko = !leagueOnly(), cut = DB.teams.length >= 4 && ko ? 4 : 0, cutS = ko && st.length >= 8 ? 8 : 0;
+  const ko = !leagueOnly(), cut = DB.teams.length >= 4 && ko ? 4 : 0, cutS = ko ? (st.length >= 8 ? 8 : st.length >= 6 && !DB.season.noSilver ? 6 : 0) : 0;
   const badge = tid => '<img src="' + esc(logoOf(tid) || PAPER_SHIELD) + '" alt="">';
   /* Where a side has come from since the last round was played — the same
      movement the table shows on screen, printed as an arrow beside the
@@ -10853,7 +10853,7 @@ function printTable() {
     '<td class="n">' + (r.GD > 0 ? '+' : '') + r.GD + '</td>' +
     '<td class="n b">' + r.Pts + '</td></tr>').join('');
   const legend = (cut ? '<span><i class="g"></i>Gold semi-finals — 1st v 4th, 2nd v 3rd</span>' : '') +
-    (cutS ? '<span><i class="s"></i>Silver semi-finals — 5th v 8th, 6th v 7th</span>' : '') +
+    (cutS ? '<span><i class="s"></i>' + (cutS === 6 ? 'Silver final — 5th v 6th' : 'Silver semi-finals — 5th v 8th, 6th v 7th') + '</span>' : '') +
     (mv ? '<span><b class="up">▲</b><b class="dn">▼</b>Places moved since the round before</span>' : '');
   const table = '<section class="rd"><h2>Season table<span>' +
       plural(st.reduce((a, r) => a + r.P, 0) / 2, 'match', 'matches') + ' played</span></h2>' +
@@ -12055,9 +12055,12 @@ function fsChrome() {
     leaveBroadcast(); return Promise.resolve(); };
   /* Into the clock's row of buttons; while the clock is being set that row
      is not there, so they get one of their own under the clock. */
-  let bar = $('btnClock') && $('btnClock').parentElement;
-  if (!bar) { const clk = body.querySelector('.clock'); if (!clk) return;
-    bar = document.createElement('div'); bar.id = 'fsRow'; bar.className = 'row fsrow'; clk.appendChild(bar); }
+  /* Their own row, centred, under the period buttons (1st / Break / 2nd /
+     ET1 / ET2): the last thing in the clock, so they read as ending it. */
+  const clk = body.querySelector('.clock'); if (!clk) return;
+  const per = clk.querySelector('.periods');
+  const bar = document.createElement('div'); bar.id = 'fsRow'; bar.className = 'row fsrow';
+  if (per) per.after(bar); else clk.appendChild(bar);
   const x = document.createElement('button');
   x.id = 'fsExit';
   x.className = 'btn sm nact fsb';
@@ -14304,7 +14307,7 @@ function renderTable() {
   $('tableBrk').innerHTML = koOn ? bracketHtml(false) : '';
   if (isWorld() && DB.fixtures.length) return renderWorldTable();
   const st = standings(), mv = tableMoves(st);
-  const ko = !leagueOnly(), cut = DB.teams.length >= 4 && ko ? 4 : 0, cutS = ko && st.length >= 8 ? 8 : 0;
+  const ko = !leagueOnly(), cut = DB.teams.length >= 4 && ko ? 4 : 0, cutS = ko ? (st.length >= 8 ? 8 : st.length >= 6 && !DB.season.noSilver ? 6 : 0) : 0;
   // the last five as circles, oldest first: ✓ win, – draw, ✕ loss (a shoot-out decides a level final)
   const formDots = id => { const f = teamForm(id, 5, true);
     return '<span class="nowrap">' + Array.from({ length: 5 - f.length }, () => '<span class="fdot n"></span>').join('') +
@@ -14324,7 +14327,7 @@ function renderTable() {
     '';
   // the colours explained once, under the table, instead of a label on every row
   $('tableLegend').innerHTML = cut ? '<span><i style="background:var(--gold)"></i>Gold semi-finals — 1st v 4th, 2nd v 3rd</span>' +
-    (cutS ? '<span><i style="background:var(--silver)"></i>Silver semi-finals — 5th v 8th, 6th v 7th</span>' : '') : '';
+    (cutS ? '<span><i style="background:var(--silver)"></i>' + (cutS === 6 ? 'Silver final — 5th v 6th' : 'Silver semi-finals — 5th v 8th, 6th v 7th') + '</span>' : '') : '';
 
   countUpAll('#tableTbl td.num:not(:first-child)');
   const late = DB.teams.filter(t => t.joinedRound);
@@ -14389,15 +14392,16 @@ $('btnLockFinals').onclick = () => {
   const mk = (stage, homeId, awayId) => blankKO(stage, homeId, awayId, night, night ? addDays(night.date, seasonStep()) : '');
   DB.fixtures.push(mk('SF1', st[0].id, st[3].id));   // gold: 1 v 4
   DB.fixtures.push(mk('SF2', st[1].id, st[2].id));   //       2 v 3
-  const silver = st.length >= 8 && !DB.season.noSilver;
-  if (silver) {
+  const silver = DB.season.noSilver ? '' : silverSize(st.length);
+  if (silver === 'semis') {
     DB.fixtures.push(mk('SV1', st[4].id, st[7].id)); // silver: 5 v 8
     DB.fixtures.push(mk('SV2', st[5].id, st[6].id)); //         6 v 7
-  }
+  } else if (silver === 'final')                     // silver final: 5 v 6, the finals' night
+    DB.fixtures.push(blankKO('SVF', st[4].id, st[5].id, night, night ? addDays(night.date, 2 * seasonStep()) : ''));
   DB.season.koSig = koSigOf(st);        // the table this bracket was drawn from
   if (save() === false) return;
   render();
-  toast('Semi-finals locked: gold 1v4 and 2v3' + (silver ? ', silver 5v8 and 6v7.' : '.'), 'ok');
+  toast('Semi-finals locked: gold 1v4 and 2v3' + (silver === 'semis' ? ', silver 5v8 and 6v7.' : silver === 'final' ? ', silver final 5v6.' : '.'), 'ok');
 };
 $('btnClearFinals').onclick = () => {
   if (!requireMgr('Clearing the finals')) return;
@@ -14440,9 +14444,11 @@ function lastRegularNight() {
    no Silver Cup does not leave two empty slots before its first kick-off. */
 const KO_NIGHT = [['SV1', 'SV2', 'SF1', 'SF2'], ['SV3', 'SVF', 'P3', 'F']];
 function koRunOrder(stage) {
-  const silver = !DB.season.noSilver && (DB.teams.length >= 8 || DB.fixtures.some(f => /^SV/.test(f.stage)));
+  // six or seven sides play the silver final alone, so it has no semis and no 3rd place under it
+  const sv = s => DB.fixtures.some(f => f.stage === s) ||
+    (!DB.season.noSilver && DB.teams.length >= (s === 'SVF' ? 6 : 8));
   const night = KO_NIGHT[KO_NIGHT[0].indexOf(stage) >= 0 ? 0 : 1];
-  const has = s => (/^SV/.test(s) ? silver : true) && (s === 'SV3' || s === 'P3' ? !!DB.finals3rd : true);
+  const has = s => (/^SV/.test(s) ? sv(s) : true) && (s === 'SV3' || s === 'P3' ? !!DB.finals3rd : true);
   return Math.max(0, night.filter(has).indexOf(stage));
 }
 /* how far apart the league puts its own kick-offs, read off its last night */
@@ -14515,6 +14521,10 @@ function spreadKO() {
    so the semi-finals are drawn and put on the league's next night. Clearing
    them by hand says you did not want them, and they stay gone until you
    lock them yourself. */
+/* HOW BIG A SILVER CUP THE TABLE HOLDS. Eight sides or more: 5th v 8th and
+   6th v 7th into a silver final. Six or seven: the silver final alone, 5th
+   v 6th, on the grand final's night. Fewer: none. */
+const silverSize = n => n >= 8 ? 'semis' : n >= 6 ? 'final' : '';
 function autoFinals() {
   if (leagueOnly() || isCup() || isWorld() || DB.season.noAutoFinals) return false;
   const reg = DB.fixtures.filter(f => f.stage === 'regular');
@@ -14527,10 +14537,12 @@ function autoFinals() {
   const night = lastRegularNight(), when = night ? addDays(night.date, seasonStep()) : '';
   DB.fixtures.push(blankKO('SF1', st[0].id, st[3].id, night, when));     // gold: 1 v 4
   DB.fixtures.push(blankKO('SF2', st[1].id, st[2].id, night, when));     //       2 v 3
-  if (st.length >= 8 && !DB.season.noSilver) {
+  const sm = DB.season.noSilver ? '' : silverSize(st.length);
+  if (sm === 'semis') {
     DB.fixtures.push(blankKO('SV1', st[4].id, st[7].id, night, when));   // silver: 5 v 8
     DB.fixtures.push(blankKO('SV2', st[5].id, st[6].id, night, when));   //         6 v 7
-  }
+  } else if (sm === 'final')                                             // silver final: 5 v 6, the finals' night
+    DB.fixtures.push(blankKO('SVF', st[4].id, st[5].id, night, when ? addDays(when, seasonStep()) : ''));
   return true;
 }
 /* The table a bracket was drawn from: the top eight, in order. */
@@ -14557,7 +14569,8 @@ function refreshFinals(done) {
   if (done && st.length >= 4) {
     const sig = koSigOf(st);
     if (DB.season.koSig && DB.season.koSig !== sig) {
-      [['SF1', 0, 3], ['SF2', 1, 2], ['SV1', 4, 7], ['SV2', 5, 6]].forEach(([stg, a, b]) => {
+      const lone = !get('SV1') && !get('SV2');                          // a silver final with no semis is 5 v 6
+      [['SF1', 0, 3], ['SF2', 1, 2], ['SV1', 4, 7], ['SV2', 5, 6]].concat(lone ? [['SVF', 4, 5]] : []).forEach(([stg, a, b]) => {
         const f = get(stg);
         if (fresh(f) && st[b] && (f.homeId !== st[a].id || f.awayId !== st[b].id)) {
           f.homeId = st[a].id; f.awayId = st[b].id; changed = true;
@@ -14567,7 +14580,25 @@ function refreshFinals(done) {
     if (DB.season.koSig !== sig) { DB.season.koSig = sig; changed = true; }
   }
   const sf1 = get('SF1'), sv1 = get('SV1'), sv2 = get('SV2');
-  const silver = st.length >= 8 && !DB.season.noSilver;
+  const sm = DB.season.noSilver ? '' : silverSize(st.length), silver = sm === 'semis';
+  // a lone silver final (six or seven sides) switched off, or the field grown to eight: an untouched one goes
+  const lone = !sv1 && !sv2 && get('SVF');
+  if (lone && sm !== 'final' && fresh(lone) && !get('SV3')) {
+    DB.fixtures = DB.fixtures.filter(f => f !== lone); changed = true;
+  }
+  if (sm === 'final' && sf1 && !sv1 && !sv2 && !get('SVF')) {
+    /* On the grand final's night, opening it: the final and the play-off
+       not yet started move up behind it rather than share its slot. */
+    const sf2 = get('SF2'), times = [sf1, sf2].filter(f => f && f.time).map(f => toMins(f.time));
+    const base = times.length ? Math.min(...times) : null;
+    const night = { time: base == null ? '' : fmtMins(base), court: sf1.court || '' };
+    const date = sf1.date ? addDays(sf1.date, seasonStep()) : '';
+    DB.fixtures.push(blankKO('SVF', st[4].id, st[5].id, night, date));     // silver final: 5 v 6
+    if (base != null && !oneDayComp()) ['P3', 'F'].map(get).forEach(f => {
+      if (fresh(f) && f.date === date) f.time = fmtMins(base + koRunOrder(f.stage) * koSlot());
+    });
+    changed = true;
+  }
   if (silver && sf1 && !sv1 && !sv2 && !get('SVF')) {
     const sf2 = get('SF2'), times = [sf1, sf2].filter(f => f && f.time).map(f => toMins(f.time));
     const base = times.length ? Math.min(...times) : null;
@@ -14914,6 +14945,10 @@ function podiumOf(metal) {
   const get = s => DB.fixtures.find(f => f.stage === s);
   const [fs, ps, s1, s2] = metal === 'gold' ? ['F', 'P3', 'SF1', 'SF2'] : ['SVF', 'SV3', 'SV1', 'SV2'];
   const a = get(s1), b = get(s2);
+  // six or seven sides: the Silver Cup is its final alone, 5th v 6th — two places and no third
+  if (!a && !b && metal === 'silver' && get(fs)) { const fin = get(fs);
+    return { metal, first: winnerOf(fin), second: loserOf(fin), third: [], shared: false, onTable: false,
+      lone: true, done: !!winnerOf(fin) }; }
   if (!a && !b) return null;                         // this bracket is not being played
   const fin = get(fs), p3 = get(ps);
   const first = winnerOf(fin), second = loserOf(fin);
@@ -14936,7 +14971,7 @@ function podiumHtml(p) {
   const col = (cls, place, medal, ids) => '<div class="pcol ' + cls + '"><div class="pmed">' + medal + '</div>' + who(ids) +
     '<div class="pstep"><b>' + place + '</b></div></div>';
   return '<div class="podium ' + p.metal + '"><div class="phd ' + p.metal + 'txt">' + esc(podiumTitle(p)) + '</div>' +
-    '<div class="pwrap">' + col('p2', '2', '🥈', [p.second]) + col('p1', '1', '🏆', [p.first]) + col('p3', '3', '🥉', p.third) + '</div>' +
+    '<div class="pwrap">' + col('p2', '2', '🥈', [p.second]) + col('p1', '1', '🏆', [p.first]) + (p.lone ? '' : col('p3', '3', '🥉', p.third)) + '</div>' +
     (p.onTable ? '<div class="small muted pnote">No 3rd-place play-off — 3rd goes to the better of the beaten ' +
       'semi-finalists on the table: points, then goal difference, then goals for.</div>' : '') +
     '</div>';
@@ -15040,8 +15075,8 @@ function bracketHtml(mini) {
     return '<div class="bx places ' + p.metal + '"><div class="st">Places</div>' +
       row('🏆', '1st', [p.first], p.league ? 'decided by the table' : 'decided by the final') +
       row('🥈', '2nd', [p.second], p.league ? 'decided by the table' : 'decided by the final') +
-      row('🥉', '3rd', p.third, p.onTable ? 'the better beaten semi-finalist, on the table'
-        : p.league ? 'decided by the table' : 'decided by the 3rd-place play-off') + '</div>';
+      (p.lone ? '' : row('🥉', '3rd', p.third, p.onTable ? 'the better beaten semi-finalist, on the table'
+        : p.league ? 'decided by the table' : 'decided by the 3rd-place play-off')) + '</div>';
   };
 
   const wrap = s => '<div class="brk' + (mini ? ' mini' : '') + '">' + s + '</div>';
@@ -15060,7 +15095,14 @@ function bracketHtml(mini) {
           (DB.finals3rd || p3 ? bx(p3, '3rd-place play-off', 'gold', '🥉 3rd place', [loserOf(sf1), loserOf(sf2), 'awaiting semi-final 1', 'awaiting semi-final 2']) : '') + '</div>' +
         '<div>' + crown(champ, 'gold', 'Champion', champ ? DB.season.name : 'decided by the grand final', true) + places(podiumOf('gold')) + '</div>' +
       '</div></div>' +
-      (sv1 || sv2 || DB.teams.length >= 8 ?
+      // six or seven sides: the Silver Cup is one match, 5th v 6th
+      (!sv1 && !sv2 && (svf || (!DB.season.noSilver && silverSize(DB.teams.length) === 'final')) ?
+      '<div class="fsec silver"><div class="fhd silvertxt">✦ The Silver Cup — 5th v 6th</div><div class="bracket">' +
+        '<div>' + bx(svf, 'Silver final — 5th v 6th', 'silver', 'Silver winners', [null, null, '5th on the table', '6th on the table']) + '</div>' +
+        '<div>' + crown(silverWin, 'silver', 'Silver final winners', silverWin ? DB.season.name : 'decided by the silver final', false) +
+          places(podiumOf('silver')) + '</div>' +
+      '</div></div>' :
+      sv1 || sv2 || DB.teams.length >= 8 ?
       '<div class="fsec silver"><div class="fhd silvertxt">✦ The Silver Cup — 5th to 8th</div><div class="bracket">' +
         '<div>' + bx(sv1, 'Silver semi-final 1 — 5th v 8th', 'silver', '→ Silver final') + bx(sv2, 'Silver semi-final 2 — 6th v 7th', 'silver', '→ Silver final') + '</div>' +
         '<div>' + bx(svf, 'Silver final', 'silver', 'Silver winners', [winnerOf(sv1), winnerOf(sv2), 'awaiting silver semi 1', 'awaiting silver semi 2']) +
@@ -15101,9 +15143,9 @@ function renderFinals() {
         ' Nothing in it is drawn until the groups are done.';
   } else
   $('finalsNote').innerHTML = lo ? '' : sf1 ?
-      'Locked from the table: gold <b>1st v 4th</b> and <b>2nd v 3rd</b>' + (sv1 ? ', silver <b>5th v 8th</b> and <b>6th v 7th</b>' : '') +
+      'Locked from the table: gold <b>1st v 4th</b> and <b>2nd v 3rd</b>' + (sv1 ? ', silver <b>5th v 8th</b> and <b>6th v 7th</b>' : DB.fixtures.some(f => f.stage === 'SVF') ? ', silver final <b>5th v 6th</b>' : '') +
       '. Semi winners meet in their final. A drawn match is settled by the penalty shoot-out on the match screen.'
-      : 'Play the regular season first, then lock the semi-finals: gold for 1st–4th' + (DB.teams.length >= 8 ? ', silver for 5th–8th' : '') +
+      : 'Play the regular season first, then lock the semi-finals: gold for 1st–4th' + (DB.season.noSilver ? '' : DB.teams.length >= 8 ? ', silver for 5th–8th' : DB.teams.length >= 6 ? ', a silver final for 5th v 6th' : '') +
         '. Re-locking rebuilds both brackets from the current table.';
 
   $('bracket').querySelectorAll('[data-fxlive2]').forEach(b => b.onclick = () => { openLive(b.dataset.fxlive2); go('live'); });
@@ -15137,9 +15179,11 @@ $('finalsSilver').onchange = () => {
   const n = standings().length, semis = DB.fixtures.some(f => f.stage === 'SF1');
   if (semis) refreshFinals(false);                  // now, whatever has been cleared or locked by hand
   save(); render();
-  const sv = DB.fixtures.filter(f => f.stage === 'SV1' || f.stage === 'SV2');
-  if (on && n < 8) toast('The Silver Cup is 5th to 8th, so it needs at least eight teams — this competition has ' + n +
+  const sv = DB.fixtures.filter(f => f.stage === 'SV1' || f.stage === 'SV2' || (n < 8 && f.stage === 'SVF'));
+  if (on && n < 6) toast('The Silver Cup needs at least six teams (5th v 6th) — this competition has ' + n +
     '. It will be drawn if it gets there.', 'bad');
+  else if (on && n < 8) toast(sv.length ? 'Silver final on: ' + teamName(sv[0].homeId) + ' v ' + teamName(sv[0].awayId) +
+    ' — on the grand final\'s night.' : 'Silver final on — 5th v 6th, drawn with the semi-finals.', 'ok');
   else if (on) toast(sv.length ? 'Silver Cup on: ' + sv.map(f => teamName(f.homeId) + ' v ' + teamName(f.awayId)).join(' and ') +
     ' — on the Finals tab and the draw.' : 'Silver Cup on — 5th v 8th and 6th v 7th are drawn with the semi-finals.', 'ok');
   else toast(sv.length ? 'Silver Cup off — ' + plural(sv.length, 'semi has', 'semis have') +
@@ -17862,7 +17906,7 @@ function emailHtmlRaw(d, ball, crests) {
         '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' +
           col('32%', '&#129352;', [p.second], step(70, '#c3c9d2', 'linear-gradient(135deg,#ffffff 0%,#c6ccd5 45%,#8b939e 100%)', '2')) +
           col('36%', '&#127942;', [p.first], step(100, '#dcab2c', 'linear-gradient(135deg,#fbeaa0 0%,#dcab2c 45%,#9c6f0e 100%)', '1')) +
-          col('32%', '&#129353;', p.third, step(52, '#c98448', 'linear-gradient(135deg,#f6cfa6 0%,#c98448 45%,#80461c 100%)', '3')) +
+          (p.lone ? '' : col('32%', '&#129353;', p.third, step(52, '#c98448', 'linear-gradient(135deg,#f6cfa6 0%,#c98448 45%,#80461c 100%)', '3'))) +
         '</tr></table></div>');
     });
   }
@@ -18028,7 +18072,8 @@ function emailHtmlRaw(d, ball, crests) {
     A.push('</table>');
     if (cut) A.push('<div style="font-size:11.5px;color:' + DIM + ';margin-top:7px">' +
       '<span style="color:' + ACC + '">&#9679;</span> Top four play the gold semi-finals: 1st v 4th, 2nd v 3rd' +
-        (d.st.length >= 8 ? '. 5th to 8th play the silver semi-finals: 5th v 8th, 6th v 7th.' : '.') + '</div>');
+        (d.st.length >= 8 ? '. 5th to 8th play the silver semi-finals: 5th v 8th, 6th v 7th.'
+          : d.st.length >= 6 && !DB.season.noSilver ? '. 5th and 6th play the silver final.' : '.') + '</div>');
   }
 
   if (d.opt.scorers && d.scorers.length) {
@@ -18155,7 +18200,7 @@ function emailText(d) {
   if (podsT) {
     L.push('', 'FINAL STANDINGS', rule);
     podsT.forEach(p => L.push(podiumTitle(p) + ':  1st ' + teamName(p.first) + '  |  2nd ' + teamName(p.second) +
-      '  |  3rd ' + (p.third.map(teamName).join(' & ') || '-')));
+      (p.lone ? '' : '  |  3rd ' + (p.third.map(teamName).join(' & ') || '-'))));
   }
   if (d.nextFx.length) {
     L.push('', d.nextTitle.toUpperCase(), rule);
@@ -18732,7 +18777,11 @@ function publicPageHtml() {
       '<div class="brkc">' + tie('F', 'Grand final', 'Winner of semi-final 1', 'Winner of semi-final 2', 'brkf', ['SF1', 'SF2']) +
         (third ? tie('P3', '3rd place', 'Loser of semi-final 1', 'Loser of semi-final 2', '', ['SF1', 'SF2', 1]) : '') + won('F', 'Champions') + '</div></div>';
     const silverOn = !DB.season.noSilver && (st.length >= 8 || DB.fixtures.some(f => /^SV/.test(f.stage)));
-    const silver = !silverOn ? '' : '<div class="brkh silver">\u2726 The Silver Cup \u2014 5th to 8th</div><div class="brk">' +
+    // six or seven sides: the silver final alone, 5th v 6th, drawn like a semi (no names before the draw)
+    const lone = !g('SV1') && !g('SV2') && (g('SVF') || (!DB.season.noSilver && silverSize(st.length) === 'final'));
+    const silver = lone ? '<div class="brkh silver">\u2726 The Silver Cup \u2014 5th v 6th</div><div class="brk">' +
+      '<div class="brkc">' + semi('SVF', 'Silver final', 5, 6, 'brks') + won('SVF', 'Silver Cup winners') + '</div></div>' :
+      !silverOn ? '' : '<div class="brkh silver">\u2726 The Silver Cup \u2014 5th to 8th</div><div class="brk">' +
       '<div class="brkc">' + semi('SV1', 'Silver semi-final 1', 5, 8) + semi('SV2', 'Silver semi-final 2', 6, 7) + '</div>' +
       '<div class="brkj" aria-hidden="true"><i></i></div>' +
       '<div class="brkc">' + tie('SVF', 'Silver final', 'Winner of silver semi 1', 'Winner of silver semi 2', 'brks', ['SV1', 'SV2']) +
@@ -19002,7 +19051,7 @@ function publicPageHtml() {
   const live = DB.fixtures.filter(liveNow).sort(order);
   const onNow = new Set(live.map(f => f.id));
   const nextFx = (d.nextFx || []).filter(f => !onNow.has(f.id));
-  const cut = ko && st.length >= 4 && ph.mode !== 'wrap' ? 4 : 0, cutS = ko && st.length >= 8 && ph.mode !== 'wrap' ? 8 : 0;
+  const cut = ko && st.length >= 4 && ph.mode !== 'wrap' ? 4 : 0, cutS = ko && ph.mode !== 'wrap' ? (st.length >= 8 ? 8 : st.length >= 6 && !DB.season.noSilver ? 6 : 0) : 0;
   const q = r => r.pos <= cut ? ' class="qg"' : r.pos <= cutS ? ' class="qs"' : '';
   const gd = r => (r.GD > 0 ? '+' : '') + r.GD;
   const mv = tableMoves(st);
@@ -19043,7 +19092,7 @@ function publicPageHtml() {
     const who = ids => ids.filter(Boolean).map(id => '<div class="pn">' + dot(id) + esc(teamName(id)) + '</div>').join('') || '<div class="pn">—</div>';
     const col = (c, n, m, ids) => '<div class="pc ' + c + '"><div class="pm">' + m + '</div>' + who(ids) + '<div class="ps"><b>' + n + '</b></div></div>';
     return '<div class="pod ' + p.metal + '"><div class="ph">' + esc(podiumTitle(p)) + '</div><div class="pw">' +
-      col('p2', 2, '🥈', [p.second]) + col('p1', 1, '🏆', [p.first]) + col('p3', 3, '🥉', p.third) + '</div></div>';
+      col('p2', 2, '🥈', [p.second]) + col('p1', 1, '🏆', [p.first]) + (p.lone ? '' : col('p3', 3, '🥉', p.third)) + '</div></div>';
   };
 
   /* ── the dashboard: what is on, what is next, what just happened ── */
@@ -19131,7 +19180,7 @@ function publicPageHtml() {
         '<td class="n">' + gd(r) + '</td><td class="n"><b>' + r.Pts + '</b></td><td>' + formOf(r.id) + '</td></tr>').join('') +
       '</table></div>' +
       (cut ? '<div class="legend"><span><i class="lg"></i>Top four — gold semi-finals: 1st v 4th, 2nd v 3rd</span>' +
-        (cutS ? '<span><i class="ls"></i>5th to 8th — silver semi-finals: 5th v 8th, 6th v 7th</span>' : '') + '</div>' : '')
+        (cutS ? '<span><i class="ls"></i>' + (cutS === 6 ? '5th v 6th — silver final' : '5th to 8th — silver semi-finals: 5th v 8th, 6th v 7th') + '</span>' : '') + '</div>' : '')
     : empty('No teams yet.')) +
     (finalsFmt ? koRows() : '') +
     (st.length ? h2('Form from past 5 matches') + '<div class="rforms">' + st.map(r => {
@@ -22168,11 +22217,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "04 Dec 03:27 · 84a40ca". Nothing
+   the answer, and BUILD came out as the literal "04 Dec 03:35 · 5d6a20f". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '04 Dec 03:27 · 84a40ca';
+const BUILD_RAW = '04 Dec 03:35 · 5d6a20f';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
