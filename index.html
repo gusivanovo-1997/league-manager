@@ -3030,6 +3030,10 @@ tspan.gstar{fill:var(--gold)}
       <div class="row">
         <button class="btn accent" id="btnLockFinals">Lock semi-finals from table</button>
         <label class="row small" style="gap:5px"><input type="checkbox" id="finals3rd"> include 3rd-place play-offs (gold and silver)</label>
+        <!-- The same switch as Setup's "Top four only", turned round and put
+             where the bracket is: Setup is a long way from the Finals tab,
+             and a Save there that stops on any other box saves none of it. -->
+        <label class="row small" style="gap:5px"><input type="checkbox" id="finalsSilver"> include the Silver Cup (5th to 8th)</label>
         <div class="spacer"></div>
         <button class="btn bad sm" id="btnClearFinals">Clear finals</button>
       </div>
@@ -15071,6 +15075,7 @@ function renderFinals() {
     (honourNow() ? 'Update the roll of honour' : 'Add to roll of honour') + '</button>' : '';
   $('finalsAdminCard').style.display = isMgr() && !lo && !isWorld() ? '' : 'none';
   $('finals3rd').checked = !!DB.finals3rd;
+  $('finalsSilver').checked = !DB.season.noSilver;
   $('bracket').innerHTML = bracketHtml(false);
   if (isWorld()) {
     const done = wcGroupsDone(), drawn = DB.fixtures.some(f => (f.round || 0) === WC_GRD + 1);
@@ -15118,6 +15123,26 @@ function set3rd(on) {
     toast(kept.map(f => stageLabel(f.stage)).join(' and ') + (kept.length > 1 ? ' already have' : ' already has') +
       ' a result or attendance on it, so ' + (kept.length > 1 ? 'they stay' : 'it stays') + '.', 'bad');
 }
+/* THE SILVER CUP, ON THE FINALS TAB. Ticked: 5th v 8th and 6th v 7th go on
+   straight away if the gold semis are already drawn (on their night, ahead
+   of them), or with the semis when they are. Unticked: silver semis nobody
+   has started come off; one under way or played stays — it happened. It
+   needs eight sides, and says so rather than quietly doing nothing. */
+$('finalsSilver').onchange = () => {
+  const on = $('finalsSilver').checked;
+  if (!requireMgr('Changing the finals format')) { $('finalsSilver').checked = !DB.season.noSilver; return; }
+  if (on) delete DB.season.noSilver; else DB.season.noSilver = true;
+  const n = standings().length, semis = DB.fixtures.some(f => f.stage === 'SF1');
+  if (semis) refreshFinals(false);                  // now, whatever has been cleared or locked by hand
+  save(); render();
+  const sv = DB.fixtures.filter(f => f.stage === 'SV1' || f.stage === 'SV2');
+  if (on && n < 8) toast('The Silver Cup is 5th to 8th, so it needs at least eight teams — this competition has ' + n +
+    '. It will be drawn if it gets there.', 'bad');
+  else if (on) toast(sv.length ? 'Silver Cup on: ' + sv.map(f => teamName(f.homeId) + ' v ' + teamName(f.awayId)).join(' and ') +
+    ' — on the Finals tab and the draw.' : 'Silver Cup on — 5th v 8th and 6th v 7th are drawn with the semi-finals.', 'ok');
+  else toast(sv.length ? 'Silver Cup off — ' + plural(sv.length, 'semi has', 'semis have') +
+    ' already been started, so ' + (sv.length > 1 ? 'they stay.' : 'it stays.') : 'Silver Cup off — top four only.', sv.length ? 'bad' : 'ok');
+};
 $('finals3rd').onchange = () => {
   if (!requireMgr('Changing the finals format')) { $('finals3rd').checked = !!DB.finals3rd; return; }
   set3rd($('finals3rd').checked);
@@ -22141,11 +22166,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "04 Dec 03:14 · 2626068". Nothing
+   the answer, and BUILD came out as the literal "04 Dec 03:18 · 77fb2d8". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '04 Dec 03:14 · 2626068';
+const BUILD_RAW = '04 Dec 03:18 · 77fb2d8';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
