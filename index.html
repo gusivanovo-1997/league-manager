@@ -5962,7 +5962,11 @@ function bindPitch(root) {
     };
   });
 }
-const PITCH_CSS = ".lineup{margin:14px 0 4px}.lineup .lhd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}" +
+/* .lineup is a layer of its own (isolation): the balls are stacked by depth
+   with z-index up to ~700, and without the seal those numbers were weighed
+   against the page's sticky bars (z 20-30) and the balls slid over the
+   header as the page scrolled. */
+const PITCH_CSS = ".lineup{margin:14px 0 4px;position:relative;z-index:0;isolation:isolate}.lineup .lhd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}" +
   ".lineup .lhd b{font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:13px}.lineup .lhd>span:not(.spacer){opacity:.65;font-size:12px}" +
   ".lineup .spacer{flex:1}.lineup .lsz{font-size:12px;display:flex;align-items:center;gap:6px;opacity:.9}.lineup .lsz select{width:auto;padding:4px 8px;font-size:12px}" +
   ".pitch{position:relative;width:100%;max-width:680px;margin:0 auto;aspect-ratio:10/7;border-radius:14px;overflow:hidden;background:#1d5a2c;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06),0 10px 24px rgba(0,0,0,.35)}" +
@@ -22518,11 +22522,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "05 Dec 07:24 · 7acfbbf". Nothing
+   the answer, and BUILD came out as the literal "05 Dec 07:28 · 4277b8b". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '05 Dec 07:24 · 7acfbbf';
+const BUILD_RAW = '05 Dec 07:28 · 4277b8b';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
