@@ -5972,9 +5972,12 @@ const PITCH_CSS = ".lineup{margin:14px 0 4px}.lineup .lhd{display:flex;align-ite
   ".pmk{position:absolute;transform:translate(-50%,-50%) scale(var(--ps,1));display:flex;flex-direction:column;align-items:center;gap:3px;" +
     "background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;touch-action:none;user-select:none;-webkit-user-select:none}" +
   "button.pmk{cursor:grab}button.pmk.drag{cursor:grabbing}button.pmk.drag .pb{transform:scale(1.12);box-shadow:0 14px 18px rgba(0,0,0,.5)}" +
-  ".pmk .pb{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;font:800 15px/1 system-ui,sans-serif;font-style:normal;color:var(--ci,#fff);" +
-    "background:radial-gradient(circle at 34% 28%,rgba(255,255,255,.7),rgba(255,255,255,0) 34%),radial-gradient(circle at 50% 50%,var(--c1) 55%,var(--c2) 100%);" +
-    "box-shadow:0 7px 10px rgba(0,0,0,.45),inset 0 -4px 7px rgba(0,0,0,.3),0 0 0 2px rgba(255,255,255,.35);transition:transform .12s}" +
+    // the team's own ball, as the squad's colour sphere draws it: first colour
+  // on the left half, second on the right, the same shine on top
+  ".pmk .pb{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;font:800 15px/1 system-ui,sans-serif;font-style:normal;color:#fff;" +
+    "text-shadow:0 0 3px rgba(0,0,0,.95),0 1px 2px rgba(0,0,0,.9),0 0 1px #000;" +
+    "background:radial-gradient(circle at 33% 27%,rgba(255,255,255,.72),rgba(255,255,255,0) 44%),linear-gradient(90deg,var(--c1) 0 50%,var(--c2) 50% 100%);" +
+    "box-shadow:0 7px 10px rgba(0,0,0,.45),inset 0 -5px 9px rgba(0,0,0,.42),inset 0 2px 5px rgba(255,255,255,.18),0 0 0 2px rgba(255,255,255,.35);transition:transform .12s}" +
   ".pmk .pn{font:700 11.5px/1.15 system-ui,sans-serif;color:#fff;background:rgba(8,12,10,.62);padding:2px 7px;border-radius:999px;white-space:nowrap;max-width:120px;overflow:hidden;text-overflow:ellipsis}" +
   ".pitch .pempty{position:absolute;left:8%;right:8%;top:58%;text-align:center;color:#fff;font-size:13px;background:rgba(0,0,0,.4);padding:8px 12px;border-radius:10px}" +
   ".bench{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}.bench .bk{font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.6;margin-right:4px}" +
@@ -22515,11 +22518,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "05 Dec 07:09 · 506e3f0". Nothing
+   the answer, and BUILD came out as the literal "05 Dec 07:10 · 6c3dd08". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '05 Dec 07:09 · 506e3f0';
+const BUILD_RAW = '05 Dec 07:10 · 6c3dd08';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
