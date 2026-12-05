@@ -17683,26 +17683,9 @@ function bulletinParts() {
       [...new Set(m.ids.map(id => { const f = lastFx.find(x => (x.events || []).some(e => !e.adj && e.type === 'goal' && e.personId === id));
         return f ? fxRoundName(f) : lastTitle.replace(/ results$/, ''); }))].join(' & '),
       (personTeam(m.ids[0]) || {}).id || null, null, mvpTeams(m)]] : [])(roundTopScorer({ fx: lastFx }))),
-    /* THE MAN OF THE MATCH, WHERE ONE WAS NAMED. The tile above is worked
-       out from the goals; this one is the referee's own choice at Finalise
-       (a player picked, or a name written down where nobody is registered)
-       — a keeper, a defender, anyone the goals cannot see. It was on the
-       match's own line and nowhere a reader looks first, so it joins the
-       summary here, which is the players' page dashboard and the bulletin
-       (email and text) at once. Only matches of the latest round that
-       actually named someone; nothing named, no tile. */
-    ...((named => !named.length ? [] : (() => {
-      const who = [...new Set(named.map(x => x.name))];
-      const one = named.length === 1 ? named[0] : null;
-      return [['Man of the match', who.join(' & '),
-        one ? (one.m.goals || one.m.assists ? mvpGoals(one.m) + ' · ' : '') + teamName(one.f.homeId) + ' v ' + teamName(one.f.awayId) +
-            ' — ' + fxRoundName(one.f)
-          : 'named in ' + plural(named.length, 'match', 'matches') + ' — ' + fxRoundName(named[0].f),
-        one && one.m.ids.length ? (personTeam(one.m.ids[0]) || {}).id || null : null, null,
-        one ? null : [...new Set(named.map(x => x.m.ids.length ? (personTeam(x.m.ids[0]) || {}).id : null).filter(Boolean))]]];
-    })())(lastFx.filter(f => f.status === 'final' && !isOff(f) && ((f.mvp && person(f.mvp)) || f.mvpName))
-      .map(f => ({ f, m: matchMvp(f) })).filter(x => x.m)
-      .map(x => Object.assign(x, { name: x.m.nm || x.m.ids.map(personName).join(' & ') })))),
+    /* No "Man of the match" tile: one match's pick, out of a round of
+       several, read as the round's — the summary names the MVP of the
+       round only (Gus, after it went out on the bulletin). */
     ['Matches played', played.length + ' of ' + games.length, plural(goals, 'goal') + ' · ' +
       (games.length > played.length ? (games.length - played.length) + ' still to play' : 'season complete')]
   ];
@@ -22269,11 +22252,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "04 Dec 06:35 · 8db31bc". Nothing
+   the answer, and BUILD came out as the literal "05 Dec 04:48 · 811a94b". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '04 Dec 06:35 · 8db31bc';
+const BUILD_RAW = '05 Dec 04:48 · 811a94b';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
