@@ -9422,7 +9422,7 @@ function crossRows() {
           const k = careerKey(c.n);
           if (!k || !c.rows.length) return;
           (by[k] || (by[k] = [])).push.apply(by[k], c.rows.map(x =>
-            ({ s: Object.assign({}, x.s, { other: nm, live: false }), r: x.r })));
+            ({ s: Object.assign({}, x.s, { other: nm, oid: l.id, live: false }), r: x.r })));
         });
       });
     });
@@ -9467,10 +9467,11 @@ function careers() {
     });
   });
   // the same player's seasons in the other competitions on this machine
-  const xl = crossRows();
+  const xl = crossRows(), skip = DB.season.careerSkip || [];
   if (Object.keys(xl).length) Object.values(by).forEach(c => {
     const p = person(c.pid);
-    (xl[careerKey(c.n || (p ? fullName(p) : ''))] || []).forEach(x => {
+    // a competition taken out of the history here (a test, a simulation) stays out
+    (xl[careerKey(c.n || (p ? fullName(p) : ''))] || []).filter(x => skip.indexOf(x.s.oid) < 0).forEach(x => {
       c.rows.push(x);
       SEASON_TOTALS.forEach(k => c[k] += +x.r[k] || 0);
     });
@@ -9583,6 +9584,22 @@ function renderPlayerList(data) {
     : '<div class="empty">No players' + (q || tk ? ' for this choice' : ' yet') + '.</div>') + '</div>';
   $('plList').querySelectorAll('th[data-sort]').forEach(h => h.onclick = () => { $('plSort').value = h.dataset.sort; renderPlayerList(); });
 }
+/* TAKING A COMPETITION OUT OF THE HISTORY. Every other competition on this
+   machine is read into the players' careers by name, so a test, a
+   simulation or the demo shows up as seasons played. A manager can leave
+   one out here: it is a list on this league (careerSkip), not a deletion —
+   that competition is untouched, and Seasons on record lists it with a way
+   to bring it back. */
+function skipCareer(oid) {
+  if (!requireMgr('Editing the players\' history')) return;
+  const l = (ROOT.leagues || []).find(x => x.id === oid), nm = l ? leagueName(l) : 'that competition';
+  if (!ask('Leave ' + nm + ' out of every player\'s history in ' + leagueName(ROOT.leagues.find(x => x.id === ROOT.active)) + '?\n\n' +
+      'Nothing in ' + nm + ' is deleted — it is still a competition of its own, and Seasons on record can bring it back.')) return;
+  const skip = DB.season.careerSkip || (DB.season.careerSkip = []);
+  if (skip.indexOf(oid) < 0) skip.push(oid);
+  save(); render();
+  toast(nm + ' is out of the players\' history here.', 'ok');
+}
 // the seasons kept for the history, and a way to bring in older ones
 function renderSeasonsOnRecord(data) {
   const card = $('plSeasons');
@@ -9596,6 +9613,15 @@ function renderSeasonsOnRecord(data) {
       '<td class="small muted">' + esc(fmtDate(String(s.rec.at || '').slice(0, 10))) + '</td>' +
       '<td style="text-align:right"><button class="btn sm bad" data-arcdel="' + esc(s.id) + '">×</button></td></tr>').join('') + '</table></div>'
     : '<div class="empty">None yet — a season is kept here when the next draw is made.</div>';
+  // competitions left out of the history, each one a tap from coming back
+  const out = (DB.season.careerSkip || []).map(id => (ROOT.leagues || []).find(l => l.id === id)).filter(Boolean);
+  if (out.length) $('plSeasonList').insertAdjacentHTML('beforeend', '<div class="small muted" style="margin-top:12px">Left out of the players\' history:</div>' +
+    out.map(l => '<div class="row" style="gap:8px;margin-top:6px"><b>' + esc(leagueName(l)) + '</b>' +
+      '<button class="btn sm" data-xback="' + esc(l.id) + '">Bring it back</button></div>').join(''));
+  $('plSeasonList').querySelectorAll('[data-xback]').forEach(b => b.onclick = () => {
+    DB.season.careerSkip = (DB.season.careerSkip || []).filter(id => id !== b.dataset.xback);
+    save(); render();
+  });
   $('plSeasonList').querySelectorAll('[data-arcdel]').forEach(b => b.onclick = () => {
     const s = arch.find(x => x.id === b.dataset.arcdel);
     if (!s || !ask('Take ' + s.title + ' out of every player\'s history?')) return;
@@ -9651,7 +9677,7 @@ function renderPlayer(data, c) {
   const key = x => x.s.live ? 'live:' : x.s.manual ? 'man:' + x.s.id : 'rec:' + x.s.id;
   html += '<div class="card"><h3>Season by season</h3>' + (c.rows.length ? '<div class="tbl-wrap"><table class="plcar"><tr><th>Season</th><th>Team</th>' +
     '<th class="num">Games</th><th class="num">Goals</th>' + (assistOn() || c.A ? '<th class="num">A</th>' : '') +
-    '<th class="num">HT</th>' + (mvpOn() ? '<th class="num">MVP</th>' : '') + (cardsOn() ? '<th class="num">YC</th><th class="num">RC</th>' : '') + '<th></th>' + (mgr ? '<th></th>' : '') + '</tr>' +
+    '<th class="num">HT</th>' + (mvpOn() ? '<th class="num">MVP</th>' : '') + (cardsOn() ? '<th class="num">YC</th><th class="num">RC</th>' : '') + '<th></th>' + (isMgr() ? '<th></th>' : '') + '</tr>' +
     c.rows.slice().reverse().map(x => { const s = x.s, r = x.r;
       return '<tr><td><b>' + esc(s.title) + '</b>' + (s.live ? ' <span class="pill acc">now</span>' : '') +
         (s.manual ? ' <span class="pill" data-tip="Added by hand">added</span>' : '') + (r.fixed ? ' <span class="pill warn" data-tip="Numbers corrected by a manager">corrected</span>' : '') +
@@ -9662,7 +9688,13 @@ function renderPlayer(data, c) {
       '<td class="num">' + (+r.H || '') + '</td>' + (mvpOn() ? '<td class="num">' + (+r.M || '') + '</td>' : '') +
       (cardsOn() ? '<td class="num">' + (+r.Y || '') + '</td><td class="num">' + (+r.R || '') + '</td>' : '') +
       '<td>' + (r.C ? '<span class="gstar gtc" style="margin:0" data-tip="Champions">' + CROWN_SVG + '</span>' : '') + (r.S ? ' <span class="plsv" data-tip="Silver Cup">🥈</span>' : '') + '</td>' +
-      (mgr ? '<td style="text-align:right">' + (s.other ? '' : '<button class="btn sm" data-sedit="' + esc(key(x)) + '">Edit</button>') + '</td>' : '') + '</tr>'; }).join('') +
+      (isMgr() ? '<td style="text-align:right;white-space:nowrap">' + (s.other
+        /* Another competition on this machine. Its numbers are corrected
+           there, so Edit goes there; × takes the whole competition out of
+           the history here — a test or a simulation, mostly. */
+        ? '<button class="btn sm" data-xedit="' + esc(s.oid) + '" data-tip="Open ' + esc(s.other) + ' to correct it">Edit</button> ' +
+          '<button class="btn sm bad" data-xdel="' + esc(s.oid) + '" data-tip="Leave ' + esc(s.other) + ' out of the players\' history here">×</button>'
+        : mgr ? '<button class="btn sm" data-sedit="' + esc(key(x)) + '">Edit</button>' : '') + '</td>' : '') + '</tr>'; }).join('') +
     '</table></div>' : '<div class="empty">No games on record yet.</div>') +
     (mgr ? '<div class="row" style="margin-top:10px"><button class="btn" id="plAddPast">+ Add a past competition</button></div>' : '') + '</div>';
   // moves between teams, as they were made
@@ -9697,6 +9729,15 @@ function renderPlayer(data, c) {
   $('plSeasons').style.display = 'none';
   $('plBack').onclick = () => { plSel = null; freshView = true; render(); window.scrollTo(0, 0); };
   if ($('plEdit')) $('plEdit').onclick = () => editPerson(c.pid);
+  $('plList').querySelectorAll('[data-xdel]').forEach(b => b.onclick = () => skipCareer(b.dataset.xdel));
+  $('plList').querySelectorAll('[data-xedit]').forEach(b => b.onclick = () => {
+    const l = (ROOT.leagues || []).find(x => x.id === b.dataset.xedit), k = careerKey(c.n);
+    if (!l) return toast('That competition is no longer on this machine.', 'bad');
+    switchLeague(l.id);
+    if (ROOT.active !== l.id) return;              // it said why it would not open
+    const pp = (DB.people || []).find(x => careerKey(fullName(x)) === k);
+    if (pp) showPlayer(pp.id); else go('players');
+  });
   if (mgr) {
     $('plPhotoBtn').onclick = () => { plPhotoFor = c.pid; $('plPhoto').click(); };
     if ($('plPhotoDel')) $('plPhotoDel').onclick = () => { const pp = person(c.pid); if (!pp || !ask('Remove ' + fullName(pp) + '\'s photo?')) return; delete pp.photo; save(); render(); };
@@ -22252,11 +22293,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "05 Dec 04:48 · 811a94b". Nothing
+   the answer, and BUILD came out as the literal "05 Dec 05:29 · 771df6f". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '05 Dec 04:48 · 811a94b';
+const BUILD_RAW = '05 Dec 05:29 · 771df6f';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
