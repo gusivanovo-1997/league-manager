@@ -3466,6 +3466,10 @@ tspan.gstar{fill:var(--gold)}
         <b>Count cards</b> — yellow and red cards on the match screen, the discipline table and suspensions</label>
       <label class="row small" style="gap:7px;margin:0 0 12px"><input type="checkbox" id="stInj">
         <b>Track injuries</b> — who is injured and when they are back, beside their name</label>
+      <!-- How many start, the keeper included: what the line-up pitch on
+           Teams → Overview holds. The same choice is on the pitch itself. -->
+      <div class="field" style="max-width:320px"><label>Players on the pitch</label>
+        <select id="stSide"><option value="5">5 (4 + GK)</option><option value="6">6 (5 + GK)</option><option value="11">11 (10 + GK)</option></select></div>
       <!-- A tournament where nobody is registered: no squads to tick in, no
            numbers, no player database. Every goal goes on the team, and the
            referee is asked for the man of the match as the result is
@@ -5063,7 +5067,7 @@ function renderAttend() {
           '<button class="att' + (here ? ' on' : '') + '" aria-pressed="' + here + '" aria-label="' +
             esc(personName(pl.personId)) + (here ? ' is here' : 'not in yet') + '"></button>' +
           '<span class="mono muted" style="width:22px">' + (pl.number || '') + '</span>' +
-          '<span class="nm">' + esc(personName(pl.personId)) + (pl.gk ? ' <span class="pill acc">GK</span>' : '') +
+          '<span class="nm">' + esc(personName(pl.personId)) + posPill(posOf(pl)) +
             (pl.captain ? ' <span class="pill warn">C</span>' : '') + '</span>' +
           '<span class="small' + (un && !here ? ' unavw' : ' muted') + '" data-tip="' + (un ? esc(un.why) : '') + '">' +
             (here ? 'here' : un ? esc(un.word) : '') + '</span>' + swapBtn(tid, pl.personId) + '</div>';
@@ -5613,7 +5617,7 @@ function vizBars(rows, opts) {
       (opts.half && r.colour ? ' style="--tc:' + esc(r.colour) + '"' : '') + '>' +
       '<span class="viz-bar-l">' + (r.boot ? BOOT_ICON : '') +
         (r.tid ? crest(r.tid, 'sm') : r.dot ? '<i class="viz-dot" style="background:' + esc(r.dot) + '"></i>' : '') +
-        (r.pid ? plLink(r.pid, esc(r.label)) : esc(r.label)) + '</span>' +
+        (r.pid ? plLink(r.pid, esc(r.label)) + posPillOf(r.pid) : esc(r.label)) + '</span>' +
       '<span class="viz-bar-t"><i style="--w:' + (r.value / max * 100).toFixed(1) + '%;background:' +
         (r.colour || 'var(--viz-bar)') + ';animation-delay:' + (i * 45) + 'ms"></i></span>' +
       '<span class="viz-bar-v">' + r.value + '</span>' +
@@ -5786,6 +5790,199 @@ function teamBanner(t, row) {
         : '<span class="fmc none" title="Nothing played yet">&ndash;</span>') +
     '</div></div></div>';
 }
+/* ══════════════ THE LINE-UP ══════════════
+   Every squad entry can say where the player plays (pos — one of six, two
+   letters: GK DF MF LW RW FW) and whether they are in the starting line-up
+   (start). The competition says how many start, goalkeeper included:
+   5 (4 + GK), 6 (5 + GK) or 11 (10 + GK) — DB.season.side, 5 when never set.
+
+   The pitch is drawn as a referee standing behind his own goal sees it:
+   the near goal at the bottom and the far end narrowing away. Each starter
+   is a ball in the team's colours, with the position inside and the name
+   under it, and a manager drags it wherever the player actually stands
+   (px/py, kept on the squad entry in pitch units, so the same spot is the
+   same spot at any width). Somebody never dragged stands in the usual spot
+   for their position: the keeper in the box, two defenders just outside it,
+   the wingers before halfway. The old gk tick is still written alongside,
+   so everything that read it — the registration form, the exports — still
+   reads true. */
+const POSITIONS = [['GK', 'Goalkeeper'], ['DF', 'Defender'], ['MF', 'Midfielder'], ['LW', 'Left wing'], ['RW', 'Right wing'], ['FW', 'Forward']];
+const posName = c => (POSITIONS.find(x => x[0] === c) || ['', ''])[1];
+const posOf = pl => !pl ? '' : POSITIONS.some(x => x[0] === pl.pos) ? pl.pos : pl.gk ? 'GK' : '';
+const sideSize = () => [5, 6, 11].indexOf(+DB.season.side) >= 0 ? +DB.season.side : 5;
+const sideLabel = n => n + ' (' + (n - 1) + ' + GK)';
+const squadEntry = pid => { const t = personTeam(pid); return (t && t.players.find(x => x.personId === pid)) || null; };
+// the two letters beside a name, anywhere a name is written
+const posPill = c => c ? ' <span class="ppos" title="' + esc(posName(c)) + '">' + c + '</span>' : '';
+const posPillOf = pid => posPill(posOf(squadEntry(pid)));
+const posText = pid => { const c = posOf(squadEntry(pid)); return c ? ' (' + c + ')' : ''; };
+const posOptions = cur => '<option value="">— not set —</option>' +
+  POSITIONS.map(([c, n]) => '<option value="' + c + '"' + (c === cur ? ' selected' : '') + '>' + c + ' — ' + n + '</option>').join('');
+function setPos(pl, c) {
+  if (c) pl.pos = c; else delete pl.pos;
+  pl.gk = c === 'GK';
+}
+// off the pitch: a player who leaves the side, or the line-up, loses his spot on it
+const unplace = pl => { delete pl.start; delete pl.px; delete pl.py; };
+const PITCH_SLOTS = {
+  5: [['GK', .5, .055], ['DF', .3, .2], ['DF', .7, .2], ['LW', .2, .41], ['RW', .8, .41]],
+  6: [['GK', .5, .055], ['DF', .3, .19], ['DF', .7, .19], ['MF', .5, .3], ['LW', .2, .41], ['RW', .8, .41]],
+  11: [['GK', .5, .045], ['DF', .14, .17], ['DF', .38, .15], ['DF', .62, .15], ['DF', .86, .17],
+    ['LW', .12, .31], ['MF', .38, .29], ['MF', .62, .29], ['RW', .88, .31], ['FW', .4, .44], ['FW', .6, .44]]
+};
+function lineupOf(t) {
+  const n = sideSize(), starters = t.players.filter(p => p.start), on = starters.slice(0, n);
+  const slots = PITCH_SLOTS[n], used = new Set(), placed = [];
+  const take = i => { used.add(i); return slots[i]; };
+  // a spot set by hand is kept, and the usual spot nearest it is taken as filled
+  on.filter(pl => pl.px != null && pl.py != null).forEach(pl => {
+    let best = -1, d = 9;
+    slots.forEach((s, i) => { const dd = Math.hypot(s[1] - pl.px, s[2] - pl.py); if (!used.has(i) && dd < d) { d = dd; best = i; } });
+    if (best >= 0) used.add(best);
+    placed.push({ pl, u: pl.px, v: pl.py });
+  });
+  const rest = on.filter(pl => pl.px == null || pl.py == null), left = [];
+  rest.forEach(pl => { const i = slots.findIndex((s, j) => !used.has(j) && s[0] === posOf(pl));
+    if (i >= 0) { const s = take(i); placed.push({ pl, u: s[1], v: s[2] }); } else left.push(pl); });
+  left.forEach(pl => { const i = slots.findIndex((s, j) => !used.has(j));
+    const s = i >= 0 ? take(i) : ['', .5, .3]; placed.push({ pl, u: s[1], v: s[2] }); });
+  return { n, placed, bench: t.players.filter(p => on.indexOf(p) < 0), over: Math.max(0, starters.length - n) };
+}
+/* The perspective: depth v (0 our goal line, 1 theirs) shrinks the width by
+   1/(1+v) and the height by the same rule, so the far half takes a third of
+   the drawing and the near half two thirds — where the players are. */
+const PITCH_P = (u, v) => { const s = 1 / (1 + v); return { x: 500 + (u - .5) * 920 * s, y: 660 - 1200 * v / (1 + v), s }; };
+const PITCH_UV = (x, y) => { const g = Math.min(1.6, Math.max(-.05, (660 - y) / 600)), v = g / (2 - g), s = 1 / (1 + v);
+  return { u: (x - 500) / (920 * s) + .5, v }; };
+function pitchSvg() {
+  const P = (u, v) => { const p = PITCH_P(u, v); return p.x.toFixed(1) + ',' + p.y.toFixed(1); };
+  const poly = (pts, a) => '<polygon points="' + pts.map(q => P(q[0], q[1])).join(' ') + '" ' + a + '/>';
+  const line = (pts, a) => '<polyline points="' + pts.map(q => P(q[0], q[1])).join(' ') + '" ' + (a || '') + '/>';
+  const ring = (cu, cv, ru, rv, a0, a1) => { const pts = []; for (let i = 0; i <= 40; i++) { const t = a0 + (a1 - a0) * i / 40; pts.push([cu + ru * Math.cos(t), cv + rv * Math.sin(t)]); } return pts; };
+  let g = poly([[-.07, -.06], [1.07, -.06], [1.07, 1.05], [-.07, 1.05]], 'class="pg0"');
+  for (let i = 0; i < 12; i++) g += poly([[0, i / 12], [1, i / 12], [1, (i + 1) / 12], [0, (i + 1) / 12]], 'class="' + (i % 2 ? 'pg1' : 'pg2') + '"');
+  const box = (end, w, d) => { const a = end ? 1 : 0, s = end ? -1 : 1;
+    return line([[.5 - w, a], [.5 - w, a + s * d], [.5 + w, a + s * d], [.5 + w, a]]); };
+  const goal = end => { const a = end ? 1 : 0, s = end ? 1 : -1;
+    return poly([[.43, a], [.43, a + s * .03], [.57, a + s * .03], [.57, a]], 'class="pgoal"'); };
+  return '<svg viewBox="0 0 1000 700" preserveAspectRatio="none" aria-hidden="true">' + g +
+    '<g class="pl">' + poly([[0, 0], [1, 0], [1, 1], [0, 1]], 'fill="none"') + line([[0, .5], [1, .5]]) +
+      line(ring(.5, .5, .16, .08, 0, 2 * Math.PI)) + line([[.5, .5], [.5, .5]]) +
+      box(0, .26, .15) + box(1, .26, .15) + box(0, .12, .05) + box(1, .12, .05) +
+      line(ring(.5, .15, .1, .05, 0, Math.PI)) + line(ring(.5, .85, .1, .05, Math.PI, 2 * Math.PI)) +
+    '</g><circle class="pspot" cx="' + P(.5, .5).split(',')[0] + '" cy="' + P(.5, .5).split(',')[1] + '" r="5"/>' +
+    '<circle class="pspot" cx="' + P(.5, .1).split(',')[0] + '" cy="' + P(.5, .1).split(',')[1] + '" r="5"/>' +
+    goal(0) + goal(1) + '</svg>';
+}
+const shortName = pid => { const p = person(pid); if (!p) return personName(pid);
+  return p.firstName ? p.firstName + (p.lastName ? ' ' + p.lastName[0] + '.' : '') : fullName(p); };
+// dark ink on a pale ball, white on a dark one
+const inkOn = hex => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return '#fff';
+  const n = parseInt(m[1], 16), l = (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; return l > .62 ? '#16171b' : '#fff'; };
+/* The pitch for a team. edit: a manager's — the balls are buttons that drag,
+   the bench chips open the line-up, and the size can be changed. Without it
+   it is pure markup, which is what the players' page carries. */
+function pitchHtml(t, edit) {
+  const L = lineupOf(t), c1 = colour1(t), c2 = colour2(t), ink = inkOn(c1);
+  const tag = edit ? 'button type="button"' : 'div', end = edit ? 'button' : 'div';
+  const ball = x => { const p = PITCH_P(x.u, x.v), pos = posOf(x.pl);
+    return '<' + tag + ' class="pmk" data-pk="' + esc(t.id + '|' + x.pl.personId) + '" style="left:' + (p.x / 10).toFixed(2) + '%;top:' +
+      (p.y / 7).toFixed(2) + '%;--ps:' + p.s.toFixed(3) + ';z-index:' + Math.round(p.y) + '" title="' + esc(personName(x.pl.personId) + (pos ? ' — ' + posName(pos) : '')) + '">' +
+      '<i class="pb">' + esc(pos || x.pl.number || '') + '</i><span class="pn">' + esc(shortName(x.pl.personId)) + '</span></' + end + '>'; };
+  const chip = pl => '<' + (edit ? 'button type="button" data-bk="' + esc(t.id + '|' + pl.personId) + '"' : 'span') + ' class="bchip">' +
+    (pl.number ? '<b>' + esc(pl.number) + '</b> ' : '') + esc(personName(pl.personId)) + posPill(posOf(pl)) + (edit ? ' <i>+</i>' : '') + '</' + (edit ? 'button' : 'span') + '>';
+  return '<div class="lineup" style="--c1:' + esc(c1) + ';--c2:' + esc(c2) + ';--ci:' + ink + '">' +
+    '<div class="lhd"><b>Starting ' + L.n + '</b><span>' + (L.n - 1) + ' + goalkeeper</span>' +
+      (edit ? '<span class="spacer"></span><label class="lsz">Players on the pitch <select data-side>' +
+        [5, 6, 11].map(n => '<option value="' + n + '"' + (n === L.n ? ' selected' : '') + '>' + sideLabel(n) + '</option>').join('') + '</select></label>' : '') +
+    '</div>' +
+    '<div class="pitch">' + pitchSvg() + L.placed.map(ball).join('') +
+      (L.placed.length ? '' : '<div class="pempty">' + (edit ? 'Nobody picked to start yet — tap a name on the bench below, or set it in Edit on the squad.'
+        : 'No line-up set yet.') + '</div>') + '</div>' +
+    (L.over ? '<div class="small muted" style="margin-top:6px">' + plural(L.over + L.n, 'player') + ' are marked to start — the pitch takes ' + L.n +
+      '; the rest wait on the bench.</div>' : '') +
+    (L.bench.length ? '<div class="bench"><span class="bk">Bench</span>' + L.bench.map(chip).join('') + '</div>' : '') +
+    (edit ? '<div class="small muted" style="margin-top:6px">Drag a player to where they stand; tap one to change their position or take them off.</div>' : '') +
+  '</div>';
+}
+function editLineup(tid, pid) {
+  if (!requireMgr('Setting the line-up')) return;
+  const t = team(tid), pl = t && t.players.find(x => x.personId === pid);
+  if (!pl) return;
+  const n = sideSize();
+  modal(personName(pid) + ' — line-up',
+    '<div class="field"><label>Position</label><select id="luPos">' + posOptions(posOf(pl)) + '</select></div>' +
+    '<label class="row small" style="gap:7px"><input type="checkbox" id="luStart"' + (pl.start ? ' checked' : '') + '> in the starting ' + n + '</label>' +
+    (pl.px != null ? '<label class="row small" style="gap:7px;margin-top:6px"><input type="checkbox" id="luHome"> back to the usual spot for the position</label>' : ''),
+    [{ label: 'Cancel' }, { label: 'Save', cls: 'accent', fn: () => {
+      const t2 = team(tid), p2 = t2 && t2.players.find(x => x.personId === pid);
+      if (!p2) { toast('That record was changed in the other window — open it again.', 'bad'); return; }
+      const want = $('luStart').checked;
+      if (want && !p2.start && lineupOf(t2).placed.length >= n) { toast('The starting ' + n + ' is full — take somebody off first.', 'bad'); return false; }
+      setPos(p2, $('luPos').value);
+      if (!want) unplace(p2); else p2.start = true;
+      if ($('luHome') && $('luHome').checked) { delete p2.px; delete p2.py; }
+      save(); render();
+    } }]);
+}
+// the pitch's own handlers: drag a ball, tap a ball or a bench name, change the size
+function bindPitch(root) {
+  if (!root) return;
+  root.querySelectorAll('.lineup select[data-side]').forEach(s => s.onchange = () => {
+    if (!requireMgr('Changing the team size')) return render();
+    DB.season.side = +s.value; save(); render();
+    toast('Every team in ' + DB.season.name + ' now starts ' + sideLabel(+s.value) + '.', 'ok');
+  });
+  root.querySelectorAll('.lineup [data-bk]').forEach(b => b.onclick = () => { const [tid, pid] = b.dataset.bk.split('|'); editLineup(tid, pid); });
+  root.querySelectorAll('.pitch button.pmk').forEach(b => {
+    b.onpointerdown = e => {
+      if (!isMgr() || (e.button != null && e.button > 0)) return;
+      e.preventDefault();
+      const pt = b.closest('.pitch'), r = pt.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+      let moved = false, q = null;
+      try { b.setPointerCapture(e.pointerId); } catch (er) {}
+      b.onpointermove = ev => {
+        if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+        moved = true; b.classList.add('drag');
+        q = PITCH_UV((ev.clientX - r.left) / r.width * 1000, (ev.clientY - r.top) / r.height * 700);
+        q.u = Math.min(.98, Math.max(.02, q.u)); q.v = Math.min(.97, Math.max(.0, q.v));
+        const p = PITCH_P(q.u, q.v);
+        b.style.left = (p.x / 10) + '%'; b.style.top = (p.y / 7) + '%'; b.style.setProperty('--ps', p.s); b.style.zIndex = 999;
+      };
+      const done = () => {
+        b.onpointermove = b.onpointerup = b.onpointercancel = null;
+        const [tid, pid] = b.dataset.pk.split('|');
+        if (!moved) return editLineup(tid, pid);
+        const t = team(tid), pl = t && t.players.find(x => x.personId === pid);
+        if (pl && q) { pl.px = +q.u.toFixed(3); pl.py = +q.v.toFixed(3); save(); }
+        render();
+      };
+      b.onpointerup = done; b.onpointercancel = done;
+    };
+  });
+}
+const PITCH_CSS = ".lineup{margin:14px 0 4px}.lineup .lhd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}" +
+  ".lineup .lhd b{font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:13px}.lineup .lhd>span:not(.spacer){opacity:.65;font-size:12px}" +
+  ".lineup .spacer{flex:1}.lineup .lsz{font-size:12px;display:flex;align-items:center;gap:6px;opacity:.9}.lineup .lsz select{width:auto;padding:4px 8px;font-size:12px}" +
+  ".pitch{position:relative;width:100%;max-width:680px;margin:0 auto;aspect-ratio:10/7;border-radius:14px;overflow:hidden;background:#1d5a2c;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06),0 10px 24px rgba(0,0,0,.35)}" +
+  ".pitch svg{position:absolute;inset:0;width:100%;height:100%}.pitch .pg0{fill:#1b5228}.pitch .pg1{fill:#2f8a43}.pitch .pg2{fill:#2a7d3c}" +
+  ".pitch .pl polygon,.pitch .pl polyline{fill:none;stroke:rgba(255,255,255,.82);stroke-width:3;stroke-linejoin:round;vector-effect:non-scaling-stroke}" +
+  ".pitch .pspot{fill:rgba(255,255,255,.85)}.pitch .pgoal{fill:rgba(255,255,255,.18);stroke:#fff;stroke-width:3;vector-effect:non-scaling-stroke}" +
+  ".pmk{position:absolute;transform:translate(-50%,-50%) scale(var(--ps,1));display:flex;flex-direction:column;align-items:center;gap:3px;" +
+    "background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;touch-action:none;user-select:none;-webkit-user-select:none}" +
+  "button.pmk{cursor:grab}button.pmk.drag{cursor:grabbing}button.pmk.drag .pb{transform:scale(1.12);box-shadow:0 14px 18px rgba(0,0,0,.5)}" +
+  ".pmk .pb{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;font:800 15px/1 system-ui,sans-serif;font-style:normal;color:var(--ci,#fff);" +
+    "background:radial-gradient(circle at 34% 28%,rgba(255,255,255,.7),rgba(255,255,255,0) 34%),radial-gradient(circle at 50% 50%,var(--c1) 55%,var(--c2) 100%);" +
+    "box-shadow:0 7px 10px rgba(0,0,0,.45),inset 0 -4px 7px rgba(0,0,0,.3),0 0 0 2px rgba(255,255,255,.35);transition:transform .12s}" +
+  ".pmk .pn{font:700 11.5px/1.15 system-ui,sans-serif;color:#fff;background:rgba(8,12,10,.62);padding:2px 7px;border-radius:999px;white-space:nowrap;max-width:120px;overflow:hidden;text-overflow:ellipsis}" +
+  ".pitch .pempty{position:absolute;left:8%;right:8%;top:58%;text-align:center;color:#fff;font-size:13px;background:rgba(0,0,0,.4);padding:8px 12px;border-radius:10px}" +
+  ".bench{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}.bench .bk{font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.6;margin-right:4px}" +
+  ".bchip{display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(127,127,127,.35);border-radius:999px;padding:4px 10px;font-size:12.5px;background:rgba(127,127,127,.1);color:inherit}" +
+  "button.bchip{cursor:pointer}.bchip i{font-style:normal;font-weight:800;color:var(--c1)}" +
+  ".ppos{display:inline-block;font:800 10px/1 system-ui,sans-serif;letter-spacing:.04em;padding:3px 5px;border-radius:5px;vertical-align:1px;" +
+    "background:rgba(127,127,127,.18);border:1px solid rgba(127,127,127,.35);color:inherit;margin-left:2px}" +
+  "@media (max-width:560px){.pmk .pb{width:40px;height:40px;font-size:12px}.pmk .pn{font-size:10px;padding:1px 5px;max-width:84px}}";
+document.head.insertAdjacentHTML('beforeend', '<style id="pitchCss">' + PITCH_CSS + '</style>');
 const TEAMTABS = [['overview', 'Overview'], ['matches', 'Matches'], ['table', 'Table'], ['stats', 'Stats'], ['squad', 'Squad']];
 const teamTab = {};
 function teamTabBar(t) {
@@ -5812,7 +6009,7 @@ function teamPane(t, row, squad) {
       '<th class="num">HT</th>' + (cardsOn() ? '<th class="num">YC</th>' : '') + (isMgr() ? '<th></th>' : '') + '</tr>' + squad + '</table></div>'
     : '<div class="empty">No players yet — approve registrations or add manually.</div>';
   const ti = titlesOf(t.id);
-  return teamViz(t, row) +
+  return teamViz(t, row) + pitchHtml(t, isMgr()) +
     (ti.length ? '<div class="note">' + CROWN_SVG + ' Champions ' + ti.map(x => x.year).join(', ') + '</div>' : '') +
     teamNextUp(t);
 }
@@ -8951,7 +9148,7 @@ function renderTeams() {
       const y = allEvents().filter(e => e.type === 'yellow' && e.personId === pl.personId).length;
       return '<tr><td class="num" style="width:44px">' + (pl.number || '') + '</td>' +
         '<td>' + plLink(pl.personId, esc(fullName(p))) + (pl.captain ? ' <span class="pill warn">C</span>' : '') +
-          (pl.gk ? ' <span class="pill acc">GK</span>' : '') + availPill(pl.personId) + '</td>' +
+          posPill(posOf(pl)) + availPill(pl.personId) + '</td>' +
         (isMgr() ? '<td class="small muted">' + esc((p && p.phone) || '') + '</td>' : '') +
         '<td class="num">' + attendCount(pl.personId) + '</td>' +
         '<td class="num">' + g + '</td>' +
@@ -9033,7 +9230,10 @@ function renderTeams() {
       <div class="small muted" id="pglNote" style="margin:-2px 0 6px"></div>
       <div class="small muted" id="pmpNote" style="margin:0 0 10px"></div>
       <label class="row small" style="gap:6px"><input type="checkbox" id="pc" ${pl.captain ? 'checked' : ''}> captain</label>
-      <label class="row small" style="gap:6px;margin-top:6px"><input type="checkbox" id="pg" ${pl.gk ? 'checked' : ''}> goalkeeper</label>
+      <div class="grid g2" style="margin-top:8px">
+        <div class="field"><label>Position</label><select id="ppos">${posOptions(posOf(pl))}</select></div>
+        <label class="row small" style="gap:6px;align-self:end;margin-bottom:10px"><input type="checkbox" id="pst" ${pl.start ? 'checked' : ''}> in the starting ${sideSize()}</label>
+      </div>
       <div class="row" style="margin-top:10px">
         <button class="btn sm injb" id="pinj">${INJ_ICON} ${person(pid) && person(pid).injury ? 'Injury details' : 'Mark injured'}</button>
         <!-- the rest of the person: contact, date of birth, next of kin and
@@ -9070,7 +9270,12 @@ function renderTeams() {
         const pp = person(pid);
         if (pp) { pp.firstName = first; pp.lastName = last; }
         pl.number = $('pn').value ? +$('pn').value : null;
-        pl.gk = $('pg').checked;
+        const wantStart = $('pst').checked;
+        if (wantStart && !pl.start && dest === tid && lineupOf(t).placed.length >= sideSize()) {
+          toast('The starting ' + sideSize() + ' is full — take somebody off it on the Overview pitch first.', 'bad'); return false;
+        }
+        setPos(pl, $('ppos').value);
+        if (wantStart && dest === tid) pl.start = true; else unplace(pl);   // a new side picks its own line-up
         const cap = $('pc').checked;
         if (dest !== tid) {
           t.players = t.players.filter(x => x.personId !== pid);
@@ -9097,6 +9302,7 @@ function renderTeams() {
   });
   $('teamList').querySelectorAll('[data-tcol]').forEach(b => b.onclick = () => editTeamColour(b.dataset.tcol));
   $('teamList').querySelectorAll('[data-addplayer]').forEach(b => b.onclick = () => addPlayerToTeam(b.dataset.addplayer));
+  bindPitch($('teamList'));
   countUpAll('#teamList td.num');
 }
 function addPlayerToTeam(tid) {
@@ -9116,7 +9322,10 @@ function addPlayerToTeam(tid) {
       <div class="field"><label>Emergency contact</label><input id="apEc" placeholder="Name · phone"></div>
     </div>
     <label class="row small" style="gap:6px"><input type="checkbox" id="apC"> captain</label>
-    <label class="row small" style="gap:6px;margin-top:6px"><input type="checkbox" id="apG"> goalkeeper</label>
+    <div class="grid g2" style="margin-top:8px">
+      <div class="field"><label>Position</label><select id="apPos">${posOptions('')}</select></div>
+      <label class="row small" style="gap:6px;align-self:end;margin-bottom:10px"><input type="checkbox" id="apSt"> in the starting ${sideSize()}</label>
+    </div>
     <div class="small muted" style="margin-top:8px">Players added here have no signed waiver on file — send them the form.</div>`,
     [{ label: 'Cancel' }, { label: 'Add', cls: 'accent', fn: () => {
       const t = team(tid);
@@ -9135,7 +9344,13 @@ function addPlayerToTeam(tid) {
       }
       const cap = $('apC').checked;
       if (cap) t.players.forEach(x => x.captain = false);
-      t.players.push({ personId: pid, number: $('apN').value ? +$('apN').value : null, captain: cap, gk: $('apG').checked });
+      const np = { personId: pid, number: $('apN').value ? +$('apN').value : null, captain: cap };
+      setPos(np, $('apPos').value);
+      if ($('apSt').checked) {
+        if (lineupOf(t).placed.length >= sideSize()) toast('The starting ' + sideSize() + ' is already full — added to the bench.', 'bad');
+        else np.start = true;
+      }
+      t.players.push(np);
       logMove(pid, null, tid);
       save(); render();
     } }]);
@@ -9573,7 +9788,7 @@ function renderPlayerList(data) {
     (cardsOn() ? th('c', 'YC', 1) + '<th class="num">RC</th>' : '') + th('t', 'Titles') + (isMgr() ? th('pay', 'Paid', 1) : '') + '</tr>' +
     rows.map(c => {
       const t = seasonTeam(lastS(c), last(c));
-      return '<tr data-pl="' + esc(c.pid) + '" style="--tc:' + esc(t.colour) + '"><td>' + avatar(c) + '<b>' + plLink(c.pid, esc(c.n)) + '</b>' +
+      return '<tr data-pl="' + esc(c.pid) + '" style="--tc:' + esc(t.colour) + '"><td>' + avatar(c) + '<b>' + plLink(c.pid, esc(c.n)) + '</b>' + posPillOf(c.pid) +
           (c.teams.length > 1 ? ' <span class="pill" data-tip="' + esc(c.teams.map(id => seasonTeam(lastS(c), id).name).join(' → ')) + '">' + c.teams.length + ' teams</span>' : '') +
           availPill(c.pid) + '</td>' +
         '<td class="small">' + (c.now ? crest(c.now.id, 'sm') + esc(c.now.name) : '<span class="muted">—</span>') + '</td>' +
@@ -9653,7 +9868,7 @@ function renderPlayer(data, c) {
         '<div class="row" style="gap:6px;margin-top:6px">' +
           (c.now ? '<span class="pill pltm">' + crest(c.now.id, 'sm') + esc(c.now.name) + champMark(c.now.id) + '</span>' : '<span class="pill">not in a team</span>') +
           (pl && pl.number ? '<span class="pill">#' + esc(pl.number) + '</span>' : '') +
-          (pl && pl.captain ? '<span class="pill warn">Captain</span>' : '') + (pl && pl.gk ? '<span class="pill acc">GK</span>' : '') +
+          (pl && pl.captain ? '<span class="pill warn">Captain</span>' : '') + (posOf(pl) ? '<span class="pill acc">' + esc(posOf(pl) + ' · ' + posName(posOf(pl))) + '</span>' : '') +
           (c.g ? '<span class="pill guestp">guest</span>' : '') + availPill(c.pid) +
         '</div></div>' +
       (c.now ? crest(c.now.id, 'res') : '') + '</div></div>' +
@@ -10946,7 +11161,7 @@ function printTable() {
       '<th>Games</th><th>Goals</th><th>Per game</th></tr></thead><tbody>' +
     scorers.map((r, i) => '<tr class="' + (bootHas(r, best) ? 'gold' : '') + '">' +
       '<td class="p">' + places[i] + '</td>' +
-      '<td class="nm2">' + esc(r.name) + '</td>' +
+      '<td class="nm2">' + esc(r.name + posText(r.personId)) + '</td>' +
       '<td class="tm">' + badge(r.teamId) + '<span class="nm">' + esc(teamName(r.teamId)) + '</span></td>' +
       '<td class="n">' + r.games + '</td><td class="n b">' + r.goals + '</td>' +
       '<td class="n">' + (r.games ? (r.goals / r.games).toFixed(1) : '—') + '</td></tr>').join('') +
@@ -13064,7 +13279,7 @@ function drawLive() {
           '<button class="att' + (here ? ' on' : '') + '" data-att="' + pl.personId + '" ' +
             'aria-pressed="' + here + '" data-tip="' + (here ? 'Here — tap to unmark' : 'Tick them in as they arrive') + '"></button>' +
           '<span class="mono muted" style="width:22px">' + (pl.number || '') + '</span>' +
-          '<span class="nm">' + esc(liveName(f, pl.personId)) + (pl.gk ? ' <span class="pill acc">GK</span>' : '') +
+          '<span class="nm">' + esc(liveName(f, pl.personId)) + posPill(posOf(pl)) +
           (pl.captain ? ' <span class="pill warn">C</span>' : '') +
           (g ? ' <span class="pill ok goalcount">' + BALL + g + '</span>' : '') +
           (y ? ' <span class="pill warn">' + y + 'Y</span>' : '') + (r ? ' <span class="pill bad">R</span>' : '') + availPill(pl.personId) + '</span>' +
@@ -13401,6 +13616,7 @@ function swapPlayer(tid, pid) {
       if (!pl) { toast('They are no longer in that squad.', 'bad'); return; }
       f0.players = f0.players.filter(x => x.personId !== pid);
       pl.captain = false;                 // the band belonged to the side they have left
+      unplace(pl);                        // and so did the spot in its line-up
       dest.players.push(pl);
       logMove(pid, tid, dest.id);
       save(); render();
@@ -15917,6 +16133,7 @@ function renderSettings() {
   $('stBoot').checked = bootOn();
   $('stAssist').checked = !!DB.season.assists;
   $('stMvp').checked = mvpOn(); $('stCards').checked = cardsOn(); $('stInj').checked = injOn();
+  $('stSide').value = String(sideSize());
   $('stSimple').checked = simpleComp();
   $('stNoSilver').checked = !!DB.season.noSilver;
   $('st3rd').checked = !!DB.finals3rd;
@@ -15992,6 +16209,7 @@ $('btnSaveSettings').onclick = () => {
   if ($('stMvp').checked) delete DB.season.noMvp; else DB.season.noMvp = true;
   if ($('stCards').checked) delete DB.season.noCards; else DB.season.noCards = true;
   if ($('stInj').checked) delete DB.season.noInj; else DB.season.noInj = true;
+  DB.season.side = +$('stSide').value || 5;
   if ($('stSimple').checked) DB.season.simple = true; else delete DB.season.simple;
   if ($('stNoSilver').checked) DB.season.noSilver = true; else delete DB.season.noSilver;
   if ($('st3rd').checked !== !!DB.finals3rd) set3rd($('st3rd').checked);
@@ -17720,7 +17938,7 @@ function bulletinParts() {
         : 'no assists logged yet',
       ast.length === 1 ? ast[0].teamId : null]])(astHolders(assistTable()))),
     // the MVP of the round, and the match they did it in: a round, or which final
-    ...((m => m ? [['MVP of the round', m.ids.map(personName).join(' & '), mvpGoals(m) + ' — ' +
+    ...((m => m ? [['MVP of the round', m.ids.map(id => personName(id) + posText(id)).join(' & '), mvpGoals(m) + ' — ' +
       [...new Set(m.ids.map(id => { const f = lastFx.find(x => (x.events || []).some(e => !e.adj && e.type === 'goal' && e.personId === id));
         return f ? fxRoundName(f) : lastTitle.replace(/ results$/, ''); }))].join(' & '),
       (personTeam(m.ids[0]) || {}).id || null, null, mvpTeams(m)]] : [])(roundTopScorer({ fx: lastFx }))),
@@ -17868,7 +18086,7 @@ function emailHtmlRaw(d, ball, crests) {
   const mvpOf = f => { const m = matchMvp(f);
     return m ? '<div style="font-size:12px;margin-top:4px;color:' + INK + '">' + MVP + ' ' +
       (m.nm ? '<b style="white-space:nowrap">' + esc(m.nm) + '</b>'
-        : m.ids.map(id => '<b style="white-space:nowrap">' + badge((personTeam(id) || {}).id, 18) + esc(personName(id)) + '</b>').join(', ')) +
+        : m.ids.map(id => '<b style="white-space:nowrap">' + badge((personTeam(id) || {}).id, 18) + esc(personName(id) + posText(id)) + '</b>').join(', ')) +
       mvpAfter(m, ' &middot; ') + '</div>' : ''; };
   const mark = px => ball ? '<img src="' + esc(ball) + '" width="' + px + '" height="' + px +
     '" alt="" style="display:block;border:0;outline:none">' : '';
@@ -18037,7 +18255,7 @@ function emailHtmlRaw(d, ball, crests) {
         'box-shadow:0 2px 0 rgba(233,161,0,.25)">' +
         MVP + ' <span style="color:#8a6200;font-size:11px;letter-spacing:.6px;text-transform:uppercase">of the round</span>' +
         rm.ids.map(id => '<div style="font-size:15px;font-weight:700;margin-top:3px;white-space:nowrap">' +
-          badge((personTeam(id) || {}).id, 20) + esc(personName(id)) + '</div>').join('') +
+          badge((personTeam(id) || {}).id, 20) + esc(personName(id) + posText(id)) + '</div>').join('') +
         '<div style="font-size:12px;color:#6b635c;margin-top:2px">' + mvpGoals(rm) + '</div>' +
       '</td></tr></table>');
     if (reg.length) {
@@ -18159,7 +18377,7 @@ function emailHtmlRaw(d, ball, crests) {
     d.scorers.slice(0, 10).forEach((r, i) => { const win = bootHas(r, best); A.push('<tr>' +
       '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';color:' + (win ? ACC : DIM) + ';width:' + (win ? '40px' : '22px') +
         ';font-weight:' + (win ? '700' : '400') + '">' + (win ? bootPic(36) : place[i]) + '</td>' +
-      '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + '">' + esc(r.name) + '</td>' +
+      '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + '">' + esc(r.name + posText(r.personId)) + '</td>' +
       '<td data-nostar style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';color:' + DIM + ';font-size:12px">' +
         dot(r.teamId) + esc(teamName(r.teamId)) + '</td>' +
       // a bar the width of the tally: the one chart an email can be trusted with
@@ -18327,7 +18545,7 @@ function emailText(d) {
   }
   if (d.opt.scorers && d.scorers.length) {
     L.push('', 'GOLDEN BOOT - TOP ' + d.scorers.length, rule);
-    d.scorers.slice(0, 10).forEach((r, i) => L.push(pad((i + 1) + '.', 4) + pad(r.name, 22) +
+    d.scorers.slice(0, 10).forEach((r, i) => L.push(pad((i + 1) + '.', 4) + pad(r.name + posText(r.personId), 22) +
       pad(teamName(r.teamId), 18) + padL(r.goals, 3) + '  ' + perGame(r) + ' a game'));
   }
   if (d.opt.assists && (d.assists || []).length) {
@@ -19148,7 +19366,7 @@ function publicPageHtml() {
   const foldBtn = (key, n) => n <= TOPN ? '' :
     '<button type="button" class="moreb" data-more="' + key + '" data-all="' + n + '">Show all ' + n + '</button>';
   const scRows = list => { const place = bootPlaces(list); return list.map((r, i) => '<tr' + foldRow('boot', i) + ' style="--tc:' + tc(r.teamId) + '"><td class="n dim">' +
-    (bootHas(r, best) ? BOOT_ICON : place[i]) + '</td><td class="tm">' + esc(r.name) +
+    (bootHas(r, best) ? BOOT_ICON : place[i]) + '</td><td class="tm">' + esc(r.name) + posPillOf(r.personId) +
     '<div class="sub" data-nostar>' + dot(r.teamId) + esc(teamName(r.teamId)) + '</div></td>' +
     '<td class="barc"><div class="bar"><i style="width:' + Math.round(best ? r.goals / best * 100 : 0) + '%;background:' + tc(r.teamId) + '"></i></div></td>' +
     '<td class="n"><b>' + r.goals + '</b></td><td class="n dim pg">' + perGame(r) + '</td></tr>').join(''); };
@@ -19422,6 +19640,8 @@ function publicPageHtml() {
       return '<div data-tm="' + esc(t0.id) + '" hidden>' +
         '<h2 class="dt">' + dot(t0.id) + esc(t0.name) + '<span>' +
           plural(fx.filter(f => f.status !== 'final' && !isOff(f)).length, 'match', 'matches') + ' to play</span></h2>' +
+        // the line-up the manager set in the tool, read-only, bench under it
+        (t0.players.length ? pitchHtml(t0, false) : '') +
         (fx.length ? '<div class="tw"><table><tr><th>Date</th><th class="n">Time</th><th class="n">Court</th>' +
           '<th></th><th>Opponent</th><th class="n">Result</th></tr>' +
           fx.map(f => line(f, t0.id)).join('') + '</table></div>' : empty('No matches yet.')) + '</div>';
@@ -19469,7 +19689,7 @@ function publicPageHtml() {
         '<th class="n hs">HT</th>' + (mvpOn() ? '<th class="n">MVP</th>' : '') + (cardsOn() ? '<th class="n hs">YC</th><th class="n hs">RC</th>' : '') +
         '<th>Titles</th></tr>' +
       rows.map((c, i) => '<tr' + foldRow('pl', i) + keys(c) + ' data-i="' + i + '"' + (c.now ? ' style="--tc:' + tc(c.now.id) + '"' : '') + '>' +
-        '<td class="tm">' + esc(c.n || '—') + '</td>' +
+        '<td class="tm">' + esc(c.n || '—') + posPillOf(c.pid) + '</td>' +
         '<td class="sub">' + (c.now ? dot(c.now.id) + esc(c.now.name) : '<span class="dim">&mdash;</span>') + '</td>' +
         '<td class="n dim hs">' + ((c.rows || []).length || '') + '</td>' +
         '<td class="n">' + (c.P || 0) + '</td><td class="n"><b>' + (c.G || 0) + '</b></td>' +
@@ -19522,7 +19742,7 @@ function publicPageHtml() {
      likely to be holding, because it is the one that is handed out. */
   return starHtml('<!doctype html><!-- Outfielder Leagues — © 2026 Outfielder Co. All rights reserved. Proprietary; no licence is granted. Copying, modifying, redistributing or reusing any part of this page is prohibited without written permission. outfielderco.com --><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(DB.season.name) + '</title>' +
-    '<style>' + PUB_CSS + '</style></head><body><div id="app"><!-' + '-APP-->' + app + '<!-' + '-/APP--></div>' +
+    '<style>' + PUB_CSS + PITCH_CSS + '</style></head><body><div id="app"><!-' + '-APP-->' + app + '<!-' + '-/APP--></div>' +
     // split, so the browser reading THIS page never mistakes them for the end of its own script
     '<scr' + 'ipt>(' + pubClient.toString() + ')();</scr' + 'ipt></body></html>');
 }
@@ -22293,11 +22513,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "05 Dec 05:29 · 771df6f". Nothing
+   the answer, and BUILD came out as the literal "05 Dec 06:50 · 832fb09". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '05 Dec 05:29 · 771df6f';
+const BUILD_RAW = '05 Dec 06:50 · 832fb09';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -22738,10 +22958,12 @@ function newLeague() {
     tick('nlMvp', true, 'Man of the match', 'named after every game, and the MVP of the round') +
     tick('nlCards', true, 'Cards', 'yellow and red, the discipline table and suspensions') +
     tick('nlInj', true, 'Injuries', 'who is out and when they are back') +
+    '<div class="field" style="margin-top:10px"><label>Players on the pitch</label><select id="nlSide">' +
+      '<option value="5">5 (4 + GK)</option><option value="6">6 (5 + GK)</option><option value="11">11 (10 + GK)</option></select></div>' +
     '<div class="small muted" style="margin-top:6px">All of these can be changed later in the competition&rsquo;s settings.</div>',
     [{ label: 'Cancel' }, { label: 'Create', cls: 'accent', fn: () => makeLeague({
       name: $('nlName').value, boot: $('nlBoot').checked, assists: $('nlAst').checked,
-      mvp: $('nlMvp').checked, cards: $('nlCards').checked, inj: $('nlInj').checked }) }]);
+      mvp: $('nlMvp').checked, cards: $('nlCards').checked, inj: $('nlInj').checked, side: +$('nlSide').value }) }]);
   setTimeout(() => { const n = $('nlName'); if (n) { n.focus(); n.select(); } }, 50);
 }
 function makeLeague(o) {
@@ -22751,6 +22973,7 @@ function makeLeague(o) {
   if (!o.boot) l.season.noBoot = true;
   if (o.assists && o.boot) l.season.assists = true;
   if (!o.mvp) l.season.noMvp = true;
+  if ([6, 11].indexOf(+o.side) >= 0) l.season.side = +o.side;
   if (!o.cards) l.season.noCards = true;
   if (!o.inj) l.season.noInj = true;
   ROOT.leagues.push(l);
