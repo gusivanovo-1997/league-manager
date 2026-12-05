@@ -5827,8 +5827,9 @@ const unplace = pl => { delete pl.start; delete pl.px; delete pl.py; };
 const PITCH_SLOTS = {
   5: [['GK', .5, .055], ['DF', .3, .2], ['DF', .7, .2], ['LW', .2, .41], ['RW', .8, .41]],
   6: [['GK', .5, .055], ['DF', .3, .19], ['DF', .7, .19], ['MF', .5, .3], ['LW', .2, .41], ['RW', .8, .41]],
-  11: [['GK', .5, .045], ['DF', .14, .17], ['DF', .38, .15], ['DF', .62, .15], ['DF', .86, .17],
-    ['LW', .12, .31], ['MF', .38, .29], ['MF', .62, .29], ['RW', .88, .31], ['FW', .4, .44], ['FW', .6, .44]]
+  // eleven a side uses the whole pitch, or the names hide behind each other
+  11: [['GK', .5, .04], ['DF', .13, .19], ['DF', .38, .16], ['DF', .62, .16], ['DF', .87, .19],
+    ['LW', .12, .4], ['MF', .38, .36], ['MF', .62, .36], ['RW', .88, .4], ['FW', .37, .62], ['FW', .63, .62]]
 };
 function lineupOf(t) {
   const n = sideSize(), starters = t.players.filter(p => p.start), on = starters.slice(0, n);
@@ -5891,7 +5892,7 @@ function pitchHtml(t, edit) {
       '<i class="pb">' + esc(pos || x.pl.number || '') + '</i><span class="pn">' + esc(shortName(x.pl.personId)) + '</span></' + end + '>'; };
   const chip = pl => '<' + (edit ? 'button type="button" data-bk="' + esc(t.id + '|' + pl.personId) + '"' : 'span') + ' class="bchip">' +
     (pl.number ? '<b>' + esc(pl.number) + '</b> ' : '') + esc(personName(pl.personId)) + posPill(posOf(pl)) + (edit ? ' <i>+</i>' : '') + '</' + (edit ? 'button' : 'span') + '>';
-  return '<div class="lineup" style="--c1:' + esc(c1) + ';--c2:' + esc(c2) + ';--ci:' + ink + '">' +
+  return '<div class="lineup' + (L.n === 11 ? ' n11' : '') + '" style="--c1:' + esc(c1) + ';--c2:' + esc(c2) + ';--ci:' + ink + '">' +
     '<div class="lhd"><b>Starting ' + L.n + '</b><span>' + (L.n - 1) + ' + goalkeeper</span>' +
       (edit ? '<span class="spacer"></span><label class="lsz">Players on the pitch <select data-side>' +
         [5, 6, 11].map(n => '<option value="' + n + '"' + (n === L.n ? ' selected' : '') + '>' + sideLabel(n) + '</option>').join('') + '</select></label>' : '') +
@@ -5981,7 +5982,8 @@ const PITCH_CSS = ".lineup{margin:14px 0 4px}.lineup .lhd{display:flex;align-ite
   "button.bchip{cursor:pointer}.bchip i{font-style:normal;font-weight:800;color:var(--c1)}" +
   ".ppos{display:inline-block;font:800 10px/1 system-ui,sans-serif;letter-spacing:.04em;padding:3px 5px;border-radius:5px;vertical-align:1px;" +
     "background:rgba(127,127,127,.18);border:1px solid rgba(127,127,127,.35);color:inherit;margin-left:2px}" +
-  "@media (max-width:560px){.pmk .pb{width:40px;height:40px;font-size:12px}.pmk .pn{font-size:10px;padding:1px 5px;max-width:84px}}";
+  ".lineup.n11 .pmk .pb{width:44px;height:44px;font-size:13px}.lineup.n11 .pmk .pn{font-size:10.5px}" +
+  "@media (max-width:560px){.pmk .pb{width:40px;height:40px;font-size:12px}.lineup.n11 .pmk .pb{width:31px;height:31px;font-size:10px}.lineup.n11 .pmk .pn{font-size:9px;max-width:64px}.pmk .pn{font-size:10px;padding:1px 5px;max-width:84px}}";
 document.head.insertAdjacentHTML('beforeend', '<style id="pitchCss">' + PITCH_CSS + '</style>');
 const TEAMTABS = [['overview', 'Overview'], ['matches', 'Matches'], ['table', 'Table'], ['stats', 'Stats'], ['squad', 'Squad']];
 const teamTab = {};
@@ -22513,11 +22515,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "05 Dec 06:50 · 832fb09". Nothing
+   the answer, and BUILD came out as the literal "05 Dec 07:09 · 506e3f0". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '05 Dec 06:50 · 832fb09';
+const BUILD_RAW = '05 Dec 07:09 · 506e3f0';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
