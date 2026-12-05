@@ -17943,7 +17943,7 @@ function bulletinParts() {
         : 'no assists logged yet',
       ast.length === 1 ? ast[0].teamId : null]])(astHolders(assistTable()))),
     // the MVP of the round, and the match they did it in: a round, or which final
-    ...((m => m ? [['MVP of the round', m.ids.map(id => personName(id) + posText(id)).join(' & '), mvpGoals(m) + ' — ' +
+    ...((m => m ? [['MVP of the round', m.ids.map(personName).join(' & '), mvpGoals(m) + ' — ' +
       [...new Set(m.ids.map(id => { const f = lastFx.find(x => (x.events || []).some(e => !e.adj && e.type === 'goal' && e.personId === id));
         return f ? fxRoundName(f) : lastTitle.replace(/ results$/, ''); }))].join(' & '),
       (personTeam(m.ids[0]) || {}).id || null, null, mvpTeams(m)]] : [])(roundTopScorer({ fx: lastFx }))),
@@ -18091,7 +18091,7 @@ function emailHtmlRaw(d, ball, crests) {
   const mvpOf = f => { const m = matchMvp(f);
     return m ? '<div style="font-size:12px;margin-top:4px;color:' + INK + '">' + MVP + ' ' +
       (m.nm ? '<b style="white-space:nowrap">' + esc(m.nm) + '</b>'
-        : m.ids.map(id => '<b style="white-space:nowrap">' + badge((personTeam(id) || {}).id, 18) + esc(personName(id) + posText(id)) + '</b>').join(', ')) +
+        : m.ids.map(id => '<b style="white-space:nowrap">' + badge((personTeam(id) || {}).id, 18) + esc(personName(id)) + '</b>').join(', ')) +
       mvpAfter(m, ' &middot; ') + '</div>' : ''; };
   const mark = px => ball ? '<img src="' + esc(ball) + '" width="' + px + '" height="' + px +
     '" alt="" style="display:block;border:0;outline:none">' : '';
@@ -18260,7 +18260,7 @@ function emailHtmlRaw(d, ball, crests) {
         'box-shadow:0 2px 0 rgba(233,161,0,.25)">' +
         MVP + ' <span style="color:#8a6200;font-size:11px;letter-spacing:.6px;text-transform:uppercase">of the round</span>' +
         rm.ids.map(id => '<div style="font-size:15px;font-weight:700;margin-top:3px;white-space:nowrap">' +
-          badge((personTeam(id) || {}).id, 20) + esc(personName(id) + posText(id)) + '</div>').join('') +
+          badge((personTeam(id) || {}).id, 20) + esc(personName(id)) + '</div>').join('') +
         '<div style="font-size:12px;color:#6b635c;margin-top:2px">' + mvpGoals(rm) + '</div>' +
       '</td></tr></table>');
     if (reg.length) {
@@ -18382,7 +18382,7 @@ function emailHtmlRaw(d, ball, crests) {
     d.scorers.slice(0, 10).forEach((r, i) => { const win = bootHas(r, best); A.push('<tr>' +
       '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';color:' + (win ? ACC : DIM) + ';width:' + (win ? '40px' : '22px') +
         ';font-weight:' + (win ? '700' : '400') + '">' + (win ? bootPic(36) : place[i]) + '</td>' +
-      '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + '">' + esc(r.name + posText(r.personId)) + '</td>' +
+      '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + '">' + esc(r.name) + '</td>' +
       '<td data-nostar style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';color:' + DIM + ';font-size:12px">' +
         dot(r.teamId) + esc(teamName(r.teamId)) + '</td>' +
       // a bar the width of the tally: the one chart an email can be trusted with
@@ -18550,7 +18550,7 @@ function emailText(d) {
   }
   if (d.opt.scorers && d.scorers.length) {
     L.push('', 'GOLDEN BOOT - TOP ' + d.scorers.length, rule);
-    d.scorers.slice(0, 10).forEach((r, i) => L.push(pad((i + 1) + '.', 4) + pad(r.name + posText(r.personId), 22) +
+    d.scorers.slice(0, 10).forEach((r, i) => L.push(pad((i + 1) + '.', 4) + pad(r.name, 22) +
       pad(teamName(r.teamId), 18) + padL(r.goals, 3) + '  ' + perGame(r) + ' a game'));
   }
   if (d.opt.assists && (d.assists || []).length) {
@@ -19370,8 +19370,8 @@ function publicPageHtml() {
   const foldRow = (key, i) => i < TOPN ? '' : ' class="xtra" data-x="' + key + '" hidden';
   const foldBtn = (key, n) => n <= TOPN ? '' :
     '<button type="button" class="moreb" data-more="' + key + '" data-all="' + n + '">Show all ' + n + '</button>';
-  const scRows = list => { const place = bootPlaces(list); return list.map((r, i) => '<tr' + foldRow('boot', i) + ' style="--tc:' + tc(r.teamId) + '"><td class="n dim">' +
-    (bootHas(r, best) ? BOOT_ICON : place[i]) + '</td><td class="tm">' + esc(r.name) + posPillOf(r.personId) +
+  const scRows = (list, bare) => { const place = bootPlaces(list); return list.map((r, i) => '<tr' + foldRow('boot', i) + ' style="--tc:' + tc(r.teamId) + '"><td class="n dim">' +
+    (bootHas(r, best) ? BOOT_ICON : place[i]) + '</td><td class="tm">' + esc(r.name) + (bare ? '' : posPillOf(r.personId)) +
     '<div class="sub" data-nostar>' + dot(r.teamId) + esc(teamName(r.teamId)) + '</div></td>' +
     '<td class="barc"><div class="bar"><i style="width:' + Math.round(best ? r.goals / best * 100 : 0) + '%;background:' + tc(r.teamId) + '"></i></div></td>' +
     '<td class="n"><b>' + r.goals + '</b></td><td class="n dim pg">' + perGame(r) + '</td></tr>').join(''); };
@@ -19440,7 +19440,7 @@ function publicPageHtml() {
         st.map(r => '<tr' + q(r) + ' style="--tc:' + tc(r.id) + '"><td class="n dim">' + r.pos + moveMark(mv, r.id) + '</td><td class="tm">' + dot(r.id) + esc(r.name) + '</td>' +
           '<td class="n">' + r.P + '</td><td class="n">' + gd(r) + '</td><td class="n"><b>' + r.Pts + '</b></td></tr>').join('') +
         '</table></div>' : empty('No teams yet.')) + '</div>') +
-      (!bootShown() ? '' : '<div>' + h2('Golden Boot') + (scorers.length ? '<div class="tw"><table>' + scRows(scorers.slice(0, 10)) + '</table></div>'
+      (!bootShown() ? '' : '<div>' + h2('Golden Boot') + (scorers.length ? '<div class="tw"><table>' + scRows(scorers.slice(0, 10), true) + '</table></div>'
         : empty('No goals logged yet.')) + '</div>') + '</div>' +
     (koTop ? '' : koHtml) +
     /* Who is scoring them, as a share of the whole competition, at the foot
@@ -22518,11 +22518,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "05 Dec 07:10 · 6c3dd08". Nothing
+   the answer, and BUILD came out as the literal "05 Dec 07:24 · 7acfbbf". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '05 Dec 07:10 · 6c3dd08';
+const BUILD_RAW = '05 Dec 07:24 · 7acfbbf';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
