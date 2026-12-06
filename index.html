@@ -5855,6 +5855,13 @@ const PITCH_SLOTS = {
   11: [['GK', .5, .04], ['DF', .13, .19], ['DF', .38, .16], ['DF', .62, .16], ['DF', .87, .19],
     ['LW', .12, .4], ['MF', .38, .36], ['MF', .62, .36], ['RW', .88, .4], ['FW', .37, .62], ['FW', .63, .62]]
 };
+/* A team shows its pitch only once it has a line-up. A squad nobody has
+   given a position or a start to has nothing to draw, and an empty pitch on
+   every team reads as unfinished, so until then the manager gets a button
+   (t.lineup = true) and the players' page shows nothing. Hide sets it false,
+   which keeps every position and start as it was. */
+const lineupSet = t => t.players.some(p => p.pos || p.gk || p.start);
+const lineupShown = t => t.lineup === true || (t.lineup !== false && lineupSet(t));
 function lineupOf(t) {
   const n = sideSize(), starters = t.players.filter(p => p.start), on = starters.slice(0, n);
   const slots = PITCH_SLOTS[n], used = new Set(), placed = [];
@@ -5927,7 +5934,8 @@ function pitchHtml(t, edit) {
     (L.over ? '<div class="small muted" style="margin-top:6px">' + plural(L.over + L.n, 'player') + ' are marked to start — the pitch takes ' + L.n +
       '; the rest wait on the bench.</div>' : '') +
     (L.bench.length ? '<div class="bench"><span class="bk">Bench</span>' + L.bench.map(chip).join('') + '</div>' : '') +
-    (edit ? '<div class="small muted" style="margin-top:6px">Drag a player to where they stand; tap one to change their position or take them off.</div>' : '') +
+    (edit ? '<div class="small muted" style="margin-top:6px">Drag a player to where they stand; tap one to change their position or take them off. ' +
+      '<button type="button" class="btn sm" style="margin-left:6px" data-lineup-off="' + esc(t.id) + '">Hide the pitch</button></div>' : '') +
   '</div>';
 }
 function editLineup(tid, pid) {
@@ -5957,6 +5965,12 @@ function bindPitch(root) {
     if (!requireMgr('Changing the team size')) return render();
     DB.season.side = +s.value; save(); render();
     toast('Every team in ' + DB.season.name + ' now starts ' + sideLabel(+s.value) + '.', 'ok');
+  });
+  root.querySelectorAll('[data-lineup],[data-lineup-off]').forEach(b => b.onclick = () => {
+    if (!requireMgr('Setting the line-up')) return;
+    const t = team(b.dataset.lineup || b.dataset.lineupOff); if (!t) return;
+    t.lineup = !!b.dataset.lineup; save(); render();
+    if (!t.lineup) toast('The pitch is hidden for ' + t.name + ' — positions and starters are kept.', 'ok');
   });
   root.querySelectorAll('.lineup [data-bk]').forEach(b => b.onclick = () => { const [tid, pid] = b.dataset.bk.split('|'); editLineup(tid, pid); });
   root.querySelectorAll('.pitch button.pmk').forEach(b => {
@@ -6042,7 +6056,9 @@ function teamPane(t, row, squad) {
       '<th class="num">HT</th>' + (cardsOn() ? '<th class="num">YC</th>' : '') + (isMgr() ? '<th></th>' : '') + '</tr>' + squad + '</table></div>'
     : '<div class="empty">No players yet — approve registrations or add manually.</div>';
   const ti = titlesOf(t.id);
-  return teamViz(t, row) + pitchHtml(t, isMgr()) +
+  return teamViz(t, row) + (lineupShown(t) ? pitchHtml(t, isMgr())
+      : isMgr() ? '<div class="row" style="margin:10px 0"><button type="button" class="btn sm" data-lineup="' + esc(t.id) + '">+ Set up the line-up</button>' +
+        '<span class="small muted">No positions or starters yet — this adds the pitch, here and on the players\' page.</span></div>' : '') +
     (ti.length ? '<div class="note">' + CROWN_SVG + ' Champions ' + ti.map(x => x.year).join(', ') + '</div>' : '') +
     teamNextUp(t);
 }
@@ -19697,7 +19713,7 @@ function publicPageHtml() {
         '<h2 class="dt">' + dot(t0.id) + esc(t0.name) + '<span>' +
           plural(fx.filter(f => f.status !== 'final' && !isOff(f)).length, 'match', 'matches') + ' to play</span></h2>' +
         // the line-up the manager set in the tool, read-only, bench under it
-        (t0.players.length ? pitchHtml(t0, false) : '') +
+        (t0.players.length && lineupShown(t0) ? pitchHtml(t0, false) : '') +
         (fx.length ? '<div class="tw"><table><tr><th>Date</th><th class="n">Time</th><th class="n">Court</th>' +
           '<th></th><th>Opponent</th><th class="n">Result</th></tr>' +
           fx.map(f => line(f, t0.id)).join('') + '</table></div>' : empty('No matches yet.')) + '</div>';
@@ -22586,11 +22602,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "06 Dec 02:05 · b603bca". Nothing
+   the answer, and BUILD came out as the literal "06 Dec 02:15 · aff80af". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '06 Dec 02:05 · b603bca';
+const BUILD_RAW = '06 Dec 02:15 · aff80af';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
