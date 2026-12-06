@@ -481,6 +481,8 @@ nav button.livenow.flash{animation:liveFlash 1.5s ease-in-out infinite}
 .p1 .crest.pod{width:calc(64px * var(--fs));height:calc(64px * var(--fs))}
 .crestbtn{border:0;background:none;padding:0;cursor:pointer;border-radius:10px;transition:transform .16s var(--bounce)}
 .crestbtn:hover{transform:scale(1.08)} .crestbtn .crest{margin:0}
+.shpick{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;margin:0 0 12px;border:1px solid var(--line, rgba(255,255,255,.12));border-radius:12px}
+.shpick>img{width:44px;height:48px;flex:0 0 auto}
 .scoreboard .tm .crest.sb{display:block;width:calc(62px * var(--fs));height:calc(62px * var(--fs));margin:0 auto 8px}
 /* on the projector every pixel of height belongs to the log and the squads the scorer taps:
    the badge sits beside the name, sized by the shorter of width and height */
@@ -3468,9 +3470,6 @@ tspan.gstar{fill:var(--gold)}
       <label class="row small" style="gap:7px;margin:-6px 0 12px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" id="fxSwap" style="margin-top:3px">
         <span style="flex:1"><b>Move players between teams</b> — an arrow button beside every player, on the squads, the
         attendance sheet and the match screen, to move them across before a game or during one (saved as soon as it is ticked)</span></label>
-      <label class="row small" style="gap:7px;margin:-6px 0 12px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" id="stSolid" style="margin-top:3px">
-        <span style="flex:1"><b>Plain shields in the team colour</b> — a team with no badge uploaded wears a solid shield in its own
-        colour instead of the grey one, here, on the players' page, the printed sheets and the email (saved as soon as it is ticked)</span></label>
       <!-- How many start, the keeper included: what the line-up pitch on
            Teams → Overview holds. The same choice is on the pitch itself. -->
       <div class="field" style="max-width:320px"><label>Players on the pitch</label>
@@ -4496,24 +4495,23 @@ function seedCrests() {
   });
   return n;
 }
-/* A team with no badge of its own can wear a plain shield in its own colour
-   instead of the grey one (Setup → Season, DB.season.solidCrest). It is made
+/* A team with no badge to upload can wear a plain shield in colours of its
+   own choosing instead (the badge card on Teams: t.shield = { c1, c2 } —
+   the body and the rim; the same colour twice is a solid shield). It is made
    here, as a picture, so everything that draws a crest — the app, the
    players' page, the printed sheets, the email — takes it with no change of
-   its own. t.logo is never written: untick it and the grey shield is back,
-   and an uploaded badge always wins. */
-const solidCrestOn = () => !!(DB.season && DB.season.solidCrest);
-const solidShield = t => {
-  const m = /^#?([0-9a-f]{6})$/i.exec(colour1(t)) || [0, '8a8279'], n = parseInt(m[1], 16);
-  // the edge: a shade darker, or lighter on a dark colour so a black side still shows on the dark screen
-  const lum = (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255;
-  const dk = k => { const v = n >> k & 255; return Math.round(lum < .25 ? v + (255 - v) * .38 : v * .72).toString(16).padStart(2, '0'); };
-  const svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 44'><path d='M20 2 36 7v13c0 11-7 18-16 22C11 38 4 31 4 20V7z' fill='#" + m[1] +
-    "' stroke='#" + dk(16) + dk(8) + dk(0) + "' stroke-width='2' stroke-linejoin='round'/></svg>";
+   its own. An uploaded picture is replaced when a shield is chosen and the
+   other way round; Remove takes both off and the grey shield is back. */
+const HEX6 = /^#[0-9a-f]{6}$/i;
+const shieldSvg = (c1, c2) => {
+  c1 = HEX6.test(c1 || '') ? c1 : '#8a8279'; c2 = HEX6.test(c2 || '') ? c2 : c1;
+  const svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 44'><path d='M20 3.2 34.8 7.9V20c0 10.3-6.5 16.9-14.8 20.6C11.7 36.9 5.2 30.3 5.2 20V7.9z' fill='" + c1 +
+    "' stroke='" + c2 + "' stroke-width='3.4' stroke-linejoin='round'/></svg>";
   return 'data:image/svg+xml,' + encodeURIComponent(svg);
 };
+const shieldOf = t => t && t.shield && HEX6.test(t.shield.c1 || '') ? shieldSvg(t.shield.c1, t.shield.c2) : '';
 const logoOf = tid => { const t = tid && team(tid); if (!t) return '';
-  return t.logo && CREST_OK.test(t.logo) ? t.logo : solidCrestOn() ? solidShield(t) : ''; };
+  return t.logo && CREST_OK.test(t.logo) ? t.logo : shieldOf(t); };
 /* The grey shield a team with no crest wears. The stylesheet draws it for
    .crest.none; this is the same drawing where a picture is needed instead
    of a background — inside the title race, which is an SVG. */
@@ -4527,7 +4525,7 @@ const crestRules = (sel, attr) => DB.teams.filter(t => logoOf(t.id))
   .map(t => sel + '[' + (attr || 'data-t') + '="' + t.id + '"]{background-image:url("' + logoOf(t.id) + '")}').join('\n');
 let crestSig = null;
 function paintCrests() {
-  const sig = solidCrestOn() + '|' + DB.teams.map(t => t.id + ':' + (t.logo ? t.logo.length + t.logo.slice(-24) : colour1(t))).join('|');
+  const sig = DB.teams.map(t => t.id + ':' + (t.logo ? t.logo.length + t.logo.slice(-24) : t.shield ? t.shield.c1 + t.shield.c2 : '')).join('|');
   if (sig === crestSig) return;
   crestSig = sig;
   let el = $('crestCss');
@@ -4679,17 +4677,28 @@ function editCrest(tid) {
     const tt = team(tid);
     if (!tt) { toast('That team was removed in the other window.', 'bad'); return; }
     tt.logo = logo;
+    if (logo) delete tt.shield;
     if (save() === false) return;
     render(); toast(msg, 'ok');
   };
+  const sh = t.shield || {}, s1 = HEX6.test(sh.c1 || '') ? sh.c1 : colour1(t), s2 = HEX6.test(sh.c2 || '') ? sh.c2 : colour2(t);
+  const hex = c => HEX6.test(c) ? c : '#8a8279';
   modal('Badge — ' + t.name,
     '<div style="text-align:center;margin-bottom:12px">' + crest(tid, 'xl') + '</div>' +
+    // no picture to hand: a plain shield in colours of the team's choosing
+    '<div class="shpick"><img id="shPrev" alt="" src="' + esc(shieldSvg(hex(s1), hex(s2))) + '">' +
+      '<div><b>No badge? Use a plain shield</b><div class="row small" style="gap:10px;margin-top:6px;flex-wrap:wrap">' +
+        '<label class="row" style="gap:5px">Shield <input type="color" id="shC1" value="' + esc(hex(s1)) + '" style="height:32px;width:46px;padding:2px"></label>' +
+        '<label class="row" style="gap:5px">Rim <input type="color" id="shC2" value="' + esc(hex(s2)) + '" style="height:32px;width:46px;padding:2px"></label>' +
+        '<button type="button" class="btn sm" id="shMatch">' + sphere(t, 14) + ' Match the team colours</button>' +
+        '<button type="button" class="btn sm accent" id="shUse">Use this shield</button></div>' +
+      '<div class="small muted" style="margin-top:4px">Pick the same colour twice for one solid colour.</div></div></div>' +
     '<div class="small muted" style="text-align:center;line-height:1.7">A PNG with a see-through background, a flag, or a ' +
       'square badge on a plain black or white backdrop — that backdrop is taken out, a coloured one is left alone, ' +
       'because on a flag the colour is the flag.' +
       (t.logo ? '<br>If this badge still shows its square corners, <b>Take the backdrop out</b> runs that over it again.' : '') + '</div>' +
     '<input type="file" id="crestFile" accept="image/*" style="display:none">',
-    [{ label: 'Remove — grey shield', cls: 'bad', fn: () => set('', 'Badge removed — ' + t.name + ' shows the grey shield.') }]
+    [{ label: 'Remove — grey shield', cls: 'bad', fn: () => { const tt = team(tid); if (tt) delete tt.shield; set('', 'Badge removed — ' + t.name + ' shows the grey shield.'); } }]
       .concat(supplied ? [{ label: 'Use the supplied badge', fn: () => set(supplied, 'The supplied badge is back on ' + t.name + '.') }] : [])
       .concat(t.logo ? [{ label: 'Take the backdrop out', fn: () => { (async () => {
         const tt = team(tid);
@@ -4702,6 +4711,17 @@ function editCrest(tid) {
         } catch (e) { toast('That badge could not be read as a picture.', 'bad'); }
       })(); }, }] : [])
       .concat([{ label: 'Close' }, { label: 'Upload a picture…', cls: 'accent', fn: () => { $('crestFile').click(); return false; } }]));
+  const prev = () => { $('shPrev').src = shieldSvg($('shC1').value, $('shC2').value); };
+  $('shC1').oninput = prev; $('shC2').oninput = prev;
+  $('shMatch').onclick = () => { $('shC1').value = hex(colour1(t)); $('shC2').value = hex(colour2(t)); prev(); };
+  $('shUse').onclick = () => {
+    const tt = team(tid);
+    if (!tt) { closeModal(); toast('That team was removed in the other window.', 'bad'); return; }
+    // an uploaded badge is replaced, so it is kept in the safety copy first
+    if (tt.logo && !brace('replacing ' + tt.name + '\'s badge with a plain shield')) return;
+    tt.shield = { c1: $('shC1').value, c2: $('shC2').value };
+    closeModal(); set('', 'A plain shield for ' + tt.name + '.');
+  };
   $('crestFile').onchange = async e => {
     const f = e.target.files[0];
     if (!f) return;
@@ -10853,12 +10873,6 @@ function generateFixtures(keepHistory) {
   save(); render();
   toast(fixtures.length + ' matches generated over ' + roundNo + ' rounds.', 'ok');
 }
-$('stSolid').onchange = () => {
-  if (!requireMgr('Changing the team shields')) { $('stSolid').checked = solidCrestOn(); return; }
-  DB.season.solidCrest = $('stSolid').checked;
-  save(); paintCrests(); render();
-  toast(DB.season.solidCrest ? 'Teams with no badge now wear a shield in their own colour.' : 'Teams with no badge are back to the grey shield.', 'ok');
-};
 $('fxSwap').onchange = () => {
   if (!requireMgr('Changing who can be moved between teams')) { $('fxSwap').checked = swapOn(); return; }
   DB.season.swap = $('fxSwap').checked;
@@ -16211,7 +16225,7 @@ function renderSettings() {
   $('stReportSub').placeholder = DB.season.name || '';
   $('stBoot').checked = bootOn();
   $('stAssist').checked = !!DB.season.assists;
-  $('stMvp').checked = mvpOn(); $('stCards').checked = cardsOn(); $('stInj').checked = injOn(); $('fxSwap').checked = swapOn(); $('stSolid').checked = solidCrestOn();
+  $('stMvp').checked = mvpOn(); $('stCards').checked = cardsOn(); $('stInj').checked = injOn(); $('fxSwap').checked = swapOn();
   $('stSide').value = String(sideSize());
   $('stSimple').checked = simpleComp();
   $('stNoSilver').checked = !!DB.season.noSilver;
@@ -22628,11 +22642,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "06 Dec 02:18 · 16b60ae". Nothing
+   the answer, and BUILD came out as the literal "06 Dec 02:23 · 348128a". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '06 Dec 02:18 · 16b60ae';
+const BUILD_RAW = '06 Dec 02:23 · 348128a';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
