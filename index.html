@@ -3468,6 +3468,9 @@ tspan.gstar{fill:var(--gold)}
       <label class="row small" style="gap:7px;margin:-6px 0 12px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" id="fxSwap" style="margin-top:3px">
         <span style="flex:1"><b>Move players between teams</b> — an arrow button beside every player, on the squads, the
         attendance sheet and the match screen, to move them across before a game or during one (saved as soon as it is ticked)</span></label>
+      <label class="row small" style="gap:7px;margin:-6px 0 12px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" id="stSolid" style="margin-top:3px">
+        <span style="flex:1"><b>Plain shields in the team colour</b> — a team with no badge uploaded wears a solid shield in its own
+        colour instead of the grey one, here, on the players' page, the printed sheets and the email (saved as soon as it is ticked)</span></label>
       <!-- How many start, the keeper included: what the line-up pitch on
            Teams → Overview holds. The same choice is on the pitch itself. -->
       <div class="field" style="max-width:320px"><label>Players on the pitch</label>
@@ -4493,7 +4496,24 @@ function seedCrests() {
   });
   return n;
 }
-const logoOf = tid => { const t = tid && team(tid); return t && t.logo && CREST_OK.test(t.logo) ? t.logo : ''; };
+/* A team with no badge of its own can wear a plain shield in its own colour
+   instead of the grey one (Setup → Season, DB.season.solidCrest). It is made
+   here, as a picture, so everything that draws a crest — the app, the
+   players' page, the printed sheets, the email — takes it with no change of
+   its own. t.logo is never written: untick it and the grey shield is back,
+   and an uploaded badge always wins. */
+const solidCrestOn = () => !!(DB.season && DB.season.solidCrest);
+const solidShield = t => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(colour1(t)) || [0, '8a8279'], n = parseInt(m[1], 16);
+  // the edge: a shade darker, or lighter on a dark colour so a black side still shows on the dark screen
+  const lum = (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255;
+  const dk = k => { const v = n >> k & 255; return Math.round(lum < .25 ? v + (255 - v) * .38 : v * .72).toString(16).padStart(2, '0'); };
+  const svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 44'><path d='M20 2 36 7v13c0 11-7 18-16 22C11 38 4 31 4 20V7z' fill='#" + m[1] +
+    "' stroke='#" + dk(16) + dk(8) + dk(0) + "' stroke-width='2' stroke-linejoin='round'/></svg>";
+  return 'data:image/svg+xml,' + encodeURIComponent(svg);
+};
+const logoOf = tid => { const t = tid && team(tid); if (!t) return '';
+  return t.logo && CREST_OK.test(t.logo) ? t.logo : solidCrestOn() ? solidShield(t) : ''; };
 /* The grey shield a team with no crest wears. The stylesheet draws it for
    .crest.none; this is the same drawing where a picture is needed instead
    of a background — inside the title race, which is an SVG. */
@@ -4504,10 +4524,10 @@ const SHIELD = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' vie
 const crest = (tid, size) => '<i class="crest' + (logoOf(tid) ? '' : ' none') + (size ? ' ' + size : '') +
   '" data-t="' + esc(tid || '') + '" aria-hidden="true"></i>';
 const crestRules = (sel, attr) => DB.teams.filter(t => logoOf(t.id))
-  .map(t => sel + '[' + (attr || 'data-t') + '="' + t.id + '"]{background-image:url("' + t.logo + '")}').join('\n');
+  .map(t => sel + '[' + (attr || 'data-t') + '="' + t.id + '"]{background-image:url("' + logoOf(t.id) + '")}').join('\n');
 let crestSig = null;
 function paintCrests() {
-  const sig = DB.teams.map(t => t.id + ':' + (t.logo ? t.logo.length + t.logo.slice(-24) : '')).join('|');
+  const sig = solidCrestOn() + '|' + DB.teams.map(t => t.id + ':' + (t.logo ? t.logo.length + t.logo.slice(-24) : colour1(t))).join('|');
   if (sig === crestSig) return;
   crestSig = sig;
   let el = $('crestCss');
@@ -10833,6 +10853,12 @@ function generateFixtures(keepHistory) {
   save(); render();
   toast(fixtures.length + ' matches generated over ' + roundNo + ' rounds.', 'ok');
 }
+$('stSolid').onchange = () => {
+  if (!requireMgr('Changing the team shields')) { $('stSolid').checked = solidCrestOn(); return; }
+  DB.season.solidCrest = $('stSolid').checked;
+  save(); paintCrests(); render();
+  toast(DB.season.solidCrest ? 'Teams with no badge now wear a shield in their own colour.' : 'Teams with no badge are back to the grey shield.', 'ok');
+};
 $('fxSwap').onchange = () => {
   if (!requireMgr('Changing who can be moved between teams')) { $('fxSwap').checked = swapOn(); return; }
   DB.season.swap = $('fxSwap').checked;
@@ -16185,7 +16211,7 @@ function renderSettings() {
   $('stReportSub').placeholder = DB.season.name || '';
   $('stBoot').checked = bootOn();
   $('stAssist').checked = !!DB.season.assists;
-  $('stMvp').checked = mvpOn(); $('stCards').checked = cardsOn(); $('stInj').checked = injOn(); $('fxSwap').checked = swapOn();
+  $('stMvp').checked = mvpOn(); $('stCards').checked = cardsOn(); $('stInj').checked = injOn(); $('fxSwap').checked = swapOn(); $('stSolid').checked = solidCrestOn();
   $('stSide').value = String(sideSize());
   $('stSimple').checked = simpleComp();
   $('stNoSilver').checked = !!DB.season.noSilver;
@@ -22602,11 +22628,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "06 Dec 02:15 · aff80af". Nothing
+   the answer, and BUILD came out as the literal "06 Dec 02:18 · 16b60ae". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '06 Dec 02:15 · aff80af';
+const BUILD_RAW = '06 Dec 02:18 · 16b60ae';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
