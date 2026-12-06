@@ -2934,11 +2934,6 @@ tspan.gstar{fill:var(--gold)}
           <option value="ko">Knockout bracket — 4, 8, 16 or 32 teams, seeded</option>
           <option value="world">World Cup — 48 teams, 12 groups of 4</option></select></div>
       </div>
-      <!-- Saved the moment it is ticked, not with Generate: generating
-           throws the draw away, and this is no reason to. -->
-      <label class="row small" style="gap:7px;margin:2px 0 12px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" id="fxSwap" style="margin-top:3px">
-        <span style="flex:1"><b>Move players between teams</b> — an arrow button beside every player, on the squads, the
-        attendance sheet and the match screen, to move them across before a game or during one</span></label>
       <div class="row">
         <button class="btn accent" id="btnGenFx">Generate fixtures</button>
         <button class="btn sm" id="btnNewSeason">Start a new season…</button>
@@ -3279,7 +3274,7 @@ tspan.gstar{fill:var(--gold)}
     </div>
 
     <div class="card" id="cardTablets">
-      <h3>3 · Share this league between tablets</h3>
+      <h3>Share this league between tablets</h3>
       <div class="note" id="shareMgrNote" hidden style="margin:0 0 12px">Whether a league is shared at
         all is the owner's. Once it is, the code for it is yours to copy and to hand on — and a code
         you have been given goes in with <b>Join a shared league</b> below.</div>
@@ -3305,15 +3300,15 @@ tspan.gstar{fill:var(--gold)}
         </div>
         <div class="shbox">
           <b>This tablet is joining one</b>
-          <span class="small muted">On the other tablet, open this tab, press <b>Join a shared league</b>
+          <span class="small muted">On the other tablet, open <b>Setup &rarr; Access &amp; data</b> (a referee: <b>Communication &rarr; Public page</b>), press <b>Join a shared league</b>
             and paste the code. It appears in the league switcher and starts syncing at once.</span>
           <div class="row"><button class="btn sm" id="shareNow2">Sync now</button></div>
           <div class="row"><button class="btn sm accent" id="shareJoin">Join a shared league…</button>
             <button class="btn sm bad" id="shareTake">Take the shared copy</button></div>
           <span class="small muted" id="shareTakeNote">When this machine and the others have fallen out of step, one of them
             has to give in. <b>Take the shared copy</b> throws away what is here and pulls the shared one
-            down. The opposite — <b>Send this copy up</b> — is on the live page card above, where a
-            manager can reach it too. The address and the key are kept either way.</span>
+            down. The opposite — <b>Send this copy up</b> — is on <b>Communication &rarr; Public page</b>, on
+            the live page card, where a manager can reach it too. The address and the key are kept either way.</span>
           <span class="small muted">Every tablet keeps its own full copy, so a wifi drop never stops a match
             being scored — whatever was logged goes up when the signal comes back.</span>
         </div>
@@ -3321,9 +3316,9 @@ tspan.gstar{fill:var(--gold)}
       <details class="hint">
         <summary>Putting the league on a second tablet, in order</summary>
         <ol class="small muted" style="line-height:1.9;margin:8px 0 0;padding-left:18px">
-          <li><b>On this tablet:</b> set the web app up above, then tick <b>share this league</b>.</li>
+          <li><b>On this tablet:</b> set the web app up under <b>Communication &rarr; Public page</b>, then tick <b>share this league</b> here.</li>
           <li>Press <b>Copy the join code</b> and send it to yourself — a message, an email, anything.</li>
-          <li><b>On the other tablet:</b> open the tool, sign in, and come to this same tab.</li>
+          <li><b>On the other tablet:</b> open the tool, sign in, and come to <b>Setup &rarr; Access &amp; data</b>.</li>
           <li>Press <b>Join a shared league</b> and paste the code.</li>
           <li>Both now show the same league. Score on either; whatever one writes, the other picks up within
             a few seconds. Two referees should take <b>different matches</b> — the same match on two tablets
@@ -3467,6 +3462,12 @@ tspan.gstar{fill:var(--gold)}
         <b>Count cards</b> — yellow and red cards on the match screen, the discipline table and suspensions</label>
       <label class="row small" style="gap:7px;margin:0 0 12px"><input type="checkbox" id="stInj">
         <b>Track injuries</b> — who is injured and when they are back, beside their name</label>
+      <!-- With the other things a competition does, at Gus's request (it was
+           under Draw). Saved the moment it is ticked, like it always was:
+           it changes nothing recorded, so it needs no Save. -->
+      <label class="row small" style="gap:7px;margin:-6px 0 12px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" id="fxSwap" style="margin-top:3px">
+        <span style="flex:1"><b>Move players between teams</b> — an arrow button beside every player, on the squads, the
+        attendance sheet and the match screen, to move them across before a game or during one (saved as soon as it is ticked)</span></label>
       <!-- How many start, the keeper included: what the line-up pitch on
            Teams → Overview holds. The same choice is on the pitch itself. -->
       <div class="field" style="max-width:320px"><label>Players on the pitch</label>
@@ -6492,8 +6493,8 @@ function render() {
   ({ dash: renderDash, regs: renderRegs, teams: renderTeams, fixtures: renderFixtures, live: renderLive, attend: renderAttend, finance: renderFinance,
      table: renderTable, results: renderResults, finals: renderFinals, stats: renderStats, honours: renderHonours,
      bulletin: renderBulletin, signup: renderSignup, settings: renderSettings, players: renderPlayers,
-     draw: renderFixtures, access: renderSettings,
-     share: renderPublish }[currentView] || (() => {}))();
+     draw: renderFixtures, access: () => { placeTablets('access'); renderSettings(); renderPublish(); },
+     share: () => { placeTablets('share'); renderPublish(); } }[currentView] || (() => {}))();
   paintSections();
   syncShine();
   freshView = false;                      // spent: the next redraw is a redraw
@@ -16168,7 +16169,7 @@ function renderSettings() {
   $('stReportSub').placeholder = DB.season.name || '';
   $('stBoot').checked = bootOn();
   $('stAssist').checked = !!DB.season.assists;
-  $('stMvp').checked = mvpOn(); $('stCards').checked = cardsOn(); $('stInj').checked = injOn();
+  $('stMvp').checked = mvpOn(); $('stCards').checked = cardsOn(); $('stInj').checked = injOn(); $('fxSwap').checked = swapOn();
   $('stSide').value = String(sideSize());
   $('stSimple').checked = simpleComp();
   $('stNoSilver').checked = !!DB.season.noSilver;
@@ -21522,7 +21523,7 @@ function paintShare() {
   const q = syncCount(syncDiff());
   el.className = 'note ' + (SY.state === 'err' ? 'warn' : !c.share ? '' : SY.state === 'off' ? 'act' : 'ok');
   el.innerHTML = DB.demo ? '<b>This is the demo season.</b> It is never shared or published — restore your own league to use any of this.'
-    : !c.url ? '<b>No web app yet.</b> Set one up above — sharing goes through it.'
+    : !c.url ? '<b>No web app yet.</b> Set one up under Communication → Public page — sharing goes through it.'
     : !c.share ? '<b>Not shared.</b> This tablet is the only copy of this league. Tick the box to share it.'
     : SY.state === 'err' ? '<b>Not syncing.</b> ' + esc(SY.err || 'the web app refused it') +
       '. The work here is safe; it goes up as soon as that is fixed.'
@@ -21533,7 +21534,7 @@ function paintShare() {
   const box = $('shareCodeBox');
   if (box) {
     const code = joinCode();
-    box.textContent = code || (c.share ? 'Set the web app up above to get a code.' : 'Turn sharing on to get a code.');
+    box.textContent = code || (c.share ? 'Set the web app up under Communication → Public page to get a code.' : 'Turn sharing on to get a code.');
     box.classList.toggle('muted', !code);
   }
   if ($('shareCode')) $('shareCode').disabled = !joinCode();
@@ -21556,6 +21557,15 @@ function paintPub() {
     : '<span class="pill">ready</span> Press <b>Update it now</b> to send the first copy.';
   $('pubNow').disabled = !c.url || !!DB.demo;
   $('pubOpen').disabled = !c.url;
+}
+/* Sharing between tablets lives in Setup → Access & data, under the PINs.
+   A referee cannot open Setup, and a referee at a new tablet is exactly who
+   needs the join box — so for them the same card is shown on the Public
+   page instead, where they always found it. One card, moved, never two. */
+function placeTablets(v) {
+  const c = $('cardTablets'); if (!c) return;
+  if (v === 'share' && !isMgr()) { document.querySelector('.view[data-view="share"]').appendChild(c); return; }
+  if (v === 'access') { const d = $('cardData'); if (d && d.parentNode) d.parentNode.insertBefore(c, d); }
 }
 function renderPublish() {
   const c = pubCfg();
@@ -21658,7 +21668,7 @@ $('pubShare').onchange = () => {
   if (!requireOwner('Sharing the league')) { $('pubShare').checked = pubCfg().share; return; }
   const on = $('pubShare').checked;
   const c = pubCfg();
-  if (on && (!c.url || !c.key)) { $('pubShare').checked = false; return toast('Set the web app up first — the address above.', 'bad'); }
+  if (on && (!c.url || !c.key)) { $('pubShare').checked = false; return toast('Set the web app up first — Communication → Public page, the web app address.', 'bad'); }
   DB.publish = Object.assign(pubCfg(), { share: on });
   if (save() === false) return;
   if (on) { syncLoad(); syncLoop(); toast('Shared. Other tablets can join with the code.', 'ok'); }
@@ -22576,11 +22586,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "05 Dec 09:24 · 96bb8fd". Nothing
+   the answer, and BUILD came out as the literal "06 Dec 02:05 · b603bca". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '05 Dec 09:24 · 96bb8fd';
+const BUILD_RAW = '06 Dec 02:05 · b603bca';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -23433,7 +23443,8 @@ syncLoop();
     ids.forEach(id => { const el = document.getElementById(id); if (el) host.appendChild(el); });
   };
   into('draw', ['fxGenCard']);
-  into('access', ['cardStaff', 'cardData', 'cardReset']);
+  // sharing between tablets sits under the PINs, above the data (Gus)
+  into('access', ['cardStaff', 'cardTablets', 'cardData', 'cardReset']);
 })();
 showGate();
 const backIn = recentRole();
