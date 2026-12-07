@@ -2961,6 +2961,8 @@ tspan.gstar{fill:var(--gold)}
       <div class="row">
         <select id="liveSel" data-nostar style="max-width:460px"></select>
         <button class="btn accent" id="btnLiveLoad">Open match</button>
+        <!-- every match at the chosen match's kick-off, on its other courts, started together -->
+        <button class="btn ok" id="btnOpenSlot" hidden data-tip="Open every match at this kick-off on the other courts and start all their clocks together">Start all</button>
         <button class="btn nact" id="btnCloseTop" data-tip="Close the open match, or clear one left running">Close match</button>
         <button class="btn nact" id="btnFull" data-tip="Put the match on a TV or a projector">Full screen</button>
         <button class="btn nact end" id="btnNightEnd" hidden>&#10003; Finish the night</button>
@@ -4884,8 +4886,31 @@ function toggleAttend(f, pid) {
    it reaches that side's other games still to be finished, and a game put
    on later starts with the side's list from its latest game that night.
    A game already played keeps the list it was played with. */
-const seriesNightOf = f => isSeries() && f && f.stage === 'regular' && f.date ?
-  (DB.fixtures || []).filter(x => x && x !== f && x.stage === 'regular' && x.date === f.date && !isOff(x)) : [];
+/* A COMPETITION PLAYED IN ONE DAY IS TICKED ONCE A TEAM TOO, in every
+   format. The whole thing is one day and one fee, so a squad ticked in for
+   its first game is in for the rest of the day — its later games, the
+   finals included — and nobody is asked again. It is the rachão's rule
+   with the whole day as the night. */
+const singleDay = () => {
+  if (isSeries() || (DB.season.gap != null && +DB.season.gap !== 0)) return false;
+  const d = new Set((DB.fixtures || []).filter(f => f && f.date && !isOff(f)).map(f => f.date));
+  return d.size === 1;
+};
+const seriesNightOf = f => {
+  if (!f || !f.date) return [];
+  if (isSeries() && f.stage === 'regular')
+    return (DB.fixtures || []).filter(x => x && x !== f && x.stage === 'regular' && x.date === f.date && !isOff(x));
+  return singleDay() ? (DB.fixtures || []).filter(x => x && x !== f && x.date === f.date && !isOff(x)) : [];
+};
+/* GAMES PLAYED, for the per-game numbers. A fee is per day (attendCount),
+   but goals per game is per game: a one-day competition is one day, and
+   counting it as one appearance made ten goals over eight matches read as
+   ten in one. Played in one day, a player's games are the matches they were
+   ticked in for; otherwise the two numbers are the same thing, and a
+   rachão keeps counting its nights, as it always has. */
+const appsOf = pid => singleDay()
+  ? (DB.fixtures || []).filter(f => !isOff(f) && isHere(f, pid)).length
+  : attendCount(pid);
 const attSide = (f, pid) => (f.guestOf && f.guestOf[pid]) || (personTeam(pid) || {}).id;
 function seriesMirror(f, pid, on, tid) {
   if (!tid) return;
@@ -5087,6 +5112,8 @@ function renderAttend() {
   }
   if (!rs.some(r => r.key === attKey)) attKey = attendDefault(rs);
   const i = rs.findIndex(r => r.key === attKey), R = rs[i];
+  // played in one day: a round still to come shows the sides as they were ticked in earlier in the day
+  if (singleDay() && R.fx.filter(f => f.status !== 'final' && seriesCarry(f)).length) save();
   $('attSel').innerHTML = rs.map(r => '<option value="' + esc(r.key) + '"' + (r.key === attKey ? ' selected' : '') + '>' +
     esc(r.label) + (r.live ? '  — live now' : r.played ? '  — played' : '') + '</option>').join('');
   $('attSel').onchange = () => { attKey = $('attSel').value; freshView = true; renderAttend(); freshView = false; };
@@ -9239,7 +9266,7 @@ function renderTeams() {
         '<td>' + plLink(pl.personId, esc(fullName(p))) + (pl.captain ? ' <span class="pill warn">C</span>' : '') +
           posPill(posOf(pl)) + availPill(pl.personId) + '</td>' +
         (isMgr() ? '<td class="small muted">' + esc((p && p.phone) || '') + '</td>' : '') +
-        '<td class="num">' + attendCount(pl.personId) + '</td>' +
+        '<td class="num">' + appsOf(pl.personId) + '</td>' +
         '<td class="num">' + g + '</td>' +
         (assistOn() ? '<td class="num">' + (allEvents().filter(e => e.type === 'assist' && e.personId === pl.personId).length || '') + '</td>' : '') +
         '<td class="num">' + (ht[pl.personId] || '') + '</td>' + (cardsOn() ? '<td class="num">' + y + '</td>' : '') +
@@ -12279,7 +12306,14 @@ function tidyLive() {
     const mine = !f.openedBy || f.openedBy === DEVICE;
     const siblings = DB.fixtures.filter(x => x.id !== f.id && roundKey(x) === roundKey(f));
     const roundIn = siblings.length && siblings.every(x => x.status === 'final' || isOff(x));
-    if (idle >= 12 * 3600e3 || (mine && (idle >= 3 * 3600e3 || roundIn))) {
+    /* A clock that is going is a match being played, goals or not. Three
+       courts at once, two of them confirmed: "the rest of its round is in"
+       was true of the third, which had no goal yet, so it was closed under
+       the referee — its chip went from the bar and it had to be found and
+       opened again. Only a match whose clock never ran is tidied that way. */
+    if (f.clock && f.clock.running) return;
+    const started = f.clock && (+f.clock.elapsed > 0 || (f.clock.period && f.clock.period !== 'H1'));
+    if (idle >= 12 * 3600e3 || (mine && (idle >= 3 * 3600e3 || (roundIn && !started)))) {
       f.status = 'scheduled'; delete f.openedAt; delete f.openedBy; delete f.openedWin; delete f.clock; n++;
     }
   });
@@ -12353,6 +12387,7 @@ function renderLive() {
   if (sec) { sec.classList.toggle('running', !!live.id); sec.classList.remove('picking'); }
 
   paintCourts(true);
+  paintOpenSlot();
 
   // the same Close that is on the match log, reachable before you open one
   const stuck = stuckLive(), cb = $('btnCloseTop');
@@ -12391,6 +12426,45 @@ $('btnCloseTop').onclick = () => {
   toast(plural(still.length, 'match', 'matches') + ' put back on the schedule.', 'ok');
 };
 $('btnLiveLoad').onclick = () => { openLive($('liveSel').value); };
+/* ONE TAP FOR A WHOLE KICK-OFF. Three courts at 20:10 used to be three
+   trips through the picker and three Start presses, with the third match
+   a minute behind the first. The matches at the chosen match's date and
+   time that are not finished, not called off, not on another tablet and not
+   already running are opened here and their clocks started at the same
+   instant. Each side arrives ticked in as it was for its last game of the
+   day (seriesCarry, a one-day competition or a rachão night); a side with
+   nobody ticked in is named first, so attendance is taken before, not
+   forgotten. */
+const slotMates = f => !f || !f.date || !f.time ? [] : DB.fixtures.filter(x => x.date === f.date && x.time === f.time &&
+  x.status !== 'final' && !isOff(x) && x.homeId && x.awayId && !openElsewhere(x) && !(x.clock && x.clock.running))
+  .sort((a, b) => String(a.court || '').padStart(3, '0').localeCompare(String(b.court || '').padStart(3, '0')));
+function paintOpenSlot() {
+  const b = $('btnOpenSlot'); if (!b) return;
+  const f = DB.fixtures.find(x => x.id === $('liveSel').value), g = slotMates(f);
+  b.hidden = g.length < 2;
+  if (!b.hidden) b.textContent = '▶ Start all ' + g.length + ' at ' + f.time;
+}
+$('liveSel').addEventListener('change', paintOpenSlot);
+$('btnOpenSlot').onclick = () => {
+  const f = DB.fixtures.find(x => x.id === $('liveSel').value), g = slotMates(f);
+  if (g.length < 2) return paintOpenSlot();
+  if (g.some(x => seriesCarry(x))) save();
+  const empty = [];
+  g.forEach(x => [x.homeId, x.awayId].forEach(tid => { const a = attendHere(x, tid);
+    if (a.of && !a.in && !a.g) empty.push(teamName(tid)); }));
+  if (empty.length && !ask('Nobody is ticked in yet for ' + empty.join(', ') + '.\n\nStart all ' + g.length +
+      ' matches anyway? (Cancel to take the attendance first.)')) return;
+  const now = Date.now();
+  g.forEach(x => {
+    if (x.status === 'scheduled') x.status = 'live';
+    x.openedAt = now; x.openedBy = DEVICE; x.openedWin = WIN; x.edAt = now;
+    x.clock = { running: true, elapsed: 0, half: 1, period: 'H1', t0: now, saved: now };
+    try { claimTake(x.id); } catch (e) {}
+  });
+  save();
+  openLive(g[0].id);
+  toast(plural(g.length, 'match', 'matches') + ' started at ' + f.time + ' — each is on the bar above with its own clock.', 'ok');
+};
 /* The bar's red and green: there only while a match is open, Reset for a
    manager, Finalise for whoever may still change the result. Once a
    referee's result is confirmed the green button gives way to the pill
@@ -12605,6 +12679,7 @@ function paintCourts(force) {
         f.id !== live.id && !on[f.id] && !openElsewhere(f))
       .sort((a, b) => key(a).localeCompare(key(b)))[0];
     if (next) s.value = next.id;
+    paintOpenSlot();
     try { s.focus(); } catch (e) {}
     toast(next
       ? 'Next up: ' + teamName(next.homeId) + ' v ' + teamName(next.awayId) +
@@ -14116,6 +14191,8 @@ function closeMatch(f) {
 
 function finaliseMatch(f) {
   f = fxNow(f) || f;
+  // a game drawn after the side was ticked in (a final made later in the day) takes the day's list now
+  if (f.status !== 'final' && seriesCarry(f)) save();
   const s = score(f);
   // a confirmed score is what is shown and pre-filled when it is updated, not the events tally
   const shown = shownScore(f);
@@ -14277,7 +14354,11 @@ function finaliseMatch(f) {
       [[f.homeId, 'fnH'], [f.awayId, 'fnA']].forEach(([tid, id]) => {
         if (!$(id) || !$(id).checked) return;
         const t = team(tid);
-        if (t) f.attended = [...new Set(attendedIn(f).concat(t.players.map(p => p.personId)))];
+        if (t) {
+          f.attended = [...new Set(attendedIn(f).concat(t.players.map(p => p.personId)))];
+          // in for the day: reaches the side's later games on a one-day competition (and a rachão night)
+          t.players.forEach(p => seriesMirror(f, p.personId, true, tid));
+        }
       });
       f.homeGoals = hg; f.awayGoals = ag;
       if (ko) {
@@ -15612,18 +15693,18 @@ function renderStats() {
       (asts.length ? ((top, place) => asts.slice(0, 10).map((r, i) => '<tr><td class="num">' + (astHas(r, top) ? AST_ICON : place[i]) + '</td>' +
         '<td>' + (astHas(r, top) ? '<b>' + plLink(r.personId, esc(r.name)) + '</b>' : plLink(r.personId, esc(r.name))) + '</td>' +
         '<td class="small muted hs">' + crest(r.teamId) + esc(teamName(r.teamId)) + '</td>' +
-        '<td class="num">' + attendCount(r.personId) + '</td>' +
+        '<td class="num">' + appsOf(r.personId) + '</td>' +
         '<td class="num"><b>' + r.assists + '</b></td>' +
-        '<td class="num hs">' + (attendCount(r.personId) ? (r.assists / attendCount(r.personId)).toFixed(1) : '—') + '</td></tr>').join(''))(astTop(asts), astPlaces(asts.slice(0, 10)))
+        '<td class="num hs">' + (appsOf(r.personId) ? (r.assists / appsOf(r.personId)).toFixed(1) : '—') + '</td></tr>').join(''))(astTop(asts), astPlaces(asts.slice(0, 10)))
         : '<tr><td colspan="6" class="muted">No assists logged yet.</td></tr>');
   }
   $('scorerTbl').innerHTML = '<tr><th class="num">#</th><th>Player</th><th class="hs">Team</th><th class="num">Played</th><th class="num">Goals</th><th class="num hs">HT</th><th class="num hs">Per match</th></tr>' +
     (sc.length ? scTop.map((r, i) => '<tr><td class="num">' + (bootHas(r, scBest) ? BOOT_ICON : scPlace[i]) + '</td><td>' +
       (bootHas(r, scBest) ? '<b>' + plLink(r.personId, esc(r.name)) + '</b>' : plLink(r.personId, esc(r.name))) + '</td>' +
       '<td class="small muted hs">' + crest(r.teamId) + '' +
-        esc(teamName(r.teamId)) + '</td><td class="num">' + (r.personId ? attendCount(r.personId) : '—') + '</td>' +
+        esc(teamName(r.teamId)) + '</td><td class="num">' + (r.personId ? appsOf(r.personId) : '—') + '</td>' +
       '<td class="num"><b>' + r.goals + '</b></td><td class="num hs">' + (ht[r.personId] || '') + '</td><td class="num hs">' +
-        (r.personId && attendCount(r.personId) ? (r.goals / attendCount(r.personId)).toFixed(1) : '—') +
+        (r.personId && appsOf(r.personId) ? (r.goals / appsOf(r.personId)).toFixed(1) : '—') +
       '</td></tr>').join('')
       : '<tr><td colspan="6" class="empty">No goals logged.</td></tr>');
 
@@ -16606,7 +16687,7 @@ function exportExcel() {
 
   const xlBoot = scorerTable().filter(r => r.personId), xlPlace = bootPlaces(xlBoot);
   sheets.push({ name: 'Golden Boot', rows: [['Rank', 'Player', 'Team', 'Played', 'Goals']]
-    .concat(xlBoot.map((r, i) => [xlPlace[i], r.name, teamName(r.teamId), attendCount(r.personId), r.goals])) });
+    .concat(xlBoot.map((r, i) => [xlPlace[i], r.name, teamName(r.teamId), appsOf(r.personId), r.goals])) });
 
   sheets.push({ name: 'Attendance', rows: [['Player', 'Team', 'Games attended']]
     .concat(attendTable().map(r => [r.name, r.teamId ? teamName(r.teamId) : '', r.games])) });
@@ -18912,7 +18993,7 @@ function grandWinners() {
   return out;
 }
 // goals a game, or assists a game: the same sum over the games they turned up for
-const perGame = (r, what) => { const g = r.personId ? attendCount(r.personId) : 0;
+const perGame = (r, what) => { const g = r.personId ? appsOf(r.personId) : 0;
   return g ? ((+r[what || 'goals'] || 0) / g).toFixed(1) : '—'; };
 /* A World Cup on the published page is not a ladder of forty-eight. It is
    twelve groups of four and the race for the eight third places, which is
@@ -22642,11 +22723,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "06 Dec 02:23 · 348128a". Nothing
+   the answer, and BUILD came out as the literal "07 Dec 08:44 · 8538860". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '06 Dec 02:23 · 348128a';
+const BUILD_RAW = '07 Dec 08:44 · 8538860';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
