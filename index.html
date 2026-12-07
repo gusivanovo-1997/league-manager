@@ -9327,7 +9327,9 @@ function renderTeams() {
     const [tid, pid] = b.dataset.pedit.split('|');
     const t = team(tid), pl = t.players.find(p => p.personId === pid);
     const goalsNow = allEvents().filter(e => e.type === 'goal' && e.personId === pid).length;
-    const attNow = attendCount(pid);
+    // matches ticked in for, which is what attendPlan below adds to and takes from — not nights, which
+    // on a rachão night or a one-day competition is one however many games were played
+    const attNow = attendSets(tid, pid).inThem.length;
     const ycNow = allEvents().filter(e => e.type === 'yellow' && e.personId === pid).length;
     const rcNow = allEvents().filter(e => e.type === 'red' && e.personId === pid).length;
     const who = person(pid) || {};
@@ -10097,7 +10099,7 @@ function editPlayerSeason(pid, key) {
     // matches against a team since deleted count on this page, not in that editor
     const lr = ((careers().by[pid] || {}).rows || []).find(x => x.s.live), ev = allEvents().filter(e => e.personId === pid);
     if (lr && $('pglNote')) {
-      const dG = (+lr.r.G || 0) - ev.filter(e => e.type === 'goal').length, dP = (+lr.r.P || 0) - attendCount(pid);
+      const dG = (+lr.r.G || 0) - ev.filter(e => e.type === 'goal').length, dP = (+lr.r.P || 0) - attendSets(t.id, pid).inThem.length;
       if (dG || dP) $('pglNote').insertAdjacentHTML('beforebegin', '<div class="small muted" style="margin:-2px 0 6px">Not in these boxes: ' +
         plural(dP, 'game') + ' and ' + plural(dG, 'goal') + ' against a team since deleted — the Players page still counts them.</div>');
     }
@@ -12311,7 +12313,7 @@ function tidyLive() {
        was true of the third, which had no goal yet, so it was closed under
        the referee — its chip went from the bar and it had to be found and
        opened again. Only a match whose clock never ran is tidied that way. */
-    if (f.clock && f.clock.running) return;
+    if (f.clock && f.clock.running && idle < 12 * 3600e3) return;    // half a day on, it was plainly left behind
     const started = f.clock && (+f.clock.elapsed > 0 || (f.clock.period && f.clock.period !== 'H1'));
     if (idle >= 12 * 3600e3 || (mine && (idle >= 3 * 3600e3 || (roundIn && !started)))) {
       f.status = 'scheduled'; delete f.openedAt; delete f.openedBy; delete f.openedWin; delete f.clock; n++;
@@ -12435,11 +12437,20 @@ $('btnLiveLoad').onclick = () => { openLive($('liveSel').value); };
    day (seriesCarry, a one-day competition or a rachão night); a side with
    nobody ticked in is named first, so attendance is taken before, not
    forgotten. */
-const slotMates = f => !f || !f.date || !f.time ? [] : DB.fixtures.filter(x => x.date === f.date && x.time === f.time &&
-  x.status !== 'final' && !isOff(x) && x.homeId && x.awayId && !openElsewhere(x) && !(x.clock && x.clock.running))
-  .sort((a, b) => String(a.court || '').padStart(3, '0').localeCompare(String(b.court || '').padStart(3, '0')));
+// a match already under way — clock run, paused at the break, or anything recorded on it — is left as it is
+// (declared, not const: renderLive can paint the bar before this part of the script has run)
+function underWay(x) {
+  return !!(x.clock && (x.clock.running || +x.clock.elapsed > 0 || (x.clock.period && x.clock.period !== 'H1'))) ||
+    (x.events || []).some(e => !e.adj);
+}
+function slotMates(f) {
+  if (!f || !f.date || !f.time) return [];
+  return DB.fixtures.filter(x => x.date === f.date && x.time === f.time &&
+    x.status !== 'final' && !isOff(x) && x.homeId && x.awayId && !openElsewhere(x) && !underWay(x))
+    .sort((a, b) => String(a.court || '').padStart(3, '0').localeCompare(String(b.court || '').padStart(3, '0')));
+}
 function paintOpenSlot() {
-  const b = $('btnOpenSlot'); if (!b) return;
+  const b = $('btnOpenSlot'); if (!b || !$('liveSel') || !DB || !Array.isArray(DB.fixtures)) return;
   const f = DB.fixtures.find(x => x.id === $('liveSel').value), g = slotMates(f);
   b.hidden = g.length < 2;
   if (!b.hidden) b.textContent = '▶ Start all ' + g.length + ' at ' + f.time;
@@ -12454,16 +12465,19 @@ $('btnOpenSlot').onclick = () => {
     if (a.of && !a.in && !a.g) empty.push(teamName(tid)); }));
   if (empty.length && !ask('Nobody is ticked in yet for ' + empty.join(', ') + '.\n\nStart all ' + g.length +
       ' matches anyway? (Cancel to take the attendance first.)')) return;
+  // ask() reloads when the other window saved while the question was up: start what is there now
+  const f2 = DB.fixtures.find(x => x.id === f.id), go2 = slotMates(f2);
+  if (!go2.length) { renderLive(); return toast('Those matches have been opened or played elsewhere meanwhile.', 'bad'); }
   const now = Date.now();
-  g.forEach(x => {
+  go2.forEach(x => {
     if (x.status === 'scheduled') x.status = 'live';
     x.openedAt = now; x.openedBy = DEVICE; x.openedWin = WIN; x.edAt = now;
     x.clock = { running: true, elapsed: 0, half: 1, period: 'H1', t0: now, saved: now };
     try { claimTake(x.id); } catch (e) {}
   });
   save();
-  openLive(g[0].id);
-  toast(plural(g.length, 'match', 'matches') + ' started at ' + f.time + ' — each is on the bar above with its own clock.', 'ok');
+  openLive(go2[0].id);
+  toast(plural(go2.length, 'match', 'matches') + ' started at ' + f.time + ' — each is on the bar above with its own clock.', 'ok');
 };
 /* The bar's red and green: there only while a match is open, Reset for a
    manager, Finalise for whoever may still change the result. Once a
@@ -22723,11 +22737,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "07 Dec 08:44 · 8538860". Nothing
+   the answer, and BUILD came out as the literal "07 Dec 08:49 · 0484d71". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '07 Dec 08:44 · 8538860';
+const BUILD_RAW = '07 Dec 08:49 · 0484d71';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
