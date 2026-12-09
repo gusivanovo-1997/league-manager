@@ -10918,10 +10918,9 @@ $('btnGenFx').onclick = () => {
   if (!requireMgr('Generating the draw')) return;
   const start = $('fxStart').value;
   if (!start) { $('fxStart').classList.add('err'); return toast('Pick the first match day first.', 'bad'); }
-  if (start < todayISO()) {
-    $('fxStart').classList.add('err');
-    return toast('That day has already passed — choose one from today onwards.', 'bad');
-  }
+  /* A draw may start on any day, past ones included: a customer in another
+     time zone is already a day ahead or behind, and a competition being
+     entered after it was played has its dates behind it too (Gus). */
   const reg = DB.fixtures.filter(f => f.stage === 'regular');
   const finals = DB.fixtures.filter(f => f.stage !== 'regular');
   if (!reg.length && !finals.length) return generateFixtures();      // nothing to lose
@@ -11520,9 +11519,9 @@ function renderFixtures() {
     e.dataset.fxmem = '1';
     e.addEventListener('change', () => { if (fxSave()) save(); });
   });
-  $('fxStart').min = todayISO();
+  $('fxStart').removeAttribute('min');
   const wd = +$('fxDay').value;
-  $('fxStartHint').textContent = 'Any day from today — it moves to the ' + DAYS[wd] + ' on or after it.';
+  $('fxStartHint').textContent = 'Any day, past or future — it moves to the ' + DAYS[wd] + ' on or after it.';
   $('fxNote').innerHTML = drawSummary() + clashNote();
 
   const pick = sel.value;
@@ -11653,7 +11652,7 @@ function rescheduleRound(key) {
   if (!fx.length) return toast('That round is not called off.', 'bad');
   const was = fx.map(f => f.date).filter(Boolean).sort()[0] || '';
   modal('A new date for ' + roundName(key),
-    '<div class="grid g2"><div class="field"><label>New date</label><input type="date" id="cxDate" min="' + todayISO() + '"></div>' +
+    '<div class="grid g2"><div class="field"><label>New date</label><input type="date" id="cxDate"></div>' +
       '<div class="field"><label>First kick-off (optional)</label><input type="time" id="cxTime"></div></div>' +
     '<div class="small muted">' + plural(fx.length, 'match', 'matches') + ' move' + (fx.length === 1 ? 's' : '') + ' to the new date and go back on the schedule. ' +
       'Each keeps its own time and court unless you give a first kick-off, in which case they keep the gaps between them. ' +
@@ -11781,11 +11780,9 @@ function defaultStart() {
 }
 // the next occurrence of a weekday from today, today itself included
 function nextMatchNight(wd) { return snapToWeekday(todayISO(), wd); }
-// keep a chosen date on the right night and never behind today
+// keep a chosen date on the right night — any night, past ones included
 function normaliseStart(iso, wd) {
-  let d = snapToWeekday(iso || todayISO(), wd);
-  while (d < todayISO()) d = addDays(d, 7);
-  return d;
+  return snapToWeekday(iso || todayISO(), wd);
 }
 function statusPill(f) {
   return isOff(f) ? '<span class="pill bad" data-tip="' + esc(f.offReason || 'Called off') + '">called off</span>' :
@@ -22805,11 +22802,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "09 Dec 08:01 · b55b67c". Nothing
+   the answer, and BUILD came out as the literal "09 Dec 08:02 · 5f06f62". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '09 Dec 08:01 · b55b67c';
+const BUILD_RAW = '09 Dec 08:02 · 5f06f62';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -23638,8 +23635,7 @@ $('fxDay').onchange = () => {                       // snap the date to the new 
   $('fxStart').value = normaliseStart($('fxStart').value, +$('fxDay').value);
   if (currentView === 'fixtures') renderFixtures();
 };
-// a draw cannot start in the past: the calendar refuses to offer it, and a
-// date typed in by hand is caught on the way to generating
+// a date typed in by hand is moved onto the chosen match night
 $('fxStart').onblur = () => {
   if (!$('fxStart').value) return;
   const fixed = normaliseStart($('fxStart').value, +$('fxDay').value);
