@@ -279,6 +279,9 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 @keyframes pulseBtn{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
 @media (prefers-reduced-motion:reduce){.pulse{animation:none}}
 /* the night's matches: a time, who is playing, and a way in */
+/* a later round: there, but faded until it is up next */
+.nxm.later{opacity:.42}
+.nxm.later:hover,.nxm.later:focus-visible{opacity:.75}
 .nxm{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%;margin-bottom:7px;
   background:var(--card);border:1px solid var(--line2);border-radius:10px;padding:10px 12px;
   font:inherit;color:var(--text);text-align:left;cursor:pointer;
@@ -12374,8 +12377,8 @@ function renderLive() {
         '" data-tail="' + esc(' · ' + label(f)) + '">' +
         esc(runOptHead(f) + ' \u00b7 ' + label(f)) + '</option>').join('')) +
       group('Open in another window', elsewhere.map(f => opt(f, '◐ ', '')).join('')) +
-      group('Today \u2014 still to play', todo.filter(f => !dayBlock(f)).map(f => opt(f, '', '')).join('')) +
-      group('Other days \u2014 not today', todo.filter(f => dayBlock(f)).map(f => opt(f, '\ud83d\udd12 ', 'done')).join('')) +
+      group('Up next' + (upNext().key ? ' \u2014 ' + roundName(upNext().key) : ''), todo.filter(f => !dayBlock(f)).map(f => opt(f, '', '')).join('')) +
+      group('Later rounds \u2014 opening one asks first', todo.filter(f => dayBlock(f)).map(f => opt(f, '', 'done')).join('')) +
       group('Already played', done.map(f =>
         opt(f, '✓ ', 'done').replace('</option>',
           '  [' + f.homeGoals + '-' + f.awayGoals + (koNote(f, true) ? ' ' + koNote(f, true) : '') + ']</option>')).join(''))
@@ -12383,7 +12386,7 @@ function renderLive() {
   if (live.id) sel.value = live.id;
   // a redraw caused by the other window saving must not move the choice under the referee's finger
   else if (!freshView && keep && DB.fixtures.some(f => f.id === keep)) sel.value = keep;
-  else if (todo.length) sel.value = (todo.find(f => !dayBlock(f)) || todo[0]).id;   // land on the next one today
+  else if (todo.length) sel.value = (todo.find(f => !dayBlock(f)) || todo[0]).id;   // land on the round up next
   sel.dataset.open = live.id || '';
   // a phone gives the picker's room back to the match once one is open
   const sec = document.querySelector('.view[data-view="live"]');
@@ -12453,14 +12456,14 @@ function slotMates(f) {
 function paintOpenSlot() {
   const b = $('btnOpenSlot'); if (!b || !$('liveSel') || !DB || !Array.isArray(DB.fixtures)) return;
   const f = DB.fixtures.find(x => x.id === $('liveSel').value), g = slotMates(f);
-  b.hidden = g.length < 2 || !!dayBlock(f);           // a whole kick-off is started on its own day only
+  b.hidden = g.length < 2;
   if (!b.hidden) b.textContent = '▶ Start all ' + g.length + ' at ' + f.time;
 }
 $('liveSel').addEventListener('change', paintOpenSlot);
 $('btnOpenSlot').onclick = () => {
   const f = DB.fixtures.find(x => x.id === $('liveSel').value), g = slotMates(f);
   if (g.length < 2) return paintOpenSlot();
-  if (dayBlock(f)) { alert('\u26d4 NOT TODAY\n\nThe matches at ' + fmtDate(f.date) + ' ' + f.time + ' are not today\'s. Start all only starts today\'s matches. Nothing has been changed.'); return paintOpenSlot(); }
+  if (!dayGate(f, g.length)) return paintOpenSlot();
   if (g.some(x => seriesCarry(x))) save();
   const empty = [];
   g.forEach(x => [x.homeId, x.awayId].forEach(tid => { const a = attendHere(x, tid);
@@ -12619,65 +12622,54 @@ document.addEventListener('webkitfullscreenchange', fsLost);
 document.addEventListener('fullscreenchange', paintFull);
 document.addEventListener('webkitfullscreenchange', paintFull);
 paintFull();
-/* THE MATCH SCREEN PLAYS TODAY. A match from next week opened by mistake
-   went live, was left when the referee went back to tonight's, and sat on
-   the bar and in the stuck list as a game in progress that was never going
-   to be played (Gus). So a match that is not finished and not already open
-   opens only on its own day: today, or yesterday until 6 in the morning for
-   a night that runs past midnight. A match with no date opens once nothing
-   before it is still to play. Anything else is stopped with the reason in
-   plain words. A manager can still play it today — a postponed game, or a
-   round brought forward once the one before it is closed — but only by
-   moving it to today, said in so many words, so the match and its date
-   never disagree. A referee is sent to a manager. A finished match still
-   opens (to read or correct, it never goes live) and so does one already
-   live, because closing a stuck match starts with opening it. */
+/* THE ROUND UP NEXT. A match from next week opened by mistake went live,
+   was left when the referee went back to tonight's, and sat on the bar as a
+   game in progress that was never going to be played (Gus). Locking other
+   days out was too much — matches get simulated, brought forward and
+   played out of turn on purpose — so nothing is refused. What is up next is
+   the round of the earliest match still to play, plus anything dated today
+   or earlier (a postponed game, tonight's round while an old one is still
+   open) and anything already live. Everything else is drawn faded on the
+   match screen, and opening one asks first, in capitals, saying it goes
+   live OUT OF SEQUENCE. OK opens it exactly as it is: no date is changed.
+   A finished match never asks (it opens to read or correct and never goes
+   live). The hat (runSeriesHat, seriesPickGame) passes 'ok' — a rachão
+   night has its own rules for what is on. */
 function playDays() {
   const d = new Date(), out = [todayISO()];
-  if (d.getHours() < 6) out.push(isoOf(new Date(d.getTime() - 864e5)));
+  if (d.getHours() < 6) out.push(isoOf(new Date(d.getTime() - 864e5)));   // a night that runs past midnight
   return out;
 }
+function upNext() {
+  const when = x => (x.date || '9999-99-99') + ' ' + (x.time || '');
+  const todo = (DB.fixtures || []).filter(x => x && x.status !== 'final' && !isOff(x) && x.homeId && x.awayId)
+    .sort((a, b) => when(a).localeCompare(when(b)));
+  if (!todo.length) return { key: null, ids: new Set(), todo };
+  const key = roundKey(todo[0]), today = playDays()[0];
+  const ids = new Set(todo.filter(x => roundKey(x) === key || x.status === 'live' || (x.date && x.date <= today)).map(x => x.id));
+  return { key, ids, todo };
+}
+// null when the match is in sequence; otherwise what is up next instead
 function dayBlock(f) {
   if (!f || f.status === 'final' || f.status === 'live' || isOff(f)) return null;
-  const days = playDays();
-  if (f.date && days.indexOf(f.date) >= 0) return null;
-  // what comes before it and is not finished: an earlier day, or (undated) an earlier round of the same stage, or the league before the finals
-  const before = DB.fixtures.filter(x => x && x !== f && x.status !== 'final' && !isOff(x) && x.homeId && x.awayId &&
-    (f.date ? !!x.date && x.date < f.date
-      : (f.stage !== 'regular' && x.stage === 'regular') || (x.stage === f.stage && (x.round || 0) < (f.round || 0))))
-    .sort((a, b) => ((a.date || '') + (a.time || '')).localeCompare((b.date || '') + (b.time || '')));
-  if (!f.date) return before.length ? { why: 'undated', before } : null;
-  return { why: f.date > days[0] ? 'future' : 'past', before };
+  const u = upNext();
+  return u.ids.has(f.id) ? null : u;
 }
-// true when the match may be opened, having told the person why not otherwise
-function dayGate(f) {
-  const b = dayBlock(f);
-  if (!b) return true;
-  const what = teamName(f.homeId) + ' v ' + teamName(f.awayId) + (f.date ? ' (' + fmtDate(f.date) + (f.time ? ' ' + f.time : '') + ')' : '');
-  const line = x => '  · ' + teamName(x.homeId) + ' v ' + teamName(x.awayId) + (x.date ? '  ' + fmtDate(x.date) + (x.time ? ' ' + x.time : '') : '');
-  const waiting = b.before.length ? '\n\nStill to play before it:\n' + b.before.slice(0, 6).map(line).join('\n') +
-    (b.before.length > 6 ? '\n  … and ' + (b.before.length - 6) + ' more' : '') : '';
-  const head = b.why === 'future' ? '⛔ NOT TODAY — THIS MATCH IS ON A LATER DAY\n\n' + what + ' is not played today (' + fmtDate(todayISO()) + ').'
-    : b.why === 'past' ? '⛔ NOT TODAY — THIS MATCH WAS DUE ON AN EARLIER DAY\n\n' + what + ' was never played on its day.'
-    : '⛔ NOT YET — THIS MATCH HAS NO DATE\n\n' + what + ' comes after matches that are still to play.';
-  if (b.before.length && b.why !== 'past') {
-    alert(head + waiting + '\n\nIt cannot be opened until the round before it is closed. Nothing has been changed.');
-    return false;
-  }
-  if (!isMgr()) {
-    alert(head + '\n\nOnly today\'s matches can be opened. If it really is being played today, ask a manager to move it to today. Nothing has been changed.');
-    return false;
-  }
-  if (!ask(head + '\n\nOnly today\'s matches can be opened, so a match from another day does not get left running in the background.' +
-      '\n\nIf it really is being played now, press OK to MOVE IT TO TODAY (' + fmtDate(todayISO()) + ') and open it.' +
-      '\nPress Cancel to leave it on its own day.')) return false;
-  const g = fxNow(f);
-  if (!g || dayBlock(g) === null) return !!g;           // the other window settled it meanwhile
-  brace();
-  g.movedFrom = g.date || ''; g.date = todayISO(); g.edAt = Date.now();
-  if (save() === false) return false;
-  toast(teamName(g.homeId) + ' v ' + teamName(g.awayId) + ' moved to today.', 'ok');
-  return true;
+// true to go ahead: in sequence, or the person said so having been warned
+function dayGate(f, many) {
+  const u = dayBlock(f);
+  if (!u) return true;
+  const what = teamName(f.homeId) + ' v ' + teamName(f.awayId);
+  const at = x => x.date ? fmtDate(x.date) + (x.time ? ' ' + x.time : '') : 'no date yet';
+  const next = u.todo.filter(x => u.ids.has(x.id));
+  const line = x => '  · ' + teamName(x.homeId) + ' v ' + teamName(x.awayId) + '  ' + at(x);
+  return ask('⚠ OUT OF ROUND SEQUENCE\n\n' +
+    (many ? 'These ' + many + ' matches are' : what + ' is') + ' from ' + roundName(roundKey(f)) + ' (' + at(f) + ').\n' +
+    'The round up next is ' + roundName(u.key) + ' — ' + plural(next.length, 'match', 'matches') + ' still to play:\n' +
+    next.slice(0, 5).map(line).join('\n') + (next.length > 5 ? '\n  … and ' + (next.length - 5) + ' more' : '') +
+    '\n\nOpening ' + (many ? 'them' : 'it') + ' now puts ' + (many ? 'them' : 'it') + ' LIVE, ahead of the round up next.' +
+    ' Go ahead only if you mean to — a simulation, or a game brought forward.' +
+    '\n\nOK to open ' + (many ? 'them' : 'it') + ' anyway. Cancel to go back.');
 }
 function openLive(id, how) {
   let f = DB.fixtures.find(x => x.id === id);
@@ -13194,12 +13186,12 @@ function drawNextUp() {
       const head = d === day ? '' : (day = d,
         '<div class="nxday">' + esc(d ? fmtDate(d) : 'No date yet') +
           '<span>' + esc(rd(x)) + '</span></div>');
-      return head + '<button class="nxm" data-open="' + x.id + '">' +
+      return head + '<button class="nxm' + (dayBlock(x) ? ' later' : '') + '" data-open="' + x.id + '">' +
         '<span class="nxt">' + esc(x.time || '—') +
           (x.court ? '<i>ct ' + esc(x.court) + '</i>' : '') + '</span>' +
         '<span class="nxp">' + side(x.homeId) + '<i class="nxv">v</i>' + side(x.awayId) + '</span>' +
         (x.status === 'live' ? '<span class="pill bad nxgo">live</span>'
-          : dayBlock(x) ? '<span class="nxgo" style="opacity:.55" title="Not today">\ud83d\udd12 Not today</span>'
+          : dayBlock(x) ? '<span class="nxgo" title="Out of sequence: opening it asks first">Later</span>'
           : '<span class="nxgo">Open</span>') +
       '</button>';
     }).join('') +
@@ -22813,11 +22805,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "09 Dec 06:12 · 2171658". Nothing
+   the answer, and BUILD came out as the literal "09 Dec 08:01 · b55b67c". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '09 Dec 06:12 · 2171658';
+const BUILD_RAW = '09 Dec 08:01 · b55b67c';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
