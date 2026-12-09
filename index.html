@@ -18097,6 +18097,11 @@ function bulletinParts() {
   const boots = bootHolders(scorers);                     // level on goals is level on the award
   const named = boots[0] || null;
   const T = isSeries() ? seriesTally() : null;
+  const rts = roundTopScorer({ fx: lastFx });
+  // goals (and assists, where they are being sent), then the match they came in: a round, or which final
+  const mvpNote = (m, ast) => mvpGoals(ast ? m : Object.assign({}, m, { assists: 0 })) + ' — ' +
+    [...new Set(m.ids.map(id => { const f = lastFx.find(x => (x.events || []).some(e => !e.adj && e.type === 'goal' && e.personId === id));
+      return f ? fxRoundName(f) : lastTitle.replace(/ results$/, ''); }))].join(' & ');
   const snapshot = [
     // [label, value, note, the team whose badge goes with it]
     /* A rachao has no leader on points, because it has no points: it has the
@@ -18135,10 +18140,8 @@ function bulletinParts() {
         top.length > 1 ? plural(top[0].n, 'MVP award') + ' each — ' + top.length + ' share it' : plural(top[0].n, 'MVP award'),
         null, done ? 'gold' : null]]; })(mvpTally())),
     // the MVP of the round, and the match they did it in: a round, or which final
-    ...((m => m ? [['MVP of the round', m.ids.map(personName).join(' & '), mvpGoals(m) + ' — ' +
-      [...new Set(m.ids.map(id => { const f = lastFx.find(x => (x.events || []).some(e => !e.adj && e.type === 'goal' && e.personId === id));
-        return f ? fxRoundName(f) : lastTitle.replace(/ results$/, ''); }))].join(' & '),
-      (personTeam(m.ids[0]) || {}).id || null, null, mvpTeams(m)]] : [])(roundTopScorer({ fx: lastFx }))),
+    ...(rts ? [['MVP of the round', rts.ids.map(personName).join(' & '), mvpNote(rts, true),
+      (personTeam(rts.ids[0]) || {}).id || null, null, mvpTeams(rts)]] : []),
     /* No "Man of the match" tile: one match's pick, out of a round of
        several, read as the round's — the summary names the MVP of the
        round only (Gus, after it went out on the bulletin). */
@@ -18147,7 +18150,13 @@ function bulletinParts() {
   ];
   // who made the goals rides with who scored them, where the rachão is on
   const assists = astShown() ? assistTable().slice(0, 10) : [];
-  return { ph, st, opt, lastFx, nextFx, lastTitle, nextTitle, scorers, cards, assists, snapshot, goals, playedCount: played.length,
+  /* The email's own copy of the summary follows its tick boxes. The players'
+     page reads snapshot and is not the bulletin's to change, but an email
+     with Golden Boot or assists unticked carried their tiles all the same,
+     and the MVP of the round still read "2 goals · 1 assist" (Gus). */
+  const mailSnap = snapshot.filter(s => !(s[0] === 'Golden Boot' && !opt.scorers) && !(s[0] === 'Most assists' && !opt.assists))
+    .map(s => s[0] === 'MVP of the round' && !opt.assists && rts ? [s[0], s[1], mvpNote(rts, false)].concat(s.slice(3)) : s);
+  return { ph, st, opt, lastFx, nextFx, lastTitle, nextTitle, scorers, cards, assists, snapshot, mailSnap, goals, playedCount: played.length,
     headline: headlineFor(ph),
     thanks: ph.mode === 'finals' || ph.mode === 'wrap' ? THANKS[ph.mode] : '',     // not before the semis
     subject: (freshRound(String(DB.bulletin.subject || '').trim(), ph, DB.bulletin.forRound) || subjectFor(ph)),
@@ -18636,7 +18645,7 @@ function emailHtmlRaw(d, ball, crests) {
   // snapshot — a 2x2 grid built from a table so it survives every client
   A.push('<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;border-spacing:7px">');
   const look = { gold: ['#fbf1d2', '#d9b24a', '#8a6210', '#d9a520'], silver: ['#eef1f4', '#aab2bd', '#5c6672', '#9aa3ae'] };
-  const tiles = grandWinners().concat(d.snapshot);
+  const tiles = grandWinners().concat(d.mailSnap);
   for (let i = 0; i < tiles.length; i += 2) {
     A.push('<tr>' + tiles.slice(i, i + 2).map(s => {
       const [bg, bd, lab, bar] = look[s[4]] || [TILE, LINE, DIM, EMBER];
@@ -18768,7 +18777,7 @@ function emailText(d) {
   L.push('', 'SEASON SUMMARY', rule);
   /* the label column is as wide as the widest label, so a long one such as
      "Best performing team" does not knock a single row out of line */
-  const tiles = grandWinners().concat(d.snapshot);
+  const tiles = grandWinners().concat(d.mailSnap);
   const lw = Math.max(17, ...tiles.map(s => String(s[0]).length + 2));
   tiles.forEach(s => L.push(pad(s[0] + ':', lw) + s[1] + (s[2] ? '  (' + s[2] + ')' : '')));
   if (pubCfg().url && !DB.demo) L.push('', 'SEE MORE - the dashboard, every result, the fixtures and the stats, updated live:', pubCfg().url);
@@ -22737,11 +22746,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "07 Dec 08:49 · 0484d71". Nothing
+   the answer, and BUILD came out as the literal "09 Dec 05:59 · fc6310d". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '07 Dec 08:49 · 0484d71';
+const BUILD_RAW = '09 Dec 05:59 · fc6310d';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
