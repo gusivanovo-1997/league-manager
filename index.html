@@ -701,6 +701,16 @@ td.num,th.num,.mono{font-variant-numeric:tabular-nums}
 .attfx b{color:var(--text);letter-spacing:0;text-transform:none;font-size:calc(13px * var(--fs))}
 #attBody .plyrbtn{cursor:pointer;margin-bottom:6px}
 #attBody .card.bye{opacity:.5}
+.attplay h3{margin-bottom:8px}
+.attrun{display:flex;flex-direction:column;gap:6px}
+.attgo{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;border-radius:10px;cursor:pointer;
+  background:var(--card);border:1px solid var(--line);color:var(--text);font:inherit}
+.attgo .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attgo .mono{width:18px;color:var(--dim)}
+.attgo.next{border-color:rgba(65,208,127,.65);background:rgba(65,208,127,.09)}
+.attgo.on{border-color:rgba(255,90,90,.6)}
+.attgo.done{opacity:.5}
+#attBody .attfx{scroll-margin-top:calc(80px + var(--banner, 0px))}
 #attBody .money{font-variant-numeric:tabular-nums}
 #attBody tr.here td{background:rgba(255,138,61,.1)}
 .plyrbtn.away .nm{opacity:.55}                     /* not marked in yet: present but quiet */
@@ -5068,20 +5078,31 @@ function attendWarning(p, tid, pid) {
    the storage sync. A player in a round is one appearance and one match fee. */
 const feeOf = () => { const v = +DB.season.fee; return isFinite(v) && v >= 0 ? v : 15; };
 const money = v => (Math.round(v * 100) % 100 ? v.toFixed(2) : String(Math.round(v)));
+/* A kick-off as something that sorts. Times are HH:MM, but one typed by
+   hand as "9:00" sorts after "18:00" as text, and a "6pm" after both. */
+function attTime(t) {
+  const m = String(t || '').trim().toLowerCase().match(/^(\d{1,2})(?:[:.h](\d{2}))?\s*(am|pm)?/);
+  if (!m) return '99:99';
+  let h = +m[1]; if (m[3] === 'pm' && h < 12) h += 12; if (m[3] === 'am' && h === 12) h = 0;
+  return String(h).padStart(2, '0') + ':' + (m[2] || '00');
+}
+const attWhen = f => (f.date || '9999-99-99') + ' ' + attTime(f.time) + ' ' + String(f.court || '').padStart(4, '0');
 function attendRounds() {
   const g = {};
   DB.fixtures.forEach(f => {
     const k = roundKey(f);
     (g[k] = g[k] || { key: k, stage: f.stage === 'regular' ? 'regular' : k, round: f.round, fx: [] }).fx.push(f);
   });
-  const when = f => (f.date || '9999') + (f.time || '');
   return Object.values(g).map(r => {
-    r.fx.sort((a, b) => when(a).localeCompare(when(b)));
+    /* In the order the night is played: day, kick-off, court. A 6pm game's
+       sheet is above the 6:30 one, so the page can be worked down from the
+       top as the evening goes (Gus). A World Cup's groups are a tie-break
+       only, inside one kick-off — they used to come first, which put a 9pm
+       game in group A above a 6pm one in group B. */
+    r.fx.sort((a, b) => attWhen(a).localeCompare(attWhen(b)) ||
+      (isWorld() ? String(a.grp || '').localeCompare(String(b.grp || '')) : 0));
     r.date = r.fx[0].date || '';
     r.label = (r.stage === 'regular' ? rdName(r.round) : stageLabel(r.stage)) + (r.date ? ' · ' + fmtDate(r.date) : '');
-    // a matchday of a World Cup is twelve groups playing at once: say which
-    if (isWorld()) r.fx.sort((a, b) => String(a.grp || '').localeCompare(String(b.grp || '')) ||
-      String(a.time || '').localeCompare(String(b.time || '')));
     r.played = r.fx.every(f => f.status === 'final');
     r.live = r.fx.some(f => f.status === 'live' || f.id === live.id);
     /* The PEOPLE who turned up, not the ticks. A round of a league is a set
@@ -5157,10 +5178,25 @@ function renderAttend() {
     : (f.status === 'live' || f.id === live.id) ? '<span class="pill bad">LIVE — ticks here show on the match screen</span>'
     : '<span class="pill">' + esc(f.time || 'to play') + '</span>';
 
+  /* The order of play, at the very top: every match of the round by
+     kick-off, the next one to start lit, each a jump to its sheet. Opening
+     Attendance mid-evening lands on what is happening now. The takings,
+     which used to sit here, go under the sheets. */
+  const nextUp = R.fx.find(f => f.status !== 'final' && !isOff(f) && f.status !== 'live' && f.id !== live.id);
   let html = '';
+  if (R.fx.length > 1) html += '<div class="card attplay"><h3>Order of play</h3><div class="attrun">' + R.fx.map((f, n) => {
+    const on = f.status === 'live' || f.id === live.id, fin = f.status === 'final', off = isOff(f);
+    return '<button class="attgo' + (on ? ' on' : f === nextUp ? ' next' : '') + (fin || off ? ' done' : '') + '" data-attgo="' + f.id + '">' +
+      '<span class="mono">' + (n + 1) + '</span>' +
+      '<b>' + esc(f.time || '—') + '</b>' + (f.court ? '<span class="muted">Court ' + esc(f.court) + '</span>' : '') +
+      '<span class="nm">' + esc(teamName(f.homeId)) + ' <span class="muted">v</span> ' + esc(teamName(f.awayId)) + '</span>' +
+      '<span class="pill' + (on ? ' bad' : f === nextUp ? ' ok' : '') + '">' +
+        (on ? 'LIVE' : fin ? 'FT ' + f.homeGoals + '–' + f.awayGoals : off ? 'off' : f === nextUp ? 'next' : 'to play') + '</span></button>';
+  }).join('') + '</div></div>';
+  let money$ = '';
   if (mgr) {
     const season = rs.reduce((t, r) => t + r.players, 0);
-    html += '<div class="grid g2" style="margin-bottom:6px">' +
+    money$ = '<div class="grid g2" style="margin-top:6px">' +
       '<div class="stat"><div class="k">Collected · ' + esc(R.stage === 'regular' ? rdName(R.round) : stageLabel(R.stage)) + '</div>' +
         '<div class="v money">$<span class="cu">' + money(R.players * fee) + '</span></div>' +
         '<div class="s">' + plural(R.players, 'player') + ' in at $' + money(fee) + '</div></div>' +
@@ -5176,13 +5212,18 @@ function renderAttend() {
         '<span class="nm">' + esc(personName(pid)) + ' <span class="muted small">' + esc(teamName((personTeam(pid) || {}).id)) + '</span></span>' +
         '<span class="small muted">here</span></div>').join('') + '</div>' : '';
   };
-  html += R.fx.map(f => '<div class="attfx">' + (f.stage !== 'regular' ? '<span class="pill' + (/^SV/.test(f.stage) ? ' silverp' : ' goldp') + '">' + esc(stageLabel(f.stage)) + '</span>' : '') +
+  html += R.fx.map(f => '<div class="attfx" id="attfx-' + f.id + '">' + (f.stage !== 'regular' ? '<span class="pill' + (/^SV/.test(f.stage) ? ' silverp' : ' goldp') + '">' + esc(stageLabel(f.stage)) + '</span>' : '') +
     '<b>' + crest(f.homeId, 'sm') + esc(teamName(f.homeId)) + ' <span class="muted">v</span> ' + crest(f.awayId, 'sm') + esc(teamName(f.awayId)) + '</b>' + st(f) + '</div>' +
     '<div class="attgrid">' + card(f, f.homeId) + card(f, f.awayId) + '</div>' + extras(f)).join('');
   if (bye.length) html += '<div class="attfx">No match this round</div><div class="attgrid">' +
     bye.map(t => '<div class="card bye"><h3>' + crest(t.id, 'md') +
       esc(t.name) + '</h3><div class="empty">Not playing in ' + esc(R.label) + '.</div></div>').join('') + '</div>';
+  html += money$;
   $('attBody').innerHTML = html;
+  $('attBody').querySelectorAll('[data-attgo]').forEach(b => b.onclick = () => {
+    const el = document.getElementById('attfx-' + b.dataset.attgo);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   paintSections();
   countUpAll('#attBody .cu');
 
@@ -22802,11 +22843,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "09 Dec 08:02 · 5f06f62". Nothing
+   the answer, and BUILD came out as the literal "09 Dec 22:42 · 75498cc". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '09 Dec 08:02 · 5f06f62';
+const BUILD_RAW = '09 Dec 22:42 · 75498cc';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
