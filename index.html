@@ -12374,7 +12374,8 @@ function renderLive() {
         '" data-tail="' + esc(' · ' + label(f)) + '">' +
         esc(runOptHead(f) + ' \u00b7 ' + label(f)) + '</option>').join('')) +
       group('Open in another window', elsewhere.map(f => opt(f, '◐ ', '')).join('')) +
-      group('Still to play', todo.map(f => opt(f, '', '')).join('')) +
+      group('Today \u2014 still to play', todo.filter(f => !dayBlock(f)).map(f => opt(f, '', '')).join('')) +
+      group('Other days \u2014 not today', todo.filter(f => dayBlock(f)).map(f => opt(f, '\ud83d\udd12 ', 'done')).join('')) +
       group('Already played', done.map(f =>
         opt(f, '✓ ', 'done').replace('</option>',
           '  [' + f.homeGoals + '-' + f.awayGoals + (koNote(f, true) ? ' ' + koNote(f, true) : '') + ']</option>')).join(''))
@@ -12382,7 +12383,7 @@ function renderLive() {
   if (live.id) sel.value = live.id;
   // a redraw caused by the other window saving must not move the choice under the referee's finger
   else if (!freshView && keep && DB.fixtures.some(f => f.id === keep)) sel.value = keep;
-  else if (todo.length) sel.value = todo[0].id;                      // land on the next one
+  else if (todo.length) sel.value = (todo.find(f => !dayBlock(f)) || todo[0]).id;   // land on the next one today
   sel.dataset.open = live.id || '';
   // a phone gives the picker's room back to the match once one is open
   const sec = document.querySelector('.view[data-view="live"]');
@@ -12452,13 +12453,14 @@ function slotMates(f) {
 function paintOpenSlot() {
   const b = $('btnOpenSlot'); if (!b || !$('liveSel') || !DB || !Array.isArray(DB.fixtures)) return;
   const f = DB.fixtures.find(x => x.id === $('liveSel').value), g = slotMates(f);
-  b.hidden = g.length < 2;
+  b.hidden = g.length < 2 || !!dayBlock(f);           // a whole kick-off is started on its own day only
   if (!b.hidden) b.textContent = '▶ Start all ' + g.length + ' at ' + f.time;
 }
 $('liveSel').addEventListener('change', paintOpenSlot);
 $('btnOpenSlot').onclick = () => {
   const f = DB.fixtures.find(x => x.id === $('liveSel').value), g = slotMates(f);
   if (g.length < 2) return paintOpenSlot();
+  if (dayBlock(f)) { alert('\u26d4 NOT TODAY\n\nThe matches at ' + fmtDate(f.date) + ' ' + f.time + ' are not today\'s. Start all only starts today\'s matches. Nothing has been changed.'); return paintOpenSlot(); }
   if (g.some(x => seriesCarry(x))) save();
   const empty = [];
   g.forEach(x => [x.homeId, x.awayId].forEach(tid => { const a = attendHere(x, tid);
@@ -12476,7 +12478,7 @@ $('btnOpenSlot').onclick = () => {
     try { claimTake(x.id); } catch (e) {}
   });
   save();
-  openLive(go2[0].id);
+  openLive(go2[0].id, 'ok');
   toast(plural(go2.length, 'match', 'matches') + ' started at ' + f.time + ' — each is on the bar above with its own clock.', 'ok');
 };
 /* The bar's red and green: there only while a match is open, Reset for a
@@ -12617,8 +12619,72 @@ document.addEventListener('webkitfullscreenchange', fsLost);
 document.addEventListener('fullscreenchange', paintFull);
 document.addEventListener('webkitfullscreenchange', paintFull);
 paintFull();
-function openLive(id) {
-  const f = DB.fixtures.find(x => x.id === id);
+/* THE MATCH SCREEN PLAYS TODAY. A match from next week opened by mistake
+   went live, was left when the referee went back to tonight's, and sat on
+   the bar and in the stuck list as a game in progress that was never going
+   to be played (Gus). So a match that is not finished and not already open
+   opens only on its own day: today, or yesterday until 6 in the morning for
+   a night that runs past midnight. A match with no date opens once nothing
+   before it is still to play. Anything else is stopped with the reason in
+   plain words. A manager can still play it today — a postponed game, or a
+   round brought forward once the one before it is closed — but only by
+   moving it to today, said in so many words, so the match and its date
+   never disagree. A referee is sent to a manager. A finished match still
+   opens (to read or correct, it never goes live) and so does one already
+   live, because closing a stuck match starts with opening it. */
+function playDays() {
+  const d = new Date(), out = [todayISO()];
+  if (d.getHours() < 6) out.push(isoOf(new Date(d.getTime() - 864e5)));
+  return out;
+}
+function dayBlock(f) {
+  if (!f || f.status === 'final' || f.status === 'live' || isOff(f)) return null;
+  const days = playDays();
+  if (f.date && days.indexOf(f.date) >= 0) return null;
+  // what comes before it and is not finished: an earlier day, or (undated) an earlier round of the same stage, or the league before the finals
+  const before = DB.fixtures.filter(x => x && x !== f && x.status !== 'final' && !isOff(x) && x.homeId && x.awayId &&
+    (f.date ? !!x.date && x.date < f.date
+      : (f.stage !== 'regular' && x.stage === 'regular') || (x.stage === f.stage && (x.round || 0) < (f.round || 0))))
+    .sort((a, b) => ((a.date || '') + (a.time || '')).localeCompare((b.date || '') + (b.time || '')));
+  if (!f.date) return before.length ? { why: 'undated', before } : null;
+  return { why: f.date > days[0] ? 'future' : 'past', before };
+}
+// true when the match may be opened, having told the person why not otherwise
+function dayGate(f) {
+  const b = dayBlock(f);
+  if (!b) return true;
+  const what = teamName(f.homeId) + ' v ' + teamName(f.awayId) + (f.date ? ' (' + fmtDate(f.date) + (f.time ? ' ' + f.time : '') + ')' : '');
+  const line = x => '  · ' + teamName(x.homeId) + ' v ' + teamName(x.awayId) + (x.date ? '  ' + fmtDate(x.date) + (x.time ? ' ' + x.time : '') : '');
+  const waiting = b.before.length ? '\n\nStill to play before it:\n' + b.before.slice(0, 6).map(line).join('\n') +
+    (b.before.length > 6 ? '\n  … and ' + (b.before.length - 6) + ' more' : '') : '';
+  const head = b.why === 'future' ? '⛔ NOT TODAY — THIS MATCH IS ON A LATER DAY\n\n' + what + ' is not played today (' + fmtDate(todayISO()) + ').'
+    : b.why === 'past' ? '⛔ NOT TODAY — THIS MATCH WAS DUE ON AN EARLIER DAY\n\n' + what + ' was never played on its day.'
+    : '⛔ NOT YET — THIS MATCH HAS NO DATE\n\n' + what + ' comes after matches that are still to play.';
+  if (b.before.length && b.why !== 'past') {
+    alert(head + waiting + '\n\nIt cannot be opened until the round before it is closed. Nothing has been changed.');
+    return false;
+  }
+  if (!isMgr()) {
+    alert(head + '\n\nOnly today\'s matches can be opened. If it really is being played today, ask a manager to move it to today. Nothing has been changed.');
+    return false;
+  }
+  if (!ask(head + '\n\nOnly today\'s matches can be opened, so a match from another day does not get left running in the background.' +
+      '\n\nIf it really is being played now, press OK to MOVE IT TO TODAY (' + fmtDate(todayISO()) + ') and open it.' +
+      '\nPress Cancel to leave it on its own day.')) return false;
+  const g = fxNow(f);
+  if (!g || dayBlock(g) === null) return !!g;           // the other window settled it meanwhile
+  brace();
+  g.movedFrom = g.date || ''; g.date = todayISO(); g.edAt = Date.now();
+  if (save() === false) return false;
+  toast(teamName(g.homeId) + ' v ' + teamName(g.awayId) + ' moved to today.', 'ok');
+  return true;
+}
+function openLive(id, how) {
+  let f = DB.fixtures.find(x => x.id === id);
+  if (!f) return;
+  // the hat puts its game on the night it is drawing for, under guards of its own
+  if (how !== 'ok' && !dayGate(f)) { renderLive(); return; }
+  f = DB.fixtures.find(x => x.id === id);
   if (!f) return;
   // the match being stepped away from, if it is still being played
   const prev = live.id && live.id !== id ? DB.fixtures.find(x => x.id === live.id) : null;
@@ -13133,6 +13199,7 @@ function drawNextUp() {
           (x.court ? '<i>ct ' + esc(x.court) + '</i>' : '') + '</span>' +
         '<span class="nxp">' + side(x.homeId) + '<i class="nxv">v</i>' + side(x.awayId) + '</span>' +
         (x.status === 'live' ? '<span class="pill bad nxgo">live</span>'
+          : dayBlock(x) ? '<span class="nxgo" style="opacity:.55" title="Not today">\ud83d\udd12 Not today</span>'
           : '<span class="nxgo">Open</span>') +
       '</button>';
     }).join('') +
@@ -13273,7 +13340,7 @@ function seriesPickGame() {
     pend.homeId = h; pend.awayId = a; pend.edAt = Date.now(); seriesCarry(pend);
     if (save() === false) return;
     toast(teamName(h) + ' v ' + teamName(a) + ' — the teams are changed.', 'ok');
-    if (live && live.id === pend.id) openLive(pend.id); else render();
+    if (live && live.id === pend.id) openLive(pend.id, 'ok'); else render();
     return;
   }
   if ((DB.fixtures || []).some(f => f && f.status === 'live')) return toast('Finish the match on the court first.', 'bad');
@@ -13281,7 +13348,7 @@ function seriesPickGame() {
   if (!f) return toast('That game could not be put on.', 'bad');
   if (save() === false) return;
   toast(teamName(h) + ' v ' + teamName(a) + ' — on the court.', 'ok');
-  openLive(f.id);
+  openLive(f.id, 'ok');
 }
 function bindSeriesHat() {
   paintNightEnd();
@@ -13400,7 +13467,7 @@ function runSeriesHat() {
     /* Straight onto the match screen. The draw happens with everybody
        standing on the court waiting to start, so a card that then has to be
        found in a list is a tap nobody wants. */
-    setTimeout(() => openLive(f.id), 700);
+    setTimeout(() => openLive(f.id, 'ok'), 700);
   };
   tick();
 }
