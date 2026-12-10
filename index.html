@@ -3168,6 +3168,7 @@ tspan.gstar{fill:var(--gold)}
         <!-- only where there are assists to carry: a rachão with the season's
              Assists switch on. A dead tick box is worse than no tick box. -->
         <label class="row small" style="gap:6px" id="blAssistsOpt"><input type="checkbox" id="blIncAssists" checked> assists</label>
+        <label class="row small" style="gap:6px" id="blMvpsOpt"><input type="checkbox" id="blIncMvps"> MVP awards (top 10)</label>
         <label class="row small" style="gap:6px" id="blCardsOpt"><input type="checkbox" id="blIncCards"> discipline</label>
         <label class="row small" style="gap:6px"><input type="checkbox" id="blIncLast"> last round's results</label>
         <div class="spacer"></div>
@@ -16084,6 +16085,9 @@ function mvpTally() {
   });
   return Object.keys(by).map(k => by[k]).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
 }
+// the person an MVP name belongs to, for their team beside it (the tally is kept by name)
+const personByName = nm => { const k = String(nm || '').trim().toLowerCase();
+  return k ? (DB.people || []).find(p => String(personName(p.id) || '').trim().toLowerCase() === k) || null : null; };
 // who is top of it, shared if level
 function mvpBest() {
   const all = mvpTally();
@@ -17960,7 +17964,7 @@ function appsScriptSource(to, key, title) {
       'in the League Manager, open Sign-up link and press \\"Put the form on the link\\".");',
     '  return HtmlService.createHtmlOutput(f.getBlob().getDataAsString("UTF-8"))',
     '    .setTitle(PropertiesService.getScriptProperties().getProperty("TITLE") || "Registration")',
-    '    .setFaviconUrl("https://gusivanovo-1997.github.io/league-manager/icon-192.png")',
+    '    .setFaviconUrl("https://gusivanovo-1997.github.io/league-manager/ball-192.png")',
     '    .addMetaTag("viewport", "width=device-width, initial-scale=1");',
     '}'
   ].join('\n');
@@ -18163,7 +18167,7 @@ function bulletinParts() {
   // what is saved, not what a box on a tab that may never have been opened happens to hold
   const o = DB.bulletin.opts || {}, ck = k => (k in o ? !!o[k] : $(k).checked);
   const opt = { table: ck('blIncTable'), scorers: ck('blIncScorers'), assists: ck('blIncAssists'),
-    cards: ck('blIncCards'), last: ck('blIncLast') };
+    cards: ck('blIncCards'), last: ck('blIncLast'), mvps: ck('blIncMvps') };
   const games = ph.reg.concat(DB.fixtures.filter(f => f.stage !== 'regular' && f.homeId && f.awayId));   // the knockouts are matches too
   const played = games.filter(f => f.status === 'final');
   const goals = played.reduce((n, f) => n + f.homeGoals + f.awayGoals, 0);
@@ -18247,13 +18251,15 @@ function bulletinParts() {
   ];
   // who made the goals rides with who scored them, where the rachão is on
   const assists = astShown() ? assistTable().slice(0, 10) : [];
+  // the top ten on man-of-the-match awards, sent only when its own box is ticked
+  const mvps = mvpOn() ? mvpTally().slice(0, 10) : [];
   /* The email's own copy of the summary follows its tick boxes. The players'
      page reads snapshot and is not the bulletin's to change, but an email
      with Golden Boot or assists unticked carried their tiles all the same,
      and the MVP of the round still read "2 goals · 1 assist" (Gus). */
   const mailSnap = snapshot.filter(s => !(s[0] === 'Golden Boot' && !opt.scorers) && !(s[0] === 'Most assists' && !opt.assists))
     .map(s => s[0] === 'MVP of the round' && !opt.assists && rts ? [s[0], s[1], mvpNote(rts, false)].concat(s.slice(3)) : s);
-  return { ph, st, opt, lastFx, nextFx, lastTitle, nextTitle, scorers, cards, assists, snapshot, mailSnap, goals, playedCount: played.length,
+  return { ph, st, opt, lastFx, nextFx, lastTitle, nextTitle, scorers, cards, assists, mvps, snapshot, mailSnap, goals, playedCount: played.length,
     headline: headlineFor(ph),
     thanks: ph.mode === 'finals' || ph.mode === 'wrap' ? THANKS[ph.mode] : '',     // not before the semis
     subject: (freshRound(String(DB.bulletin.subject || '').trim(), ph, DB.bulletin.forRound) || subjectFor(ph)),
@@ -18723,6 +18729,28 @@ function emailHtmlRaw(d, ball, crests) {
     A.push('</table>');
   }
 
+  // the third of the three: the man-of-the-match awards, on a box of its own
+  if (d.opt.mvps && (d.mvps || []).length) {
+    A.push(H2('MVP awards &mdash; top ' + d.mvps.length));
+    const best = d.mvps[0].n;
+    A.push('<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;font-size:13px">');
+    d.mvps.forEach(r => { const win = r.n === best, place = d.mvps.findIndex(x => x.n === r.n) + 1;
+      const pr = personByName(r.name), tid = pr ? (personTeam(pr.id) || {}).id : null; A.push('<tr>' +
+      '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';color:' + (win ? ACC : DIM) + ';width:' + (win ? '40px' : '22px') +
+        ';font-weight:' + (win ? '700' : '400') + '">' + (win ? mvpPic(36) : place) + '</td>' +
+      '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + (win ? ';font-weight:700' : '') + '">' + esc(r.name) + '</td>' +
+      '<td data-nostar style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';color:' + DIM + ';font-size:12px">' +
+        (tid ? dot(tid) + esc(teamName(tid)) : '') + '</td>' +
+      '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';width:88px">' +
+        '<div style="height:7px;background:' + LINE + ';border-radius:4px;font-size:0;line-height:0">' +
+        '<div style="height:7px;width:' + Math.round((best ? r.n / best : 0) * 100) + '%;' +
+          'background:' + EMBER + ';border-radius:4px;font-size:0;line-height:0">&nbsp;</div></div></td>' +
+      '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';text-align:right;width:26px"><b>' + r.n + '</b></td>' +
+      '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';text-align:right;width:52px;color:' + DIM +
+        ';font-size:11.5px;white-space:nowrap">' + (r.n === 1 ? 'award' : 'awards') + '</td></tr>'); });
+    A.push('</table>');
+  }
+
   if (d.opt.cards && d.cards.length) {
     A.push(H2('Discipline'));
     A.push('<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;font-size:13px">');
@@ -18865,6 +18893,12 @@ function emailText(d) {
     const place = astPlaces(d.assists);
     d.assists.forEach((r, i) => L.push(pad(place[i] + '.', 4) + pad(r.name, 22) +
       pad(teamName(r.teamId), 18) + padL(r.assists, 3) + '  ' + perGame(r, 'assists') + ' a game'));
+  }
+  if (d.opt.mvps && (d.mvps || []).length) {
+    L.push('', 'MVP AWARDS - TOP ' + d.mvps.length, rule);
+    d.mvps.forEach(r => { const pr = personByName(r.name), tid = pr ? (personTeam(pr.id) || {}).id : null;
+      L.push(pad((d.mvps.findIndex(x => x.n === r.n) + 1) + '.', 4) + pad(r.name, 22) +
+        pad(tid ? teamName(tid) : '', 18) + padL(r.n, 3) + '  ' + (r.n === 1 ? 'award' : 'awards')); });
   }
   if (d.opt.cards && d.cards.length) {
     L.push('', 'DISCIPLINE', rule);
@@ -20586,7 +20620,7 @@ function appsLiveScript(key) {
     // Google's palette rather than for us. The icon is the one the published
     // site already serves, so there is nothing extra to host and it follows
     // the mark whenever the mark changes.
-    '    .setFaviconUrl("https://gusivanovo-1997.github.io/league-manager/icon-192.png")',
+    '    .setFaviconUrl("https://gusivanovo-1997.github.io/league-manager/ball-192.png")',
     '    .addMetaTag("viewport", "width=device-width, initial-scale=1");',
     '}',
     '',
@@ -22472,7 +22506,7 @@ function renderBulletin() {
   BLMAP.forEach(([el, k]) => fill(el, k === 'intro' && DB.bulletin.intro == null ? defaultIntro() : (DB.bulletin[k] || '')));
   if (blRef !== DB.bulletin) {          // the tick boxes follow the saved choice whenever the league is replaced
     blRef = DB.bulletin;
-    ['blOnlyActive', 'blIncTable', 'blIncScorers', 'blIncAssists', 'blIncCards', 'blIncLast'].forEach(k => {
+    ['blOnlyActive', 'blIncTable', 'blIncScorers', 'blIncAssists', 'blIncMvps', 'blIncCards', 'blIncLast'].forEach(k => {
       if (DB.bulletin.opts && k in DB.bulletin.opts) $(k).checked = DB.bulletin.opts[k];
     });
   }
@@ -22483,6 +22517,8 @@ function renderBulletin() {
   if (cOpt) cOpt.style.display = cardsOn() ? '' : 'none';   // no cards recorded, no discipline to send
   const aOpt = $('blAssistsOpt');
   if (aOpt) aOpt.style.display = astShown() ? '' : 'none';
+  const mOpt = $('blMvpsOpt');
+  if (mOpt) mOpt.style.display = mvpOn() ? '' : 'none';   // no MVP recorded, no MVP table to send
   const d = bulletinParts();
   d.html = emailHtml(d, ballPng(), crestSrc('data'));
   // badges not yet turned into email pictures: make them, then draw the preview again
@@ -22635,9 +22671,9 @@ function grabBulletin() {
     $(el).dataset.db = $(el).value;
   });
   DB.bulletin.opts = {};
-  ['blOnlyActive', 'blIncTable', 'blIncScorers', 'blIncAssists', 'blIncCards', 'blIncLast'].forEach(k => DB.bulletin.opts[k] = $(k).checked);
+  ['blOnlyActive', 'blIncTable', 'blIncScorers', 'blIncAssists', 'blIncMvps', 'blIncCards', 'blIncLast'].forEach(k => DB.bulletin.opts[k] = $(k).checked);
 }
-['blOnlyActive', 'blIncTable', 'blIncScorers', 'blIncAssists', 'blIncCards', 'blIncLast'].forEach(k =>
+['blOnlyActive', 'blIncTable', 'blIncScorers', 'blIncAssists', 'blIncMvps', 'blIncCards', 'blIncLast'].forEach(k =>
   $(k).onchange = () => { grabBulletin(); save(); renderBulletin(); });
 $('blRefresh').onclick = () => { grabBulletin(); save(); renderBulletin(); toast('Preview refreshed.'); };
 ['blSubject', 'blSender', 'blIntro'].forEach(k => $(k).onchange = () => { grabBulletin(); save(); renderBulletin(); });
@@ -22913,11 +22949,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "10 Dec 21:58 · d66fd53". Nothing
+   the answer, and BUILD came out as the literal "10 Dec 22:07 · b43f25c". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '10 Dec 21:58 · d66fd53';
+const BUILD_RAW = '10 Dec 22:07 · b43f25c';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
