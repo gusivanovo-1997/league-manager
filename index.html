@@ -20269,6 +20269,12 @@ function pubClient() {
 }
 
 /* The web app, as Google Apps Script. Pasted once into script.google.com. */
+/* Which copy of the app is talking. The web app refuses to be written to by
+   anything older than the copy its script was taken from (MINAPP), so a phone
+   still running last month's file can read the league but can no longer put
+   last month back over it. Raise it whenever a change to how devices write
+   has to be in force on every one of them. */
+const SYNC_APP = 5;
 function appsLiveScript(key) {
   return [
     '/**',
@@ -20305,10 +20311,16 @@ function appsLiveScript(key) {
     '    if (q) return json_(q);',
     '    return locked_(function () { return pull_(b); });',
     '  }',
-    '  if (b.action === "push") return locked_(function () { return push_(b); });',
+    '  /* A copy of the app from before results were protected here may still be',
+    '   * open on a phone, holding last week. It may read, but it may not write:',
+    '   * neither the league nor the page the players read. */',
+    '  var stale = Number(b.app || 0) < MINAPP;',
+    '  var tooOld = { ok: false, v: 5, old: true, error: "this copy of the app is out of date \\u2014 update it (reopen it, or tap the new-version bar) and it will send again" };',
+    '  if (b.action === "push") return stale ? json_(tooOld) : locked_(function () { return push_(b); });',
     '  if (b.action === "claim") return locked_(function () { return claim_(b); });',
     '  if (b.action === "release") return locked_(function () { return release_(b); });',
     '  if (typeof b.html !== "string" || !b.html) return json_({ ok: false, error: "empty page" });',
+    '  if (stale) return json_(tooOld);',
     '  var lock = LockService.getScriptLock();',
     '  lock.waitLock(20000);',
     '  try {',
@@ -20330,6 +20342,7 @@ function appsLiveScript(key) {
     ' * that fixture, so two courts never overwrite each other. */',
     'var LEASE = 90000;            // a claim dies 90s after its last heartbeat',
     'var LOGMAX = 60;              // how far back a tablet can catch up by patch',
+    'var MINAPP = ' + SYNC_APP + ';              // the oldest copy of the app allowed to write',
     '',
     'function locked_(fn) {',
     '  var lock = LockService.getScriptLock();',
@@ -20417,8 +20430,10 @@ function appsLiveScript(key) {
     '  if (ok) return { ok: true, v: 3, rev: s.rev, steps: steps, claims: s.claims, n: count_(s.doc) };',
     '  return { ok: true, v: 3, rev: s.rev, doc: s.doc, claims: s.claims, n: count_(s.doc) };',
     '}',
+    '/* records by id, as a device counts them: a row held twice is one record */',
     'function count_(d) {',
-    '  return { fixtures: ((d || {}).fixtures || []).length, teams: ((d || {}).teams || []).length, people: ((d || {}).people || []).length };',
+    '  var u = function (a) { var m = {}, n = 0; (a || []).forEach(function (x) { if (x && x.id && !m[x.id]) { m[x.id] = 1; n++; } }); return n; };',
+    '  return { fixtures: u((d || {}).fixtures), teams: u((d || {}).teams), people: u((d || {}).people) };',
     '}',
     '',
     '/* A push carries only what the tablet changed. Anything belonging to a',
@@ -20437,6 +20452,25 @@ function appsLiveScript(key) {
     '    if (c && c.by !== who) { blocked.push(id); return false; }',
     '    return true;',
     '  };',
+    '/* A confirmed result is a decision, and this is the one place every',
+    ' * device has to go through, whatever version it runs and whoever is',
+    ' * signed in on it. A send that would put a confirmed match back to',
+    ' * unplayed, or put an older copy of it over a newer one, or delete it,',
+    ' * is refused here, and the device is told to take the shared copy. Only',
+    ' * somebody pressing reopen (reopenAt, later than the result) gets past. */',
+    '  var refused = [];',
+    '  var sealed_ = function (f) { return !!f && Number(f.finAt) > 0 && !(Number(f.reopenAt || 0) > Number(f.finAt)); };',
+    '  var keepFx = function (id, incoming) {',
+    '    var i = byId(s.doc.fixtures || [], id), have = i < 0 ? null : s.doc.fixtures[i];',
+    '    if (!sealed_(have)) return true;',
+    '    if (!incoming) { refused.push(id); return false; }',
+    '    if (Number(incoming.reopenAt || 0) > Number(have.finAt)) return true;',
+    '    if (incoming.status !== "final" || !(Number(incoming.finAt) > 0)) { refused.push(id); return false; }',
+    '    if (Number(incoming.edAt || 0) < Number(have.edAt || 0)) { refused.push(id); return false; }',
+    '    return true;',
+    '  };',
+    '  var fxSet = function (id) { return okFx(id) && keepFx(id, (set.fixtures || {})[id]); };',
+    '  var fxDel = function (id) { return okFx(id) && keepFx(id, null); };',
     '  var byId = function (arr, id) { for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return i; return -1; };',
     '  var applySet = function (name, guard) {',
     '    var m = set[name]; if (!m) return;',
@@ -20454,7 +20488,7 @@ function appsLiveScript(key) {
     '      return a.indexOf(x.id) < 0 || (guard && !guard(x.id));',
     '    });',
     '  };',
-    '  applySet("fixtures", okFx); applyDel("fixtures", okFx);',
+    '  applySet("fixtures", fxSet); applyDel("fixtures", fxDel);',
     '  applySet("teams"); applyDel("teams");',
     '  applySet("people"); applyDel("people");',
     '/* A settings block arrives as the fields that tablet changed, and only',
@@ -20482,7 +20516,7 @@ function appsLiveScript(key) {
     '  s.log.push({ rev: s.rev, set: set, del: del, meta: mdone });',
     '  if (s.log.length > LOGMAX) s.log = s.log.slice(-LOGMAX);',
     '  put_(s);',
-    '  return { ok: true, v: 3, rev: s.rev, claims: s.claims, blocked: blocked, n: n_ };',
+    '  return { ok: true, v: 5, rev: s.rev, claims: s.claims, blocked: blocked, refused: refused, n: n_ };',
     '}',
     '',
     '// taking a court, and the heartbeat that keeps it',
@@ -20637,7 +20671,7 @@ async function publishPage(force) {
   const ver = hashStr(raw), s0 = pubState();
   if (!force && s0.ok && s0.ver === ver && s0.url === c.url) return { ok: true, same: true };
   const html = raw.split('%%VER%%').join(ver).split('%%AT%%').join(new Date().toISOString());
-  const body = JSON.stringify({ key: c.key, ver, title: DB.season.name, html });
+  const body = JSON.stringify({ key: c.key, ver, title: DB.season.name, html, app: SYNC_APP });
   pubBusy = true; paintPub();
   let res, r = null;
   try { r = await fetch(c.url, { method: 'POST', body }); } catch (e) { r = null; }
@@ -21293,7 +21327,7 @@ async function syncPost(body, cfg) {
   const c = cfg || pubCfg();
   let r = null, j = null;
   const stop = new AbortController(), bell = setTimeout(() => stop.abort(), 15000);
-  try { r = await fetch(c.url, { method: 'POST', signal: stop.signal, body: JSON.stringify(Object.assign({ key: c.key, by: deviceId }, body)) }); }
+  try { r = await fetch(c.url, { method: 'POST', signal: stop.signal, body: JSON.stringify(Object.assign({ key: c.key, by: deviceId, app: SYNC_APP }, body)) }); }
   catch (e) { r = null; }
   finally { clearTimeout(bell); }
   if (!r) return { ok: false, off: true, error: navigator.onLine === false ? 'no internet connection' : 'could not reach the web app' };
@@ -21439,13 +21473,20 @@ async function syncTick(force) {
         meta: out.meta, mset: out.mset, mdel: out.mdel });
       if (lg !== ROOT.active) return;
       if (w.ok) {
-        const stuck = w.blocked || [];
+        /* refused: what the web app would not let undo a confirmed result. This
+           device's copy of those is the stale one — it is not remembered as
+           sent, and the shared copy is asked for whole on the next tick. */
+        const refused = w.refused || [];
+        if (refused.length) { SY.want = true; SY.refill = 0;
+          if (Date.now() - (SY.refSaid || 0) > 300000) { SY.refSaid = Date.now();
+            toast(plural(refused.length, 'match') + ' had already been confirmed elsewhere \u2014 this device is taking that result.', 'bad'); } }
+        const stuck = (w.blocked || []).concat(refused);
         shadowApply(out, stuck);
         SY.rev = w.rev || SY.rev;
         SY.claims = w.claims || SY.claims;
         // say it once, not every four seconds while the other tablet keeps the court
-        const sig = stuck.slice().sort().join(',');
-        if (sig && sig !== SY.stuck) toast(plural(stuck.length, 'match') + ' is being scored on another tablet — your change goes up when they finish.', 'bad');
+        const sig = (w.blocked || []).slice().sort().join(',');
+        if (sig && sig !== SY.stuck) toast(plural((w.blocked || []).length, 'match') + ' is being scored on another tablet — your change goes up when they finish.', 'bad');
         SY.stuck = sig;
       } else { bad = true; SY.state = w.off ? 'off' : 'err'; SY.err = w.error || ''; }
     }
@@ -22872,11 +22913,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "10 Dec 21:07 · 2c5c503". Nothing
+   the answer, and BUILD came out as the literal "10 Dec 21:58 · d66fd53". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '10 Dec 21:07 · 2c5c503';
+const BUILD_RAW = '10 Dec 21:58 · d66fd53';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
