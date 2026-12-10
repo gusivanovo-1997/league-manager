@@ -20496,7 +20496,7 @@ function appsLiveScript(key) {
     '  var sealed_ = function (f) { return !!f && Number(f.finAt) > 0 && !(Number(f.reopenAt || 0) > Number(f.finAt)); };',
     '  var keepFx = function (id, incoming) {',
     '    var i = byId(s.doc.fixtures || [], id), have = i < 0 ? null : s.doc.fixtures[i];',
-    '    if (!sealed_(have)) return true;',
+    '    if (!sealed_(have) || b.whole === true) return true;   // "Send this copy up" is meant',
     '    if (!incoming) { refused.push(id); return false; }',
     '    if (Number(incoming.reopenAt || 0) > Number(have.finAt)) return true;',
     '    if (incoming.status !== "final" || !(Number(incoming.finAt) > 0)) { refused.push(id); return false; }',
@@ -20611,7 +20611,7 @@ function appsLiveScript(key) {
     '}',
     '',
     'function doGet(e) {',
-    '  if (e && e.parameter && e.parameter.check) return json_({ ok: true, v: 4, ver: version() });',
+    '  if (e && e.parameter && e.parameter.check) return json_({ ok: true, v: 5, guard: MINAPP, ver: version() });',
     '  return HtmlService.createHtmlOutput(page_())',
     '    .setTitle(PropertiesService.getScriptProperties().getProperty("TITLE") || "League Manager")',
     // THE BALL ON THE TAB, instead of Google's own mark. A page served from
@@ -21472,8 +21472,15 @@ async function syncTick(force) {
       if (keepLost && !SY.lostBraced) { safetyCopy('the shared copy replaced this tablet\u2019s'); SY.lostBraced = true; }
       docApply(docAsPatch(r.doc, known || bare), keepLost || mine, !!keepLost);
       // the difference the shared copy carries in itself (see drifted, above)
+      /* Measured against the count the web app itself gives, not the rows in
+         the copy: a web app that counts records by id (the guarded one) puts
+         a row held twice right on its own, and allowing for it a second time
+         here made every pull read as drift again, the same loop the other
+         way round. Against r.n it is nought there and the old allowance on an
+         older web app. */
       SY.nskew = {};
-      SYNC_LISTS.forEach(n => { SY.nskew[n] = ((r.doc[n] || []).length) - Object.keys(SY.shadow[n] || {}).length; });
+      SYNC_LISTS.forEach(n => { SY.nskew[n] = (r.n && typeof r.n[n] === 'number' ? r.n[n] : (r.doc[n] || []).length) -
+        Object.keys(SY.shadow[n] || {}).length; });
       SY.lost = false;               // the whole copy is here and the picture is true again
       SY.lostMine = null; SY.lostBraced = false;
       changed = true;
@@ -22074,7 +22081,7 @@ $('pubCheck').onclick = async () => {
     const r = await fetch(u + (u.indexOf('?') < 0 ? '?' : '&') + 'check=1');
     const j = await r.json().catch(() => null);
     if (j && j.ok) toast('That web app is live and answering' + (j.ver ? ' (version ' + j.ver + ')' : '') +
-      (j.v >= 4 ? ' — the fast setup script.' : '. It is an older setup script: press Copy setup script, paste it over the old one and deploy a new version to let more tablets run.'), j.v >= 4 ? 'ok' : 'bad');
+      (j.v >= 5 ? ' — the current setup script, guarding confirmed results.' : j.v >= 4 ? ' — but not the current setup script: press Copy setup script, paste it over the old one and deploy a new version so it guards confirmed results.' : '. It is an older setup script: press Copy setup script, paste it over the old one and deploy a new version to let more tablets run.'), j.v >= 5 ? 'ok' : 'bad');
     else toast('It answered, but not as this tool\'s script — paste the setup script over it and deploy a new version.', 'bad');
   } catch (e) {
     toast('No answer. Check the address ends in /exec and the deployment is set to "Anyone".', 'bad');
@@ -22230,7 +22237,8 @@ async function sendMine() {
     del[n] = (theirs[n] || []).map(x => x && x.id).filter(id => id && !set[n][id]);
   });
   SYNC_META.forEach(k => { const v = metaOf(k); if (!(v === null && SYNC_ROOT[k])) meta[k] = v; });
-  const w = await syncPost({ action: 'push', base: r.rev || 0, set, del, meta });
+  // whole: this is the deliberate "this machine is right", so a confirmed result here may correct the shared one
+  const w = await syncPost({ action: 'push', base: r.rev || 0, set, del, meta, whole: true });
   if (!w || !w.ok) return toast('Could not send: ' + ((w && w.error) || 'no answer') + '.', 'bad');
   SY.rev = w.rev || 0;
   SY.shadow = shadowOf(syncDoc());
@@ -22238,7 +22246,10 @@ async function sendMine() {
   SY.state = 'ok'; SY.at = Date.now(); SY.err = '';
   SY.claims = w.claims || SY.claims;
   syncStore(); syncLoop(); paintSync();
-  const stuck = (w.blocked || []).length;
+  const stuck = (w.blocked || []).length, kept = (w.refused || []).length;
+  // a web app from before "whole" keeps its own confirmed results: say so rather than claim they went
+  if (kept) { SY.want = true; return toast('Sent \u2014 but ' + plural(kept, 'confirmed match', 'confirmed matches') + ' in the shared copy ' +
+    (kept === 1 ? 'was' : 'were') + ' kept as they were. Copy the setup script again, deploy a new version, and send again.', 'bad'); }
   toast(stuck ? 'Sent \u2014 but ' + plural(stuck, 'match') + ' is being scored on another tablet and was left alone.'
     : 'The shared copy is now this machine\'s. The other tablets take it within a few seconds.', stuck ? 'bad' : 'ok');
 }
@@ -22949,11 +22960,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "10 Dec 22:07 · b43f25c". Nothing
+   the answer, and BUILD came out as the literal "10 Dec 22:29 · d7e06ad". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '10 Dec 22:07 · b43f25c';
+const BUILD_RAW = '10 Dec 22:29 · d7e06ad';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
