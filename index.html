@@ -16075,12 +16075,21 @@ function mvpTally() {
     if (!f || f.status !== 'final' || isOff(f)) return;
     const m = matchMvp(f);
     if (!m) return;
-    const names = m.nm ? [m.nm] : (m.ids || []).map(personName);
-    names.forEach(nm => {
+    /* The side each award was won for, kept with the count, so every list
+       of MVPs wears the team's colour. Looking the name up afterwards lost
+       it for a player no longer in a squad, a guest, or a name typed in by
+       hand: their current side, else whoever they played for that night
+       (a guest's host, or the side their goals went to). */
+    const sideOf = id => (personTeam(id) || {}).id || (f.guestOf && f.guestOf[id]) ||
+      ((f.events || []).find(e => e.personId === id && e.teamId) || {}).teamId || null;
+    const rows = m.nm ? [[m.nm, (pb => pb ? sideOf(pb.id) : null)(personByName(m.nm))]]
+      : (m.ids || []).map(id => [personName(id), sideOf(id)]);
+    rows.forEach(([nm, tid]) => {
       const k = String(nm || '').trim();
       if (!k) return;
-      const e = by[k.toLowerCase()] = by[k.toLowerCase()] || { name: k, n: 0, last: '' };
+      const e = by[k.toLowerCase()] = by[k.toLowerCase()] || { name: k, n: 0, last: '', tid: null };
       e.n++; e.last = f.date || e.last;
+      if (tid && (!e.tid || (f.date || '') >= (e.lastT || ''))) { e.tid = tid; e.lastT = f.date || ''; }
     });
   });
   return Object.keys(by).map(k => by[k]).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
@@ -18739,7 +18748,7 @@ function emailHtmlRaw(d, ball, crests) {
     const best = d.mvps[0].n;
     A.push('<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;font-size:13px">');
     d.mvps.forEach(r => { const win = r.n === best, place = d.mvps.findIndex(x => x.n === r.n) + 1;
-      const pr = personByName(r.name), tid = pr ? (personTeam(pr.id) || {}).id : null; A.push('<tr>' +
+      const tid = r.tid; A.push('<tr>' +
       '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + ';color:' + (win ? ACC : DIM) + ';width:' + (win ? '40px' : '22px') +
         ';font-weight:' + (win ? '700' : '400') + '">' + (win ? mvpPic(36) : place) + '</td>' +
       '<td style="padding:6px 4px;border-bottom:1px solid ' + HAIR + (win ? ';font-weight:700' : '') + '">' + esc(r.name) + '</td>' +
@@ -18900,7 +18909,7 @@ function emailText(d) {
   }
   if (d.opt.mvps && (d.mvps || []).length) {
     L.push('', 'MVP AWARDS - TOP ' + d.mvps.length, rule);
-    d.mvps.forEach(r => { const pr = personByName(r.name), tid = pr ? (personTeam(pr.id) || {}).id : null;
+    d.mvps.forEach(r => { const tid = r.tid;
       L.push(pad((d.mvps.findIndex(x => x.n === r.n) + 1) + '.', 4) + pad(r.name, 22) +
         pad(tid ? teamName(tid) : '', 18) + padL(r.n, 3) + '  ' + (r.n === 1 ? 'award' : 'awards')); });
   }
@@ -19751,7 +19760,7 @@ function publicPageHtml() {
       '<div class="tw"><table>' + asRows(assists.slice(0, 10)) + '</table></div></div>' : '';
   const dashMvpL = mvpOn() ? mvpTally().slice(0, 10) : [], mTop = dashMvpL.length ? dashMvpL[0].n : 0;
   const dashMvp = mTop > 0 ? '<div>' + h2('MVP awards') + '<div class="tw"><table>' +
-      dashMvpL.map(r => { const pp = personByName(r.name), tid = pp ? (personTeam(pp.id) || {}).id : null;
+      dashMvpL.map(r => { const tid = r.tid;
         return '<tr' + (tid ? ' style="--tc:' + tc(tid) + '"' : '') + '><td class="n dim">' +
           (r.n === mTop ? MVP_ICON : dashMvpL.findIndex(x => x.n === r.n) + 1) + '</td><td class="tm">' +
           (r.n === mTop ? '<b>' + esc(r.name) + '</b>' : esc(r.name)) +
@@ -19827,8 +19836,9 @@ function publicPageHtml() {
         (done ? 'Player of the competition' : 'Most awards') + '</span><b>' + MVP_ICON + esc(top.join(' & ')) + '</b>' +
         '<em>' + plural(most, 'award') + '</em></div></div>' : '') +
       '<div class="tw" style="margin-top:10px"><table><tr><th class="n">#</th><th>Player</th><th class="n">Awards</th></tr>' +
-      all.map((r, i) => '<tr' + foldRow('mvp', i) + '><td class="n dim">' + (r.n === most ? MVP_ICON : all.findIndex(x => x.n === r.n) + 1) +
-        '</td><td>' + esc(r.name) + '</td><td class="n"><b>' + r.n + '</b></td></tr>').join('') +
+      all.map((r, i) => '<tr' + foldRow('mvp', i) + (r.tid ? ' style="--tc:' + tc(r.tid) + '"' : '') + '><td class="n dim">' + (r.n === most ? MVP_ICON : all.findIndex(x => x.n === r.n) + 1) +
+        '</td><td class="tm">' + esc(r.name) + (r.tid ? '<div class="sub" data-nostar>' + dot(r.tid) + esc(teamName(r.tid)) + '</div>' : '') +
+        '</td><td class="n"><b>' + r.n + '</b></td></tr>').join('') +
       '</table></div>' + foldBtn('mvp', all.length);
   };
   /* ── the full table, with form ── */
@@ -23041,11 +23051,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "10 Dec 23:07 · 014143c". Nothing
+   the answer, and BUILD came out as the literal "10 Dec 23:13 · 6e95c44". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '10 Dec 23:07 · 014143c';
+const BUILD_RAW = '10 Dec 23:13 · 6e95c44';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
