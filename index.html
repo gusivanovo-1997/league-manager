@@ -10973,7 +10973,7 @@ $('btnGenFx').onclick = () => {
   const lost = [
     reg.length + ' scheduled ' + (reg.length === 1 ? 'fixture' : 'fixtures'),
     played ? '<b class="bad-text">' + plural(played, 'played result') + '</b>' : '',
-    running ? '<b class="bad-text">' + plural(running, 'match') + ' currently being played</b>' : '',
+    running ? '<b class="bad-text">' + plural(running, 'match', 'matches') + ' currently being played</b>' : '',
     events ? plural(events, 'logged goal or card', 'logged goals and cards') : '',
     finals.length ? plural(finals.length, 'finals match') + ' (the bracket unlocks)' : ''
   ].filter(Boolean);
@@ -10987,7 +10987,7 @@ $('btnGenFx').onclick = () => {
       'style="margin-bottom:6px">What replaces it</div><div class="small">' + drawSummary() + '</div></div>' +
     (played || running
       ? '<label class="row small" style="gap:8px;margin-top:14px;color:var(--bad)">' +
-        '<input type="checkbox" id="fxWipeOk"> I understand ' + plural(played + running, 'match') +
+        '<input type="checkbox" id="fxWipeOk"> I understand ' + plural(played + running, 'match', 'matches') +
         ' already played will be erased</label>'
       : '') +
     (played ? '<label class="row small" style="gap:8px;margin-top:8px"><input type="checkbox" id="fxKeepHist" checked> ' +
@@ -20308,7 +20308,7 @@ function pubClient() {
    still running last month's file can read the league but can no longer put
    last month back over it. Raise it whenever a change to how devices write
    has to be in force on every one of them. */
-const SYNC_APP = 5;
+const SYNC_APP = 6;          // 6: sends carry fb, the copy of each match it last saw
 function appsLiveScript(key) {
   return [
     '/**',
@@ -20473,6 +20473,14 @@ function appsLiveScript(key) {
     '/* A push carries only what the tablet changed. Anything belonging to a',
     ' * match somebody else is holding is dropped rather than applied, which',
     ' * is what keeps two courts out of each other\u2019s way. */',
+    '/* The fingerprint a device keeps of each record (syncHash, hashStr in the',
+    ' * app): the same text, the same arithmetic, so the two always agree. */',
+    'function fp_(x) {',
+    '  var t = JSON.stringify(x === undefined ? null : x, function (k, v) { return (k === "own" || k === "edAt") ? undefined : v; });',
+    '  var h = 0x811c9dc5;',
+    '  for (var i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }',
+    '  return h.toString(36) + "." + t.length.toString(36);',
+    '}',
     'function push_(b) {',
     '  var s = store_(), now = Date.now();',
     '  tidy_(s, now);',
@@ -20497,6 +20505,12 @@ function appsLiveScript(key) {
     '  var keepFx = function (id, incoming) {',
     '    var i = byId(s.doc.fixtures || [], id), have = i < 0 ? null : s.doc.fixtures[i];',
     '    if (!sealed_(have) || b.whole === true) return true;   // "Send this copy up" is meant',
+    '/* A confirmed result is changed only by a device that has SEEN it: the',
+    ' * fingerprint it sends (fb) must be the one this copy has now. A phone',
+    ' * holding the first version of a result, corrected since on a tablet,',
+    ' * once put the old score back simply by ticking a name on that match:',
+    ' * its edit was the later one, so time alone let it through. */',
+    '    if (b.fb && Object.prototype.hasOwnProperty.call(b.fb, id) && b.fb[id] !== fp_(have)) { refused.push(id); return false; }',
     '    if (!incoming) { refused.push(id); return false; }',
     '    if (Number(incoming.reopenAt || 0) > Number(have.finAt)) return true;',
     '    if (incoming.status !== "final" || !(Number(incoming.finAt) > 0)) { refused.push(id); return false; }',
@@ -21097,12 +21111,25 @@ function shadowOf(doc) {
    just because it has only now found a signal. The fingerprint above skips
    the stamp, so stamping a record is never itself a change to send. */
 let SAVED = null;
+/* A match is two things kept on one record: its RESULT (the score, the
+   goals, whether it is finished, the man of the match, the shoot-out) and
+   everything round it (who was ticked in, the kick-off, the court). Two
+   devices that each changed one of them must not settle it as one record:
+   a phone ticking a name on a match whose score a tablet had just corrected
+   carried the old score back up with its tick, because its edit was the
+   later one. So the result carries a stamp of its own, rsAt, put on here as
+   the result changes, and docApply settles the result by rsAt and the rest
+   by edAt. */
+const RESULT_KEYS = ['status', 'events', 'homeGoals', 'awayGoals', 'homePens', 'awayPens', 'pens', 'aet', 'penFirst',
+  'mvp', 'mvpName', 'finAt', 'reopenAt', 'ran', 'clock', 'openedAt', 'openedBy', 'openedWin'];
+const resHash = f => syncHash(RESULT_KEYS.map(k => f && f[k] !== undefined ? f[k] : null));
 function rememberSaved() {
-  SAVED = { lg: ROOT.active };
+  SAVED = { lg: ROOT.active, res: {} };
   SYNC_LISTS.forEach(n => {
     SAVED[n] = {};
     (DB[n] || []).forEach(x => { if (x && x.id) SAVED[n][x.id] = syncHash(x); });
   });
+  (DB.fixtures || []).forEach(x => { if (x && x.id) SAVED.res[x.id] = resHash(x); });
 }
 function stampEdits() {
   if (!SAVED || SAVED.lg !== ROOT.active) return rememberSaved();   // a league just opened: nothing is new
@@ -21111,6 +21138,8 @@ function stampEdits() {
     const was = SAVED[n] || {};
     (DB[n] || []).forEach(x => { if (x && x.id && was[x.id] !== syncHash(x)) x.edAt = now; });
   });
+  const res = SAVED.res || {};
+  (DB.fixtures || []).forEach(x => { if (x && x.id && res[x.id] !== resHash(x)) x.rsAt = now; });
   rememberSaved();
 }
 // a picture of a shared copy this tablet knows nothing about
@@ -21181,7 +21210,13 @@ function syncDiff() {
       (meta = meta || {})[k] = v; any = true;
     }
   });
-  return any || stale.length ? { set, del, meta, mset, mdel, stale } : null;
+  /* What this device last saw of each match it is sending: the fingerprint
+     its picture of the shared copy holds ('' for one it never saw). The web
+     app changes a confirmed result only for a device whose picture matches
+     what is there now — one that has seen the result it is changing. */
+  const fb = {};
+  Object.keys(set.fixtures || {}).concat(del.fixtures || []).forEach(id => fb[id] = (a.fixtures || {})[id] || '');
+  return any || stale.length ? { set, del, meta, mset, mdel, stale, fb } : null;
 }
 const syncCount = p => !p ? 0 : SYNC_LISTS.reduce((t, n) =>
   t + Object.keys((p.set || {})[n] || {}).length + (((p.del || {})[n] || []).length), 0) +
@@ -21302,6 +21337,21 @@ function docApply(p, keep, strict) {
        whichever reached the web app first. Where neither carries a stamp,
        or they carry the same one, it falls back to what this machine has
        not sent yet, which is where it stood before. */
+    /* Both changed this match and the results differ: the result is taken
+       from whichever changed the RESULT last (rsAt; a record from before
+       the stamp falls back to finAt, then edAt), everything else from
+       whichever edited last, and the two are put back together here. What
+       comes out goes up on the next tick if it differs from the shared copy. */
+    if (n === 'fixtures' && ours && coming && have && resHash(ours) !== resHash(coming)) {
+      const rs = x => +(x.rsAt || x.finAt || x.edAt || 0);
+      const res = rs(coming) >= rs(ours) ? coming : ours;
+      const m = Object.assign({}, +(coming.edAt || 0) > +(ours.edAt || 0) ? coming : ours);
+      RESULT_KEYS.concat('rsAt').forEach(k => { if (k in res) m[k] = res[k]; else delete m[k]; });
+      m.edAt = Math.max(+(coming.edAt || 0), +(ours.edAt || 0));
+      const i = DB.fixtures.indexOf(have);
+      if (i >= 0) DB.fixtures[i] = m;
+      return true;
+    }
     if (+(coming && coming.edAt) > +(ours && ours.edAt || 0)) return false;
     // a tablet that lost its place keeps only what is plainly later than the shared copy
     if (strict && !(+(ours && ours.edAt || 0) > +(coming && coming.edAt || 0))) return false;
@@ -21494,7 +21544,8 @@ async function syncTick(force) {
       changed = true;
     }
     // said once in a while, not every ten seconds
-    if (lost && !SY.lost && Date.now() - (SY.lostSaid || 0) > 300000) { SY.lostSaid = Date.now();
+    // an empty web app (a league being shared for the first time) is not a tablet that lost its place
+    if (lost && !r.empty && !SY.lost && Date.now() - (SY.lostSaid || 0) > 300000) { SY.lostSaid = Date.now();
       toast('This tablet had lost its place in the shared league and has taken the shared copy, keeping ' +
         'anything entered here more recently. Setup \u2192 Step back puts it back as it was.', 'bad'); }
     if (!SY.lost) SY.rev = r.rev || SY.rev;
@@ -21506,12 +21557,12 @@ async function syncTick(force) {
          asks for the shared copy whole, which is what puts it right. */
       SY.want = true;
       const sig = out.stale.slice().sort().join(',');
-      if (sig !== SY.behind) toast(plural(out.stale.length, 'match') + ' was closed on another device — taking the result.', 'bad');
+      if (sig !== SY.behind) toast(plural(out.stale.length, 'match', 'matches') + (out.stale.length === 1 ? ' was' : ' were') + ' closed on another device — taking the result.', 'bad');
       SY.behind = sig;
     } else SY.behind = '';
     if (out && syncCount(out)) {
       const w = await syncPost({ action: 'push', base: SY.rev, set: out.set, del: out.del,
-        meta: out.meta, mset: out.mset, mdel: out.mdel });
+        meta: out.meta, mset: out.mset, mdel: out.mdel, fb: out.fb });
       if (lg !== ROOT.active) return;
       if (w.ok) {
         /* refused: what the web app would not let undo a confirmed result. This
@@ -21520,7 +21571,7 @@ async function syncTick(force) {
         const refused = w.refused || [];
         if (refused.length) { SY.want = true; SY.refill = 0;
           if (Date.now() - (SY.refSaid || 0) > 300000) { SY.refSaid = Date.now();
-            toast(plural(refused.length, 'match') + ' had already been confirmed elsewhere \u2014 this device is taking that result.', 'bad'); } }
+            toast(plural(refused.length, 'match', 'matches') + ' had already been confirmed elsewhere \u2014 this device is taking that result.', 'bad'); } }
         const stuck = (w.blocked || []).concat(refused);
         shadowApply(out, stuck);
         SY.rev = w.rev || SY.rev;
@@ -21529,7 +21580,9 @@ async function syncTick(force) {
         const sig = (w.blocked || []).slice().sort().join(',');
         if (sig && sig !== SY.stuck) toast(plural((w.blocked || []).length, 'match') + ' is being scored on another tablet — your change goes up when they finish.', 'bad');
         SY.stuck = sig;
-      } else { bad = true; SY.state = w.off ? 'off' : 'err'; SY.err = w.error || ''; }
+      } else { bad = true; SY.state = w.off ? 'off' : 'err'; SY.err = w.error || '';
+        // turned away as out of date: fetch the new build and come up on it (see selfUpdate)
+        if (w.old && w.v >= 5) selfUpdate(); }
     }
     if (!bad) { SY.state = 'ok'; SY.err = ''; SY.at = Date.now(); SY.fails = 0; }
     else SY.fails = Math.min(SY.fails + 1, 4);
@@ -22081,7 +22134,7 @@ $('pubCheck').onclick = async () => {
     const r = await fetch(u + (u.indexOf('?') < 0 ? '?' : '&') + 'check=1');
     const j = await r.json().catch(() => null);
     if (j && j.ok) toast('That web app is live and answering' + (j.ver ? ' (version ' + j.ver + ')' : '') +
-      (j.v >= 5 ? ' — the current setup script, guarding confirmed results.' : j.v >= 4 ? ' — but not the current setup script: press Copy setup script, paste it over the old one and deploy a new version so it guards confirmed results.' : '. It is an older setup script: press Copy setup script, paste it over the old one and deploy a new version to let more tablets run.'), j.v >= 5 ? 'ok' : 'bad');
+      (j.guard >= SYNC_APP ? ' — the current setup script, guarding confirmed results.' : j.v >= 4 ? ' — but not the current setup script: press Copy setup script, paste it over the old one and deploy a new version so it guards confirmed results.' : '. It is an older setup script: press Copy setup script, paste it over the old one and deploy a new version to let more tablets run.'), j.guard >= SYNC_APP ? 'ok' : 'bad');
     else toast('It answered, but not as this tool\'s script — paste the setup script over it and deploy a new version.', 'bad');
   } catch (e) {
     toast('No answer. Check the address ends in /exec and the deployment is set to "Anyone".', 'bad');
@@ -22250,7 +22303,7 @@ async function sendMine() {
   // a web app from before "whole" keeps its own confirmed results: say so rather than claim they went
   if (kept) { SY.want = true; return toast('Sent \u2014 but ' + plural(kept, 'confirmed match', 'confirmed matches') + ' in the shared copy ' +
     (kept === 1 ? 'was' : 'were') + ' kept as they were. Copy the setup script again, deploy a new version, and send again.', 'bad'); }
-  toast(stuck ? 'Sent \u2014 but ' + plural(stuck, 'match') + ' is being scored on another tablet and was left alone.'
+  toast(stuck ? 'Sent \u2014 but ' + plural(stuck, 'match', 'matches') + (stuck === 1 ? ' is' : ' are') + ' being scored on another tablet and ' + (stuck === 1 ? 'was' : 'were') + ' left alone.'
     : 'The shared copy is now this machine\'s. The other tablets take it within a few seconds.', stuck ? 'bad' : 'ok');
 }
 $('shareSend').onclick = sendMine;
@@ -22960,11 +23013,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "10 Dec 22:29 · d7e06ad". Nothing
+   the answer, and BUILD came out as the literal "10 Dec 23:03 · ecc627b". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '10 Dec 22:29 · d7e06ad';
+const BUILD_RAW = '10 Dec 23:03 · ecc627b';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -23008,6 +23061,23 @@ async function checkBuild(force) {
     bar.hidden = false;
     setBanner();
   } catch (e) {}
+}
+/* The web app refuses sends from a copy older than it will take (MINAPP),
+   because an installed phone keeps running whatever file it last loaded and
+   an old one once spent a night undoing results. Being refused is the surest
+   sign there is: this device fetches the new build past its cache and, unless
+   a match is open on it, reloads onto it. Everything it holds is in
+   localStorage, so nothing is lost; with a match open it shows the bar and
+   waits, since a reload in the middle of a match is not ours to spring. */
+let selfUpdating = 0;
+async function selfUpdate() {
+  if (Date.now() - selfUpdating < 120000) return;          // once every two minutes at most
+  selfUpdating = Date.now();
+  await checkBuild(true);
+  if (!verSaid || verSaid === BUILD) return;               // nothing newer found: the bar stays as it was
+  if (live && live.id) { toast('This copy of the app is out of date and the shared league will not take its changes — tap the bar at the top to update.', 'bad'); return; }
+  toast('Updating to the latest version\u2026', 'ok');
+  setTimeout(() => location.reload(), 1200);
 }
 /* How much of the top of the page the banners have taken, so the rail can
    shrink by the same amount and its tools stay reachable. */
