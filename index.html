@@ -20942,7 +20942,7 @@ function syncLoad() {
   SY = { lg: ROOT.active, rev: 0, shadow: null, busy: false, again: false, state: 'off', err: '', at: 0, claims: {}, fin: {}, rfin: {}, pull: 0, push: 0, due: 0, fails: 0 };
   try {
     const s = JSON.parse(localStorage.getItem(syncSlot()) || 'null');
-    if (s && s.shadow) { SY.rev = s.rev || 0; SY.shadow = s.shadow; SY.at = s.at || 0; SY.fin = s.fin || {}; SY.rfin = s.rfin || {}; }
+    if (s && s.shadow) { SY.rev = s.rev || 0; SY.shadow = s.shadow; SY.at = s.at || 0; SY.fin = s.fin || {}; SY.rfin = s.rfin || {}; SY.nskew = s.nskew || {}; }
     /* A picture of the shared copy taken before settings travelled field by
        field holds one fingerprint for the whole block. Where it still agrees
        with what is here, it is simply taken again field by field; where it
@@ -20955,7 +20955,7 @@ function syncLoad() {
   } catch (e) {}
 }
 function syncStore() {
-  try { localStorage.setItem(syncSlot(), JSON.stringify({ rev: SY.rev, shadow: SY.shadow, at: SY.at, fin: SY.fin, rfin: SY.rfin })); } catch (e) {}
+  try { localStorage.setItem(syncSlot(), JSON.stringify({ rev: SY.rev, shadow: SY.shadow, at: SY.at, fin: SY.fin, rfin: SY.rfin, nskew: SY.nskew || {} })); } catch (e) {}
 }
 /* One short hash per record: enough to see what this tablet has changed.
    'own' is skipped because records written while the owner-priority rule
@@ -21167,7 +21167,7 @@ function shadowApply(p, kept) {
    holding one here would push the match back open everywhere on the next
    send, which is how a game that had been played and closed turned up open
    again on the other tablet. */
-function docApply(p, keep) {
+function docApply(p, keep, strict) {
   const held = (n, id, coming) => {
     /* keep && ... yields NULL, not undefined, when this tablet has nothing
        waiting to go up — and null is not undefined, so every record that
@@ -21235,6 +21235,8 @@ function docApply(p, keep) {
        or they carry the same one, it falls back to what this machine has
        not sent yet, which is where it stood before. */
     if (+(coming && coming.edAt) > +(ours && ours.edAt || 0)) return false;
+    // a tablet that lost its place keeps only what is plainly later than the shared copy
+    if (strict && !(+(ours && ours.edAt || 0) > +(coming && coming.edAt || 0))) return false;
     return true;
   };
   SYNC_LISTS.forEach(n => {
@@ -21325,7 +21327,17 @@ async function syncTick(force) {
     if (!r.ok) { SY.state = r.off ? 'off' : 'err'; SY.err = r.error || ''; SY.fails = Math.min(SY.fails + 1, 4); return; }
     SY.claims = r.claims || {};
     let changed = false;
-    const drifted = r.n && SY.shadow && SYNC_LISTS.some(n => Object.keys(SY.shadow[n] || {}).length !== r.n[n]);
+    /* The web app counts the rows in its lists; the picture here counts
+       records by id. A shared copy holding a row twice, or a row with no id,
+       makes those two differ for ever — and every pull then read as "this
+       tablet has lost its place": take the whole copy, throw away whatever
+       was not sent yet, say so, and do it all again ten seconds later. A
+       phone sat in that loop with 180 changes it could never send, and a
+       tablet in it lost the results typed between two of its resets. So
+       the difference the whole copy itself carried is remembered as it is
+       taken (SY.nskew) and allowed for; only a NEW difference is drift. */
+    const drifted = r.n && SY.shadow && SYNC_LISTS.some(n =>
+      Object.keys(SY.shadow[n] || {}).length + ((SY.nskew || {})[n] || 0) !== r.n[n]);
     /* Whether this tablet's picture of the shared copy can be trusted. It is
        what decides if a record missing from what comes down was deleted by
        somebody, or was simply never known about here. */
@@ -21354,12 +21366,22 @@ async function syncTick(force) {
       SY.shadow = blankShadow();
       SY.rev = 0;
       SY.lost = true;
+      SY.nskew = {};
+      // what this tablet had not sent yet, judged against the picture it had
+      if (mine && syncCount(mine)) SY.lostMine = mine;
     }
     /* While a tablet is lost it claims nothing and sends nothing. It waits
        for the whole copy, takes it, and only then is it worth listening to
        again. */
     const lost = !!SY.lost;
     if (lost) { known = false; mine = null; }
+    /* Lost is not the same as wrong. Whatever was typed here and not sent is
+       still held against the copy coming down, but only where it is the
+       LATER edit (docApply's strict rule) — so a stale tablet still claims
+       nothing, and a result entered here a minute ago is not thrown away
+       because the bookkeeping slipped. A safety copy is taken first, so
+       Setup → Step back can put this tablet back as it was. */
+    const keepLost = lost ? SY.lostMine || null : null;
     if (r.empty) {
       SY.lost = false;               // there is nothing up there to take: this copy goes first
     } else if (r.doc) {
@@ -21379,8 +21401,13 @@ async function syncTick(force) {
       noteFinals(r.doc.fixtures);
       // what the shared copy no longer has is gone — but only if this tablet
       // knew the shared copy; anything unsent here is kept either way
-      docApply(docAsPatch(r.doc, known || bare), mine);
+      if (keepLost && !SY.lostBraced) { safetyCopy('the shared copy replaced this tablet\u2019s'); SY.lostBraced = true; }
+      docApply(docAsPatch(r.doc, known || bare), keepLost || mine, !!keepLost);
+      // the difference the shared copy carries in itself (see drifted, above)
+      SY.nskew = {};
+      SYNC_LISTS.forEach(n => { SY.nskew[n] = ((r.doc[n] || []).length) - Object.keys(SY.shadow[n] || {}).length; });
       SY.lost = false;               // the whole copy is here and the picture is true again
+      SY.lostMine = null; SY.lostBraced = false;
       changed = true;
     } else if (r.steps && r.steps.length) {
       r.steps.forEach(st => { shadowApply(st); docApply(st, mine); });
@@ -21391,8 +21418,10 @@ async function syncTick(force) {
       liveFinishedElsewhere();
       changed = true;
     }
-    if (lost && !SY.lost) toast('This tablet had lost its place in the shared league and has taken the shared copy. ' +
-      'Anything entered here in the last moments may need doing again.', 'bad');
+    // said once in a while, not every ten seconds
+    if (lost && !SY.lost && Date.now() - (SY.lostSaid || 0) > 300000) { SY.lostSaid = Date.now();
+      toast('This tablet had lost its place in the shared league and has taken the shared copy, keeping ' +
+        'anything entered here more recently. Setup \u2192 Step back puts it back as it was.', 'bad'); }
     if (!SY.lost) SY.rev = r.rev || SY.rev;
     if (SY.lost) { SY.again = true; return; }     // ask for the whole copy before saying anything
     // and now whatever is still only here goes up
@@ -22843,11 +22872,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "09 Dec 22:42 · 75498cc". Nothing
+   the answer, and BUILD came out as the literal "10 Dec 21:07 · 2c5c503". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '09 Dec 22:42 · 75498cc';
+const BUILD_RAW = '10 Dec 21:07 · 2c5c503';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
