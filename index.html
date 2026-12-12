@@ -4934,10 +4934,14 @@ const seriesNightOf = f => {
    but goals per game is per game: a one-day competition is one day, and
    counting it as one appearance made ten goals over eight matches read as
    ten in one. Played in one day, a player's games are the matches they were
-   ticked in for; otherwise the two numbers are the same thing, and a
-   rachão keeps counting its nights, as it always has. */
-const appsOf = pid => singleDay()
-  ? (DB.fixtures || []).filter(f => !isOff(f) && isHere(f, pid)).length
+   ticked in for; otherwise the two numbers are the same thing.
+   A RACHÃO COUNTS MATCHES TOO (Gus): ten games on one night are ten games,
+   so a player's goals a game is over the games he was ticked in for, not
+   the nights — counted as each is played (live or confirmed), never waiting
+   for the night to be finished. A game still to come does not count, though
+   the night's ticks are already carried onto it. */
+const appsOf = pid => singleDay() || isSeries()
+  ? (DB.fixtures || []).filter(f => !isOff(f) && (f.status === 'final' || f.status === 'live') && isHere(f, pid)).length
   : attendCount(pid);
 const attSide = (f, pid) => (f.guestOf && f.guestOf[pid]) || (personTeam(pid) || {}).id;
 function seriesMirror(f, pid, on, tid) {
@@ -9593,7 +9597,8 @@ function seasonSnapshot(given) {
      not touched by this — it is still charged on the ticks alone. */
   const squadOf = tid => (((DB.teams.find(t => t.id === tid) || {}).players) || [])
     .map(p => p.personId).filter(Boolean);
-  const playedBy = f => attendedIn(f).length ? attendedIn(f).map(pid => [pid, sideOf(f, pid)])
+  // a match still to come is nobody's game yet, ticks or not (a rachão night carries them on ahead)
+  const playedBy = f => f.status !== 'final' && f.status !== 'live' ? [] : attendedIn(f).length ? attendedIn(f).map(pid => [pid, sideOf(f, pid)])
     : f.status === 'final' ? squadOf(f.homeId).map(p => [p, f.homeId])
         .concat(squadOf(f.awayId).map(p => [p, f.awayId])) : [];
   // in the order they were played, so a player's teams read in the order they joined them
@@ -23119,11 +23124,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "12 Dec 02:19 · 9caa803". Nothing
+   the answer, and BUILD came out as the literal "12 Dec 02:33 · 52d64da". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '12 Dec 02:19 · 9caa803';
+const BUILD_RAW = '12 Dec 02:33 · 52d64da';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
