@@ -16009,7 +16009,7 @@ const astIn = (fx, pid) => !assistOn() || !pid ? 0 : fx.reduce((t, f) =>
    somebody not ticked in, for a side whose attendance was taken, counts for
    nobody. Every other format, and a rachão without assists, is as before. */
 const gaMvp = () => isSeries() && bootOn() && assistOn();
-function gaPick(fx, seedTail) {
+function gaTally(fx) {
   const by = {};
   fx.forEach(f => {
     const ticked = new Set(attendedIn(f));
@@ -16021,9 +16021,11 @@ function gaPick(fx, seedTail) {
       e.type === 'goal' ? r.goals++ : r.assists++;
     });
   });
-  const pts = id => by[id].goals * 3 + by[id].assists * 2;
-  let ids = Object.keys(by).filter(id => pts(id) > 0);
-  if (!ids.length) return null;
+  return by;
+}
+// the best of these players by the points (goals alone where assists are not counted), then goals, then a lot
+function gaBest(fx, by, ids, seedTail) {
+  const pts = id => by[id].goals * 3 + (assistOn() ? by[id].assists * 2 : 0);
   const best = Math.max(...ids.map(pts));
   ids = ids.filter(id => pts(id) === best);
   const g = Math.max(...ids.map(id => by[id].goals));
@@ -16035,6 +16037,28 @@ function gaPick(fx, seedTail) {
     one = ids[x % ids.length]; drawn = true;
   }
   return { ids: [one], goals: by[one].goals, assists: by[one].assists, drawn };
+}
+function gaPick(fx, seedTail) {
+  const by = gaTally(fx);
+  const ids = Object.keys(by).filter(id => by[id].goals * 3 + by[id].assists * 2 > 0);
+  return ids.length ? gaBest(fx, by, ids, seedTail) : null;
+}
+/* A RACHÃO'S MVP OF THE NIGHT IS WHOEVER WAS MAN OF THE MATCH MOST OFTEN
+   (Gus). Each game names its own man of the match — the referee's pick, or
+   the points above (the goals alone where assists are not counted) — and the
+   night goes to the player named the most times. Level on that, the most
+   points over the whole night, then more goals, then the lot. What it says
+   after the name is the night's goals and assists, as before. */
+function nightMvp(fx) {
+  const fin = fx.filter(f => f.status === 'final'), n = {};
+  fin.forEach(f => { const m = matchMvp(f); if (m && m.ids) m.ids.forEach(id => { n[id] = (n[id] || 0) + 1; }); });
+  const top = Math.max(0, ...Object.values(n));
+  if (!top) return null;
+  const by = gaTally(fin), ids = Object.keys(n).filter(id => n[id] === top);
+  ids.forEach(id => { by[id] = by[id] || { goals: 0, assists: 0 }; });
+  const m = gaBest(fin, by, ids, '|rmvp');
+  m.assists = astIn(fin, m.ids[0]); m.awards = top;
+  return m;
 }
 /* The man of the match carries his assists beside his goals, so "MVP —
    1 goal · 2 assists" says why it was him. Added here rather than at each
@@ -16083,7 +16107,7 @@ function matchMvpOf(f) {
 function roundTopScorer(r) {
   // the MVP of the round rides the man-of-the-match switch, as Setup says it does
   if (!bootOn() || !mvpOn()) return null;
-  if (gaMvp()) return gaPick(r.fx, '|rmvp');   // a rachão counting assists: goals 1.5, assists 1
+  if (isSeries()) return nightMvp(r.fx);         // a rachão: the most men of the match on the night
   const n = {};
   const sides = [];
   r.fx.forEach(f => {
@@ -23124,11 +23148,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "12 Dec 02:33 · 52d64da". Nothing
+   the answer, and BUILD came out as the literal "12 Dec 02:41 · 4e6e9fb". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '12 Dec 02:33 · 52d64da';
+const BUILD_RAW = '12 Dec 02:41 · 4e6e9fb';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
