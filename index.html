@@ -4298,6 +4298,20 @@ function fp(s) {
 const isoOf = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') +
   '-' + String(d.getDate()).padStart(2, '0');
 const todayISO = () => isoOf(new Date());
+/* WHEN A MATCH WAS ACTUALLY PLAYED, off the clock of the tablet that ran it:
+   kickAt is put on the first time its clock runs, ftAt the first time it is
+   confirmed (finAt moves on with every correction, so it is only the
+   fallback). A match from before either was kept reads its opening and its
+   confirming instead. A stamp is shown only where it falls on the match's
+   own date — or the small hours after it — so a result typed in days later
+   does not claim to have been played at that hour. "19:42–19:58". */
+const hhmm = ms => { const d = new Date(+ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+function playedAt(f) {
+  if (!f || f.status !== 'final' || isOff(f)) return '';
+  const onDay = ms => +ms > 0 && (!f.date || isoOf(new Date(+ms - 6 * 3600e3)) === f.date || isoOf(new Date(+ms)) === f.date);
+  const a = [f.kickAt, f.openedAt].find(onDay), b = [f.ftAt, f.finAt].find(onDay);
+  return a && b && +b >= +a ? hhmm(a) + '–' + hhmm(b) : b ? 'full time ' + hhmm(b) : a ? 'kick-off ' + hhmm(a) : '';
+}
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 // move forward to the next given weekday (0 = Sunday), staying put if it lands
 function snapToWeekday(iso, wd) {
@@ -12358,7 +12372,7 @@ function tidyLive() {
     if (f.clock && f.clock.running && idle < 12 * 3600e3) return;    // half a day on, it was plainly left behind
     const started = f.clock && (+f.clock.elapsed > 0 || (f.clock.period && f.clock.period !== 'H1'));
     if (idle >= 12 * 3600e3 || (mine && (idle >= 3 * 3600e3 || (roundIn && !started)))) {
-      f.status = 'scheduled'; delete f.openedAt; delete f.openedBy; delete f.openedWin; delete f.clock; n++;
+      f.status = 'scheduled'; delete f.openedAt; delete f.openedBy; delete f.openedWin; delete f.clock; delete f.kickAt; n++;
     }
   });
   return n;
@@ -12517,6 +12531,7 @@ $('btnOpenSlot').onclick = () => {
     if (x.status === 'scheduled') x.status = 'live';
     x.openedAt = now; x.openedBy = DEVICE; x.openedWin = WIN; x.edAt = now;
     x.clock = { running: true, elapsed: 0, half: 1, period: 'H1', t0: now, saved: now };
+    if (!(+x.kickAt > 0)) x.kickAt = now;
     try { claimTake(x.id); } catch (e) {}
   });
   save();
@@ -13068,6 +13083,7 @@ function syncClock() {
   if (!f) return;
   f.clock = { running: live.running, elapsed: live.elapsed, half: live.half,
     period: live.period || 'H1', t0: live.t0, saved: Date.now() };
+  if (live.running && !(+f.kickAt > 0)) f.kickAt = Date.now();   // when it really kicked off — see playedAt()
   f.openedBy = DEVICE; f.openedWin = WIN;
   save();
 }
@@ -14224,7 +14240,7 @@ function resetMatch(f, sure) {
      result back. */
   f.reopenAt = Date.now(); delete f.finAt;
   delete f.wo; delete f.offReason; delete f.offAt;
-  ['guestOf', 'manual', 'aet', 'ntH', 'ntA', 'clock', 'openedBy', 'openedWin', 'openedAt', 'fouls', 'ran', 'mvp'].forEach(k => delete f[k]);
+  ['guestOf', 'manual', 'aet', 'ntH', 'ntA', 'clock', 'openedBy', 'openedWin', 'openedAt', 'fouls', 'ran', 'mvp', 'kickAt', 'ftAt'].forEach(k => delete f[k]);
   if (live.id === f.id) { live.running = false; clearInterval(liveTimer); live = { id: null, running: false, elapsed: 0, half: 1, period: 'H1', t0: 0 }; }
   DB.fixtures = DB.fixtures.filter(x => !drop(x));        // syncFinals makes it again once both semis are won
   if (save() === false) return false;
@@ -14488,6 +14504,7 @@ function finaliseMatch(f) {
       if (f.status !== 'final') serveSuspensions(f);          // cards become suspensions, and suspensions are served
       f.status = 'final';
       f.finAt = Date.now(); delete f.reopenAt;               // the seal: this result now travels with the record
+      if (!(+f.ftAt > 0)) f.ftAt = f.finAt;                  // the first whistle-to-confirm, kept through corrections
       try { claimDrop(f.id); } catch (e) {}                 // played: nobody is holding this court now
       delete f.clock;
       live.running = false; clearInterval(liveTimer);
@@ -14595,7 +14612,8 @@ function renderResults() {
   const show = played.filter(f => (!rk || roundKey(f) === rk) && (!tk || f.homeId === tk || f.awayId === tk));
   $('resNote').textContent = plural(show.length, 'result');
   if (!show.length) { $('resList').innerHTML = '<div class="card"><div class="empty">No results yet' + (tk || rk ? ' for this choice' : '') + '.</div></div>'; return; }
-  const when = f => (f.date || '9999') + (f.time || '');
+  // a rachão night's games all carry the draw's times; the order they were confirmed in is the order they were played
+  const when = f => (f.date || '9999') + (f.time || '') + String(+f.finAt || 9e15).padStart(16, '0');
   $('resList').innerHTML = keys.filter(k => show.some(f => roundKey(f) === k)).map((k, si) => {
     const fx = show.filter(f => roundKey(f) === k).sort((a, b) => when(a).localeCompare(when(b)) || (STAGE_TIER[a.stage] - STAGE_TIER[b.stage]));
     const goals = fx.filter(f => f.status === 'final').reduce((t, f) => t + f.homeGoals + f.awayGoals, 0);
@@ -14614,8 +14632,9 @@ function renderResults() {
         const isLive = f.status === 'live' || f.id === live.id;
         return '<div class="rescard" data-fid="' + f.id + '">' +
           '<div class="rtop">' + (f.stage !== 'regular' ? '<span class="pill ' + (/^SV/.test(f.stage) ? 'silverp' : 'goldp') + '">' + esc(stageLabel(f.stage)) + '</span>' : '') +
-            '<span class="small muted">' + esc([f.date ? fmtDate(f.date) : '', f.time || '',
-              f.court ? 'Court ' + f.court : ''].filter(Boolean).join(' · ')) + '</span>' +
+            '<span class="small muted">' + esc([f.date ? fmtDate(f.date) : '', playedAt(f) ? '' : f.time || '',
+              f.court ? 'Court ' + f.court : ''].filter(Boolean).join(' · ')) +
+              (playedAt(f) ? ' · <b class="pat" title="When it was played, by the clock of the tablet that ran it">' + esc(playedAt(f)) + '</b>' : '') + '</span>' +
             (isLive ? '<span class="pill bad">LIVE</span>' : '') + (f.manual ? '<span class="pill warn" data-tip="A manager set this score by hand">score set by hand</span>' : '') +
             '<span class="spacer"></span>' +
             (isMgr() && !isLive ? '<button class="btn sm" data-resedit="' + f.id + '">Edit</button>' : '') + '</div>' +
@@ -19368,6 +19387,7 @@ function publicPageHtml() {
       ((m => m ? '<div class="mvp"><span>MVP</span> ' + mvpNamed(m, dot, ' ') + mvpAfter(m, ' &middot; ') + '</div>' : '')(done ? matchMvp(f) : null)) +
       '<div class="meta">' + [on ? liveTag(f) : '', isWO(f) ? '<b class="wo">walkover</b>' : '',
         f.date ? esc(fmtDate(f.date)) + (isMoved(f) ? ' <b class="rsx">rescheduled</b>' : '') : s ? '' : 'date to be set',
+        done && playedAt(f) ? esc(playedAt(f)) : '',          // when it was played, off the tablet that ran it
         f.court ? 'Court ' + esc(f.court) : ''].filter(Boolean).join(' · ') + '</div></div>';
   };
   const grid = (list, lean, one) => '<div class="grid' + (one ? ' one' : '') + '">' +
@@ -19581,7 +19601,10 @@ function publicPageHtml() {
      where there is no table for it to carry. */
   const pubLast3 = () => {
     const done = DB.fixtures.filter(f => f.status === 'final' && !isOff(f) && f.homeId && f.awayId)
-      .sort((a, b) => String((b.date || '') + (b.time || '')).localeCompare(String((a.date || '') + (a.time || ''))));
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || playOrder(b).localeCompare(playOrder(a)));
+    /* newest first by the night, then by when each was confirmed — every game
+       of a rachão night carries the draw's own time, so sorting by the clock
+       left them in the order they were drawn and showed the night's first three */
     if (!done.length) return '';
     return h2('Last results') + grid(done.slice(0, 3), true, true);
   };
@@ -23056,11 +23079,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "11 Dec 01:38 · 526942f". Nothing
+   the answer, and BUILD came out as the literal "12 Dec 02:09 · 025d87e". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '11 Dec 01:38 · 526942f';
+const BUILD_RAW = '12 Dec 02:09 · 025d87e';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
