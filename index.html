@@ -14385,10 +14385,10 @@ function finaliseMatch(f) {
       '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">' +
         '<div class="small" style="font-weight:600;margin-bottom:5px">Man of the match</div>' +
         '<select id="fnMvp" style="width:100%">' +
-          '<option value="">Not named — the most goals takes it</option>' + g + '</select>' +
+          '<option value="">' + (gaMvp() ? 'Not named — the most goals and assists takes it' : 'Not named — the most goals takes it') + '</option>' + g + '</select>' +
         '<div class="small muted" style="margin-top:6px">Name somebody and it is theirs, whatever the ' +
           'score sheet says — a keeper who kept them in it counts the same as a hat-trick. Leave it ' +
-          'unnamed and the most goals in the match takes it, as before.</div>' +
+          'unnamed and the most ' + (gaMvp() ? 'goals and assists' : 'goals') + ' in the match takes it, as before.</div>' +
       '</div>';
   };
   modal('Finalise result',
@@ -15993,6 +15993,44 @@ function goalsByPlayer(f) {
 // assists a player made in these games, where the competition counts them
 const astIn = (fx, pid) => !assistOn() || !pid ? 0 : fx.reduce((t, f) =>
   t + (f.events || []).filter(e => !e.adj && e.type === 'assist' && e.personId === pid).length, 0);
+/* A RACHÃO'S MVP IS WHOEVER HAD A HAND IN THE MOST GOALS (Gus). Where the
+   competition counts both goalscorers and assists, a goal is worth 1.5 and an
+   assist 1, for the man of each match and the MVP of the night alike — a
+   player who set up three and scored none can take it. The points decide and
+   are never shown: every surface still reads "1 goal · 2 assists". Level on
+   points, more goals; level on those too, drawn by lot from a fixed seed.
+   Kept in halves as whole numbers (3 a goal, 2 an assist) so no sum rounds.
+   The same attendance rule as the goals: a goal or assist logged against
+   somebody not ticked in, for a side whose attendance was taken, counts for
+   nobody. Every other format, and a rachão without assists, is as before. */
+const gaMvp = () => isSeries() && bootOn() && assistOn();
+function gaPick(fx, seedTail) {
+  const by = {};
+  fx.forEach(f => {
+    const ticked = new Set(attendedIn(f));
+    const sideTicked = tid => attendedIn(f).some(pid => (personTeam(pid) || {}).id === tid || (f.guestOf && f.guestOf[pid] === tid));
+    (f.events || []).forEach(e => {
+      if (e.adj || !e.personId || (e.type !== 'goal' && e.type !== 'assist')) return;
+      if (sideTicked(e.teamId) && !ticked.has(e.personId)) return;
+      const r = by[e.personId] = by[e.personId] || { goals: 0, assists: 0 };
+      e.type === 'goal' ? r.goals++ : r.assists++;
+    });
+  });
+  const pts = id => by[id].goals * 3 + by[id].assists * 2;
+  let ids = Object.keys(by).filter(id => pts(id) > 0);
+  if (!ids.length) return null;
+  const best = Math.max(...ids.map(pts));
+  ids = ids.filter(id => pts(id) === best);
+  const g = Math.max(...ids.map(id => by[id].goals));
+  ids = ids.filter(id => by[id].goals === g).sort();
+  let one = ids[0], drawn = false;
+  if (ids.length > 1) {
+    let x = 0x811c9dc5; const seed = fx.map(f => f.id).sort().join('|') + seedTail;
+    for (let i = 0; i < seed.length; i++) { x ^= seed.charCodeAt(i); x = Math.imul(x, 0x01000193) >>> 0; }
+    one = ids[x % ids.length]; drawn = true;
+  }
+  return { ids: [one], goals: by[one].goals, assists: by[one].assists, drawn };
+}
 /* The man of the match carries his assists beside his goals, so "MVP —
    1 goal · 2 assists" says why it was him. Added here rather than at each
    place it is shown, so every one of them says the same. */
@@ -16017,6 +16055,7 @@ function matchMvpOf(f) {
   }
   // a name the referee wrote down, in a competition with nobody registered
   if (f.mvpName) return { ids: [], nm: String(f.mvpName), goals: 0 };
+  if (gaMvp()) return gaPick([f], '|mvp');                        // a rachão counting assists: goals 1.5, assists 1
   const by = goalsByPlayer(f), all = Object.keys(by);
   if (!all.length) return null;
   const top = ids => { const g = Math.max(0, ...ids.map(id => by[id].goals));
@@ -16039,6 +16078,7 @@ function matchMvpOf(f) {
 function roundTopScorer(r) {
   // the MVP of the round rides the man-of-the-match switch, as Setup says it does
   if (!bootOn() || !mvpOn()) return null;
+  if (gaMvp()) return gaPick(r.fx, '|rmvp');   // a rachão counting assists: goals 1.5, assists 1
   const n = {};
   const sides = [];
   r.fx.forEach(f => {
@@ -23079,11 +23119,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "12 Dec 02:09 · 025d87e". Nothing
+   the answer, and BUILD came out as the literal "12 Dec 02:19 · 9caa803". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '12 Dec 02:09 · 025d87e';
+const BUILD_RAW = '12 Dec 02:19 · 9caa803';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
