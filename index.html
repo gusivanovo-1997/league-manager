@@ -10092,13 +10092,18 @@ const photoOf = pid => { const p = person(pid); return p && /^data:image\/(jpeg|
 const avatar = (c, cls) => { const ph = photoOf(c.pid);
   return '<span class="plav' + (cls ? ' ' + cls : '') + '"' + (ph ? ' style="background-image:url(\'' + ph + '\')"' : '') + '>' + (ph ? '' : esc(initials(c.n))) + '</span>'; };
 
-function renderPlayer(data, c) {
-  const p = person(c.pid), mgr = isMgr() && !!p, s0 = c.rows.length ? c.rows[c.rows.length - 1].s : null;
+/* One player's page, as the Players tab shows it. The players' page carries
+   the very same markup (pub), less everything a manager does with it — the
+   edit and photo buttons, the money, the corrections — and with a match
+   jumping to its card on the page instead of opening Results. */
+function playerProfileHtml(c, pub) {
+  const staff = !pub && isMgr();
+  const p = person(c.pid), mgr = staff && !!p, s0 = c.rows.length ? c.rows[c.rows.length - 1].s : null;
   const tNow = c.now ? seasonTeam(null, c.now.id) : (c.teams.length ? seasonTeam(s0, c.teams[c.teams.length - 1]) : { colour: '#8a8279', name: '' });
   const pl = c.now ? c.now.players.find(x => x.personId === c.pid) : null;
   const per = c.P ? (c.G / c.P).toFixed(2).replace(/0$/, '') : '—';
   const tile = (k, v, s) => '<div class="stat"><div class="k">' + k + '</div><div class="v">' + v + '</div><div class="s">' + s + '</div></div>';
-  let html = '<div class="row" style="margin-bottom:12px"><button class="btn sm" id="plBack">← All players</button>' +
+  let html = '<div class="row" style="margin-bottom:12px"><button class="btn sm"' + (pub ? ' type="button" data-plback' : ' id="plBack"') + '>← All players</button>' +
       (mgr ? '<div class="spacer"></div><button class="btn sm accent" id="plEdit">Edit player</button>' : '') + '</div>' +
     '<div class="card tcard plhero" style="--tc:' + esc(tNow.colour) + '"><div class="row" style="gap:16px">' +
       '<div class="plavwrap">' + (mgr
@@ -10127,14 +10132,14 @@ function renderPlayer(data, c) {
       ((now, before) => tile('Earlier comps', before, plural(before, 'game') + ' before this season') +
         // nights turned up to × the fee, not games played: a rachão night
         // can be ten games and is still one fee
-        (isMgr() ? tile('Paid this season', '$' + money(now * feeOf()), plural(now, 'night') + ' × $' + money(feeOf())) : ''))(
+        (staff ? tile('Paid this season', '$' + money(now * feeOf()), plural(now, 'night') + ' × $' + money(feeOf())) : ''))(
         attendCount(c.pid), c.P - (+((c.rows.find(x => x.s.live) || {}).r || {}).P || 0)) +
     '</div>';
   // season by season, newest first: a move between teams shows as two crests
   const key = x => x.s.live ? 'live:' : x.s.manual ? 'man:' + x.s.id : 'rec:' + x.s.id;
   html += '<div class="card"><h3>Season by season</h3>' + (c.rows.length ? '<div class="tbl-wrap"><table class="plcar"><tr><th>Season</th><th>Team</th>' +
     '<th class="num">Games</th><th class="num">Goals</th>' + (assistOn() || c.A ? '<th class="num">A</th>' : '') +
-    '<th class="num">HT</th>' + (mvpOn() ? '<th class="num">MVP</th>' : '') + (cardsOn() ? '<th class="num">YC</th><th class="num">RC</th>' : '') + '<th></th>' + (isMgr() ? '<th></th>' : '') + '</tr>' +
+    '<th class="num">HT</th>' + (mvpOn() ? '<th class="num">MVP</th>' : '') + (cardsOn() ? '<th class="num">YC</th><th class="num">RC</th>' : '') + '<th></th>' + (staff ? '<th></th>' : '') + '</tr>' +
     c.rows.slice().reverse().map(x => { const s = x.s, r = x.r;
       return '<tr><td><b>' + esc(s.title) + '</b>' + (s.live ? ' <span class="pill acc">now</span>' : '') +
         (s.manual ? ' <span class="pill" data-tip="Added by hand">added</span>' : '') + (r.fixed ? ' <span class="pill warn" data-tip="Numbers corrected by a manager">corrected</span>' : '') +
@@ -10145,7 +10150,7 @@ function renderPlayer(data, c) {
       '<td class="num">' + (+r.H || '') + '</td>' + (mvpOn() ? '<td class="num">' + (+r.M || '') + '</td>' : '') +
       (cardsOn() ? '<td class="num">' + (+r.Y || '') + '</td><td class="num">' + (+r.R || '') + '</td>' : '') +
       '<td>' + (r.C ? '<span class="gstar gtc" style="margin:0" data-tip="Champions">' + CROWN_SVG + '</span>' : '') + (r.S ? ' <span class="plsv" data-tip="Silver Cup">🥈</span>' : '') + '</td>' +
-      (isMgr() ? '<td style="text-align:right;white-space:nowrap">' + (s.other
+      (staff ? '<td style="text-align:right;white-space:nowrap">' + (s.other
         /* Another competition on this machine. Its numbers are corrected
            there, so Edit goes there; × takes the whole competition out of
            the history here — a test or a simulation, mostly. */
@@ -10175,14 +10180,24 @@ function renderPlayer(data, c) {
         const k = w ? (w === side ? 'W' : 'L') : 'D';
         res = '<i class="fc ' + k + '">' + k + '</i> ' + my + '–' + th;
       } else if (f.status === 'final') res = f.homeGoals + '–' + f.awayGoals;
-      return '<tr' + resAttr(f) + '><td class="small">' + esc(fmtDate(f.date)) + '</td>' +
+      return '<tr' + (pub ? (f.status === 'final' ? ' data-go="' + esc(f.id) + '"' : '') : resAttr(f)) + '><td class="small">' + esc(fmtDate(f.date)) + '</td>' +
         '<td class="small muted">' + (f.stage === 'regular' ? 'R' + f.round : esc(stageLabel(f.stage))) + '</td>' +
         '<td>' + (side ? crest(side, 'sm') + '<span class="muted small">v</span> ' + crest(opp, 'sm') + esc(teamName(opp))
           : crest(f.homeId, 'sm') + esc(teamName(f.homeId)) + ' <span class="muted">v</span> ' + crest(f.awayId, 'sm') + esc(teamName(f.awayId))) + '</td>' +
         '<td class="plres">' + res + '</td><td class="num">' + (g ? '<b>' + g + '</b>' : '') + '</td>' +
         '<td>' + (y ? '<i class="ev-y"></i>'.repeat(y) : '') + (rc ? '<i class="ev-r"></i>' : '') + '</td></tr>';
     }).join('') + '</table></div></div>';
-  $('plList').innerHTML = html;
+  if (!pub) return html;
+  /* On the page a crest is a .cr naming its team in data-c (data-t is a tab
+     there, and a tap on it would change tabs), a table sits in the page's
+     own .tw box, and a tip is the browser's own title. */
+  return html.replace(/<i class="crest/g, '<i class="cr').replace(/" data-t="/g, '" data-c="')
+    .replace(/class="tbl-wrap"/g, 'class="tw"').replace(/ data-tip="/g, ' title="');
+}
+
+function renderPlayer(data, c) {
+  const p = person(c.pid), mgr = isMgr() && !!p;
+  $('plList').innerHTML = playerProfileHtml(c, false);
   $('plSeasons').style.display = 'none';
   $('plBack').onclick = () => { plSel = null; freshView = true; render(); window.scrollTo(0, 0); };
   if ($('plEdit')) $('plEdit').onclick = () => editPerson(c.pid);
@@ -19126,6 +19141,58 @@ const PUB_PLFIND_CSS =
   '.plfind input{flex:1 1 14em}.plfind select{flex:0 1 auto}' +
   '.plfind input:focus,.plfind select:focus{outline:none;border-color:var(--acc)}' +
   '.plcount{font-size:12px;color:var(--dim);margin:0 0 8px}';
+/* A player's own page, on the players' page: the tool's profile, drawn in
+   the page's colours. Everything is under .prof so none of it reaches the
+   rest of the page. */
+const PUB_PROF_CSS =
+  '.ppk{color:inherit;text-decoration:none;cursor:pointer;border-bottom:1px dotted rgba(255,255,255,.28)}' +
+  '.ppk:hover{color:var(--acc);border-bottom-color:currentColor}tr[data-pp]{cursor:pointer}' +
+  '.prof{margin-top:16px}.prof .row{display:flex;align-items:center;flex-wrap:wrap}.prof .spacer{flex:1}' +
+  '.prof .btn{background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer}' +
+  '.prof .btn:hover{border-color:var(--acc)}' +
+  '.prof .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px;box-shadow:0 8px 22px -14px rgba(0,0,0,.7)}' +
+  '.prof .card h3{margin:0 0 10px;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:var(--dim)}' +
+  '.prof .card .tw{background:none;border:0;box-shadow:none;padding:0}' +
+  '.prof .plhero{box-shadow:inset 4px 0 0 var(--tc),0 8px 22px -14px rgba(0,0,0,.7);background:linear-gradient(100deg,color-mix(in srgb,var(--tc) 16%,var(--card)),var(--card) 70%)}' +
+  '.prof .plname{margin:0;font-size:21px;line-height:1.15;overflow-wrap:anywhere;color:var(--ink);text-transform:none;letter-spacing:0;display:block}' +
+  '.prof .plavwrap{display:flex;flex-direction:column;align-items:center;gap:8px;flex:0 0 auto}' +
+  '.prof .plav{display:inline-grid;place-items:center;width:88px;height:88px;border-radius:50%;flex:0 0 auto;border:3px solid var(--tc,#8a8279);color:#fff;' +
+    'font-weight:800;font-size:28px;background-color:color-mix(in srgb,var(--tc,#8a8279) 45%,#16171b);background-position:center;background-size:cover;background-repeat:no-repeat;' +
+    'box-shadow:0 0 0 4px color-mix(in srgb,var(--tc,#8a8279) 22%,transparent),0 12px 26px -14px var(--tc,#000)}' +
+  '.prof .pill{display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:10px;font-size:11.5px;border:1px solid var(--line);color:var(--dim);background:rgba(255,255,255,.03);white-space:nowrap}' +
+  '.prof .pill.pltm{border-color:var(--tc);background:color-mix(in srgb,var(--tc) 18%,transparent);color:var(--ink);font-weight:700}' +
+  '.prof .pill.acc{color:#7fb8ff;border-color:rgba(77,163,255,.4);background:rgba(77,163,255,.12)}' +
+  '.prof .pill.warn{color:#ffd24d;border-color:rgba(255,210,77,.4);background:rgba(255,210,77,.12)}' +
+  '.prof .pill.guestp{color:#c9a7ff;border-color:rgba(201,167,255,.5);background:rgba(201,167,255,.08)}' +
+  '.prof .pill.suspp{background:rgba(226,58,58,.14);border-color:rgba(226,58,58,.55);color:#ffb3b3}' +
+  '.prof .pill.injp{background:rgba(255,95,95,.14);border-color:rgba(255,95,95,.6);color:#ff9b9b;font-weight:700}' +
+  '.prof .injic,.prof .susic{display:inline-block;width:1.05em;height:1.05em;vertical-align:-.25em}.prof .injic svg,.prof .susic svg{display:block;width:100%;height:100%}' +
+  '.prof .cr.sm{width:18px;height:18px;margin:0 6px 0 0;vertical-align:-4px}.prof .pill .cr.sm{margin:0 4px 0 0;vertical-align:-3px}' +
+  '.prof .cr.res{width:70px;height:70px;margin:0}' +
+  '@media (max-width:640px){.prof .cr.res{width:48px;height:48px;margin-left:auto}}.prof .pllog td{white-space:nowrap}' +
+  '.prof .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px;border:1px solid rgba(0,0,0,.35)}' +
+  '.prof .grid.g4{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));margin-bottom:14px}' +
+  '.prof .stat{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 13px;box-shadow:0 8px 22px -14px rgba(0,0,0,.7)}' +
+  '.prof .stat::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--grad)}' +
+  '.prof .stat .k{font-size:10px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim)}' +
+  '.prof .stat .v{font-size:24px;font-weight:600;margin-top:3px;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:4px}' +
+  '.prof .stat .s{font-size:11px;color:var(--dim);margin-top:2px}' +
+  '.prof .num{text-align:right;font-variant-numeric:tabular-nums}.prof .muted{color:var(--dim)}.prof .small{font-size:12.5px}' +
+  '.prof th{text-align:left;font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--dim);font-weight:600}.prof th.num{text-align:right}' +
+  '.prof .pltms{white-space:nowrap}.prof .pltms span{white-space:nowrap}' +
+  '.prof .gstar.gtc{display:inline-flex;align-items:baseline;gap:.1em;margin-left:.3em;vertical-align:-.17em;color:#f2cc4d;white-space:nowrap}' +
+  '.prof .gstar.gtc b{font-weight:800;color:#f2cc4d}.prof .gcrown{display:inline-block;width:1.16em;height:1.16em;align-self:center}.prof .gcrown svg{display:block;width:100%;height:100%}' +
+  '.prof .gboots{display:inline-flex;align-items:center;gap:1px;margin-left:6px;vertical-align:-2px;white-space:nowrap}.prof .gboots b{font-size:.62em;font-weight:800;color:#e9a100}' +
+  '.prof .plsv{font-size:.95em}' +
+  '.prof .chb{display:inline-grid;place-items:center;width:1.3em;height:1.3em;margin-left:.3em;border-radius:50%;' +
+    'background:radial-gradient(circle at 33% 26%,#fff6cc 2%,#f5d264 38%,#c8921a 72%,#8a5a00 100%)}.prof .chb svg{width:66%;height:66%;display:block;fill:#5c3a00}' +
+  '.prof .evrow{display:flex;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line);font-size:13px}.prof .evrow:last-child{border-bottom:0}' +
+  '.prof .evrow .min{min-width:38px;white-space:nowrap;color:var(--dim)}' +
+  '.prof .pllog tr[data-go]{cursor:pointer}.prof .pllog tr[data-go]:hover td{background:rgba(255,138,61,.07)}' +
+  '.prof .pllog .fc{display:inline-grid;place-items:center;width:19px;height:19px;border-radius:5px;font-style:normal;font-weight:800;font-size:10px;color:#fff;margin-right:4px;vertical-align:middle}' +
+  '.prof .pllog .fc.W{background:#2fb36a}.prof .pllog .fc.D{background:#8a8a84}.prof .pllog .fc.L{background:#e66767}' +
+  '.prof .plres{white-space:nowrap;font-variant-numeric:tabular-nums}' +
+  '.prof .ev-y,.prof .ev-r{display:inline-block;width:.62em;height:.86em;border-radius:2px;vertical-align:-1px;margin-right:3px}.prof .ev-y{background:#f5c518}.prof .ev-r{background:#e5383b}';
 const PUB_SHARE_CSS =
   '.share{position:relative;width:100%;aspect-ratio:16/8;min-height:240px;border-radius:14px;overflow:hidden;background:var(--card)}' +
   '.sh-t{position:absolute;padding:3px;container-type:size;animation:shIn .6s cubic-bezier(.22,1,.36,1) var(--d) both}' +
@@ -19426,6 +19493,21 @@ function publicPageHtml() {
   // data-c, not data-t: on the page data-t names the tab buttons
   const dot = tid => '<i class="cr' + (logoOf(tid) ? '' : ' none') + '" data-c="' + esc(tid || '') + '"></i>';
   const tc = tid => esc((team(tid) || {}).colour || '#8a8279');     // each team in its own colour, as in the tool
+  /* EVERY PLAYER HAS A PAGE OF THEIR OWN on it, the one the tool's Players tab
+     shows, and a name anywhere on the page opens it: a scorer on a match
+     card, the Golden Boot, the assists, the MVPs, the cards, the Players
+     list. pk() is that link, for whoever has a page — a name typed by hand
+     is matched to the player it names, and a guest stays plain text. */
+  let CAR = null;
+  try { CAR = careers(); } catch (e) {}
+  const PROF = CAR ? Object.values(CAR.by || {}).filter(c => c && !c.g && c.pid && person(c.pid)) : [];
+  const hasProf = new Set(PROF.map(c => c.pid));
+  const pk = (name, pid) => {
+    if (!pid || !hasProf.has(pid)) { const q = personByName(name); if (q) pid = q.id; }
+    return pid && hasProf.has(pid) ? '<a class="ppk" data-pp="' + esc(pid) + '">' + esc(name) + '</a>' : esc(name);
+  };
+  const pkNamed = (m, mark, join) => m.nm ? pk(m.nm) : m.ids.map(id =>
+    (mark ? mark((personTeam(id) || {}).id) : '') + pk(personName(id), id)).join(join || ', ');
   const metal = f => f.stage === 'regular' ? '' : /^SV/.test(f.stage) ? ' silver' : f.stage === 'P3' ? ' bronze' : ' gold';
   const KO_RANK = { F: 0, P3: 1, SVF: 2, SV3: 3, SF1: 4, SF2: 5, SV1: 6, SV2: 7 };   // the finals, then the semis below them
   const kick = f => (f.date || '9999-99-99') + ' ' + (f.time || '');
@@ -19455,7 +19537,7 @@ function publicPageHtml() {
       const who = e.personId ? personName(e.personId)
         : (e.type === 'goal' || e.type === 'own' ? 'Unattributed' : '');
       return '<span class="ev ' + e.type + '">' + (m === null ? '' : '<i>' + m + '\u2032</i>') +
-        esc(who) + (e.type === 'own' ? ' (og)' : '') + '</span>';
+        (e.personId ? pk(who, e.personId) : esc(who)) + (e.type === 'own' ? ' (og)' : '') + '</span>';
     }).join('');
   };
   /* A page built a minute ago would show a minute that is a minute old, so
@@ -19498,7 +19580,7 @@ function publicPageHtml() {
         '<span class="t' + (w === f.awayId ? ' w' : '') + '">' + dot(f.awayId) + '<span class="nm">' + esc(teamName(f.awayId)) + '</span></span></div>' +
       (steps ? '<div class="kon">' + esc(steps).replace(/, /g, ' <i>›</i> ') + '</div>' : '') +
       (!lean && (hs || as) ? '<div class="evs"><span>' + hs + '</span><span>' + as + '</span></div>' : '') +
-      ((m => m ? '<div class="mvp">' + MVP_ICON.replace('Most MVP awards', 'MVP') + '<span>MVP</span> ' + mvpNamed(m, dot, ' ') + mvpAfter(m, ' &middot; ') + '</div>' : '')(done ? matchMvp(f) : null)) +
+      ((m => m ? '<div class="mvp">' + MVP_ICON.replace('Most MVP awards', 'MVP') + '<span>MVP</span> ' + pkNamed(m, dot, ' ') + mvpAfter(m, ' &middot; ') + '</div>' : '')(done ? matchMvp(f) : null)) +
       '<div class="meta">' + [on ? liveTag(f) : '', isWO(f) ? '<b class="wo">walkover</b>' : '',
         f.date ? esc(fmtDate(f.date)) + (isMoved(f) ? ' <b class="rsx">rescheduled</b>' : '') : s ? '' : 'date to be set',
         done && playedAt(f) ? esc(playedAt(f)) : '',          // when it was played, off the tablet that ran it
@@ -19862,13 +19944,13 @@ function publicPageHtml() {
   const foldBtn = (key, n) => n <= TOPN ? '' :
     '<button type="button" class="moreb" data-more="' + key + '" data-all="' + n + '">Show all ' + n + '</button>';
   const scRows = (list, bare) => { const place = bootPlaces(list); return list.map((r, i) => '<tr' + foldRow('boot', i) + ' style="--tc:' + tc(r.teamId) + '"><td class="n dim">' +
-    (bootHas(r, best) ? BOOT_ICON : place[i]) + '</td><td class="tm">' + esc(r.name) + (bare ? '' : posPillOf(r.personId)) +
+    (bootHas(r, best) ? BOOT_ICON : place[i]) + '</td><td class="tm">' + pk(r.name, r.personId) + (bare ? '' : posPillOf(r.personId)) +
     '<div class="sub" data-nostar>' + dot(r.teamId) + esc(teamName(r.teamId)) + '</div></td>' +
     '<td class="barc"><div class="bar"><i style="width:' + Math.round(best ? r.goals / best * 100 : 0) + '%;background:' + tc(r.teamId) + '"></i></div></td>' +
     '<td class="n"><b>' + r.goals + '</b></td><td class="n dim pg">' + perGame(r) + '</td></tr>').join(''); };
   // the same rows, counting the pass instead of the finish
   const asRows = list => { const place = astPlaces(list); return list.map((r, i) => '<tr' + foldRow('ast', i) + ' style="--tc:' + tc(r.teamId) + '"><td class="n dim">' +
-    (astHas(r, aBest) ? AST_ICON : place[i]) + '</td><td class="tm">' + (astHas(r, aBest) ? '<b>' + esc(r.name) + '</b>' : esc(r.name)) +
+    (astHas(r, aBest) ? AST_ICON : place[i]) + '</td><td class="tm">' + (astHas(r, aBest) ? '<b>' + pk(r.name, r.personId) + '</b>' : pk(r.name, r.personId)) +
     '<div class="sub" data-nostar>' + dot(r.teamId) + esc(teamName(r.teamId)) + '</div></td>' +
     '<td class="barc"><div class="bar"><i style="width:' + Math.round(aBest ? r.assists / aBest * 100 : 0) + '%;background:' + tc(r.teamId) + '"></i></div></td>' +
     '<td class="n"><b>' + r.assists + '</b></td><td class="n dim pg">' + perGame(r, 'assists') + '</td></tr>').join(''); };
@@ -19902,7 +19984,7 @@ function publicPageHtml() {
       dashMvpL.map(r => { const tid = r.tid;
         return '<tr' + (tid ? ' style="--tc:' + tc(tid) + '"' : '') + '><td class="n dim">' +
           (r.n === mTop ? mvpLead() : dashMvpL.findIndex(x => x.n === r.n) + 1) + '</td><td class="tm">' +
-          (r.n === mTop ? '<b>' + esc(r.name) + '</b>' : esc(r.name)) +
+          (r.n === mTop ? '<b>' + pk(r.name, r.pid) + '</b>' : pk(r.name, r.pid)) +
           (tid ? '<div class="sub" data-nostar>' + dot(tid) + esc(teamName(tid)) + '</div>' : '') + '</td>' +
           '<td class="barc"><div class="bar"><i style="width:' + Math.round(r.n / mTop * 100) + '%;background:' + (tid ? tc(tid) : 'var(--acc)') + '"></i></div></td>' +
           '<td class="n"><b>' + r.n + '</b></td></tr>'; }).join('') + '</table></div></div>' : '';
@@ -19979,7 +20061,7 @@ function publicPageHtml() {
         '<em>' + plural(most, 'award') + '</em></div></div>' : '') +
       '<div class="tw" style="margin-top:10px"><table><tr><th class="n">#</th><th>Player</th><th class="n">Awards</th></tr>' +
       all.map((r, i) => '<tr' + foldRow('mvp', i) + (r.tid ? ' style="--tc:' + tc(r.tid) + '"' : '') + '><td class="n dim">' + (r.n === most ? mvpLead() : all.findIndex(x => x.n === r.n) + 1) +
-        '</td><td class="tm">' + esc(r.name) + (r.tid ? '<div class="sub" data-nostar>' + dot(r.tid) + esc(teamName(r.tid)) + '</div>' : '') +
+        '</td><td class="tm">' + pk(r.name, r.pid) + (r.tid ? '<div class="sub" data-nostar>' + dot(r.tid) + esc(teamName(r.tid)) + '</div>' : '') +
         '</td><td class="n"><b>' + r.n + '</b></td></tr>').join('') +
       '</table></div>' + foldBtn('mvp', all.length);
   };
@@ -20083,7 +20165,7 @@ function publicPageHtml() {
     goalShare() +
     // cards only when the bulletin carries them: the same choice for the email and the page
     (d.opt.cards && d.cards.length ? h2('Discipline') + '<div class="tw"><table><tr><th>Player</th><th class="n">Yellow</th><th class="n">Red</th></tr>' +
-      d.cards.map(r => '<tr><td>' + esc(r.name) + '<div class="sub">' + dot(r.teamId) + esc(teamName(r.teamId)) + '</div></td>' +
+      d.cards.map(r => '<tr><td>' + pk(r.name, r.personId) + '<div class="sub">' + dot(r.teamId) + esc(teamName(r.teamId)) + '</div></td>' +
         '<td class="n">' + r.y + '</td><td class="n">' + r.r + '</td></tr>').join('') + '</table></div>' : '') +
     avg;
 
@@ -20182,8 +20264,8 @@ function publicPageHtml() {
      phone, so the top ten show and the rest are a tap away, the way the
      Golden Boot is. */
   const playersPane = (() => {
-    let C = null;
-    try { C = careers(); } catch (e) { return h2('Players') + empty('No players yet.'); }
+    const C = CAR;
+    if (!C) return h2('Players') + empty('No players yet.');
     const rows = Object.values(C.by || {}).filter(c => c && !c.g)
       .sort((a, b) => b.G - a.G || b.P - a.P || String(a.n || '').localeCompare(String(b.n || '')));
     if (!rows.length) return h2('Players') + empty('No players yet.');
@@ -20208,15 +20290,21 @@ function publicPageHtml() {
       '<div class="plcount" data-plcount hidden></div>';
     const keys = c => !find ? '' : ' data-pl data-pn="' + esc(String(c.n || '').toLowerCase()) + '" data-pt="' +
       esc(c.now ? c.now.id : '') + '" data-g="' + (c.G || 0) + '" data-a="' + (c.A || 0) + '" data-p="' + (c.P || 0) + '"';
-    return h2('Players') + tools +
+    // each player's own page, hidden until a name is tapped (pubClient's openProf)
+    const profs = PROF.map(c => {
+      let h = '';
+      try { h = playerProfileHtml(c, true); } catch (e) { return ''; }
+      return '<div class="prof" data-prof="' + esc(c.pid) + '" hidden>' + h + '</div>';
+    }).join('');
+    return '<div data-pllist>' + h2('Players') + tools +
       '<div class="tw"><table><tr><th>Player</th><th>Team</th><th class="n hs">Seasons</th>' +
         '<th class="n">Games</th><th class="n">Goals</th>' + (withA ? '<th class="n">Assists</th>' : '') +
         // on a phone the seasons, hat-tricks and cards fold away; games,
         // goals, assists, the man of the match and the titles do not
         '<th class="n hs">HT</th>' + (mvpOn() ? '<th class="n">MVP</th>' : '') + (cardsOn() ? '<th class="n hs">YC</th><th class="n hs">RC</th>' : '') +
         '<th>Titles</th></tr>' +
-      rows.map((c, i) => '<tr' + foldRow('pl', i) + keys(c) + ' data-i="' + i + '"' + (c.now ? ' style="--tc:' + tc(c.now.id) + '"' : '') + '>' +
-        '<td class="tm">' + esc(c.n || '—') + posPillOf(c.pid) + '</td>' +
+      rows.map((c, i) => '<tr' + foldRow('pl', i) + keys(c) + ' data-i="' + i + '"' + (hasProf.has(c.pid) ? ' data-pp="' + esc(c.pid) + '"' : '') + (c.now ? ' style="--tc:' + tc(c.now.id) + '"' : '') + '>' +
+        '<td class="tm">' + (hasProf.has(c.pid) ? pk(c.n, c.pid) : esc(c.n || '—')) + posPillOf(c.pid) + '</td>' +
         '<td class="sub">' + (c.now ? dot(c.now.id) + esc(c.now.name) : '<span class="dim">&mdash;</span>') + '</td>' +
         '<td class="n dim hs">' + ((c.rows || []).length || '') + '</td>' +
         '<td class="n">' + (c.P || 0) + '</td><td class="n"><b>' + (c.G || 0) + '</b></td>' +
@@ -20226,7 +20314,7 @@ function publicPageHtml() {
         '<td style="color:#f2cc4d;white-space:nowrap">' + (c.C ? stars(c.C) : '') + '</td></tr>').join('') +
       '</table></div>' + foldBtn('pl', rows.length) +
       '<div class="note">' + plural(rows.length, 'player') + ' on record. Games, goals' +
-        (withA ? ', assists' : '') + ' and awards are every season the league has kept, not only this one.</div>';
+        (withA ? ', assists' : '') + ' and awards are every season the league has kept, not only this one. Tap a name for the player\'s own page.</div></div>' + profs;
   })();
   const tabs = (isSeries()
       ? [['dash', 'Dashboard'], ['stats', 'Stats'], ['matches', 'Fixtures & Results'],
@@ -20241,7 +20329,7 @@ function publicPageHtml() {
      the page is read on a phone, standing up, between games. One box, so
      the two pin together and the light that walks across it is a single
      wash rather than two that can drift apart. */
-  const app = '<style>' + PUB_HERE_CSS + crestRules('.cr', 'data-c') + '</style>' +
+  const app = '<style>' + PUB_HERE_CSS + PUB_PROF_CSS + crestRules('.cr', 'data-c') + '</style>' +
     /* The mark is the ball with the name beside it and what the name is for
        under that — the same two lines the tool's rail carries, so the page
        and the tool say it the same way. The ball sits against the middle of
@@ -20376,7 +20464,30 @@ function pubClient() {
     el.textContent = 'Updated ' + (m < 1 ? 'just now' : m < 60 ? m + ' min ago' :
       new Date(t).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }));
   }
+  /* ONE PLAYER'S PAGE. A name tapped anywhere opens the Players tab on that
+     player, the list hidden under it, and "All players" puts the list back.
+     Held here and in the session like the tab, so the refresh after a goal
+     leaves the reader on the same player. */
+  var prof = '';
+  try { prof = sessionStorage.getItem('futsal.prof') || ''; } catch (e) {}
+  function applyProf() {
+    var sec = document.querySelector('[data-s="players"]');
+    if (!sec) return;
+    var ps = sec.querySelectorAll('[data-prof]'), hit = false, i;
+    for (i = 0; i < ps.length; i++) { var on = !!prof && ps[i].getAttribute('data-prof') === prof; ps[i].hidden = !on; if (on) hit = true; }
+    if (!hit) prof = '';
+    var l = sec.querySelector('[data-pllist]');
+    if (l) l.hidden = !!prof;
+  }
+  function openProf(pid) {
+    prof = pid || '';
+    try { sessionStorage.setItem('futsal.prof', prof); } catch (e) {}
+    show('players'); applyProf(); window.scrollTo(0, 0);
+  }
   document.addEventListener('click', function (e) {
+    var pp = e.target && e.target.closest ? e.target.closest('[data-pp]') : null;
+    if (pp) { e.preventDefault(); openProf(pp.getAttribute('data-pp')); return; }
+    if (e.target && e.target.closest && e.target.closest('[data-plback]')) { openProf(''); return; }
     var g = e.target && e.target.closest ? e.target.closest('[data-go]') : null;
     if (g) {
       e.preventDefault();
@@ -20394,7 +20505,7 @@ function pubClient() {
     var tb = e.target && e.target.closest ? e.target.closest('[data-tmb]') : null;
     if (tb) { pickTeam(tb.getAttribute('data-tmb')); return; }
     var b = e.target && e.target.closest ? e.target.closest('[data-t]') : null;
-    if (b) { show(b.getAttribute('data-t')); window.scrollTo(0, 0); }
+    if (b) { var bt = b.getAttribute('data-t'); if (bt === 'players' && cur === 'players' && prof) { openProf(''); return; } show(bt); window.scrollTo(0, 0); }
   });
   /* The same sum the tool does, done here every second: a published page is
      a photograph, and a photograph of a clock is wrong the moment it is
@@ -20413,7 +20524,7 @@ function pubClient() {
       el.textContent = '\u25CF ' + txt;
     }
   }
-  show(cur); pickTeam(team); applyMore(); applyPl(); ago(); setInterval(ago, 30000);
+  show(cur); pickTeam(team); applyMore(); applyPl(); applyProf(); ago(); setInterval(ago, 30000);
   clocks(); setInterval(clocks, 1000);
   // every orange on the page walks the house palettes, as the tool's rail does
   var PAL = ['#ff924d', '#d6d3ce', '#9ad3da', '#86c5e8', '#5fd3d3', '#7fd6b0', '#00a8a8', '#ada69c'], STEP = 7000, HOLD = 4500;
@@ -20471,7 +20582,7 @@ function pubClient() {
         if (!h) return;
         /* innerHTML never runs the scripts it brings in, so everything the
            page does for itself has to be started again by hand here. */
-        document.getElementById('app').innerHTML = h; show(cur); pickTeam(team); applyMore(); applyPl(); ago(); clocks(); paintHere();
+        document.getElementById('app').innerHTML = h; show(cur); pickTeam(team); applyMore(); applyPl(); applyProf(); ago(); clocks(); paintHere();
         if (window.__raceStart) window.__raceStart(1);
       }).body();
     }).version();
@@ -23230,11 +23341,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "13 Dec 09:29 · eb03781". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 09:49 · 70bf28f". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '13 Dec 09:29 · eb03781';
+const BUILD_RAW = '13 Dec 09:49 · 70bf28f';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
