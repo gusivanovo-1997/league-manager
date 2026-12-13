@@ -2943,7 +2943,7 @@ tspan.gstar{fill:var(--gold)}
         <div class="field"><label>Format</label><select id="fxFormat">
           <option value="finals">Group stage / league + finals — everyone plays everyone, top 4 to the semis</option>
           <option value="league">League only — pontos corridos, no finals</option>
-          <option value="rachao">Rachão — 2 to 4 teams, same night every week, titles by the night</option>
+          <option value="rachao">King of the Court — 2 to 4 teams, same night every week, titles by the night</option>
           <option value="cup">Knockout cup — lose and you are out</option>
           <option value="groups">Groups → knockout — Copa style, top two go through</option>
           <option value="ko">Knockout bracket — 4, 8, 16 or 32 teams, seeded</option>
@@ -3473,7 +3473,7 @@ tspan.gstar{fill:var(--gold)}
         <div class="field"><label>Competition format</label><select id="stFormat">
           <option value="finals">Group stage / league + finals — everyone plays everyone, top 4 to the semis</option>
           <option value="league">League only — pontos corridos, no finals</option>
-          <option value="rachao">Rachão — 2 to 4 teams, same night every week, titles by the night</option>
+          <option value="rachao">King of the Court — 2 to 4 teams, same night every week, titles by the night</option>
           <option value="cup">Knockout cup — lose and you are out</option>
           <option value="groups">Groups → knockout — Copa style, top two go through</option>
           <option value="ko">Knockout bracket — 4, 8, 16 or 32 teams, seeded</option>
@@ -10718,7 +10718,7 @@ function drawRachao(keepHistory) {
   delete DB.season.cupByes; delete DB.season.noAutoFinals;
   if (save() === false) return;
   render(); liveTicker();
-  toast('Rachão drawn: ' + plural(nights.length, 'night') + ' from ' + fmtDate(nights[0] || startDate) +
+  toast('King of the Court drawn: ' + plural(nights.length, 'night') + ' from ' + fmtDate(nights[0] || startDate) +
     ' to ' + fmtDate(nights[nights.length - 1] || startDate) +
     '. The games are drawn on the night, from Match night.', 'ok');
 }
@@ -10733,7 +10733,7 @@ function generateFixtures(keepHistory) {
   const teams = DB.teams.map(t => t.id);
   if (teams.length < 2) return toast('Add at least two teams first.', 'bad');
   if ($('fxFormat').value === 'rachao' && teams.length > SERIES_MAX)
-    return toast('A rachão is ' + SERIES_MAX + ' teams at the most \u2014 there are ' + teams.length +
+    return toast('King of the Court is ' + SERIES_MAX + ' teams at the most \u2014 there are ' + teams.length +
       '. Use a league or a group stage for more.', 'bad');
   if ($('fxFormat').value === 'rachao') return drawRachao(keepHistory);
   /* The hat. Everything below is built from the order the teams come out of
@@ -11361,7 +11361,7 @@ $('btnPrintFx').onclick = printDraw;
    meaning (the finals cut, the Boot). Managers and the owner only. */
 function printTable() {
   if (!requireMgr('Printing the table')) return;
-  if (isSeries()) return toast('A rachão is won a night at a time — there is no table to print.', 'bad');
+  if (isSeries()) return toast('King of the Court is won a night at a time — there is no table to print.', 'bad');
   const st = standings();
   if (!st.length) return toast('No teams yet — nothing to print.', 'bad');
   const ko = !leagueOnly(), cut = DB.teams.length >= 4 && ko ? 4 : 0, cutS = ko ? (st.length >= 8 ? 8 : st.length >= 6 && !DB.season.noSilver ? 6 : 0) : 0;
@@ -13277,7 +13277,7 @@ function drawNextUp() {
        the thing that does it sitting right there, is how a working feature
        reads as a missing one. */
     liveHTML(hat + '<div class="card"><div class="empty">' +
-      (isSeries() ? 'Nothing on the list. Draw the next game above — a rachão makes its own as the night runs.'
+      (isSeries() ? 'Nothing on the list. Draw the next game above — King of the Court makes its own as the night runs.'
         : !DB.fixtures.length ? 'No fixtures yet — generate the draw first.'
         : 'Every match has been played and confirmed.') +
       '</div></div>');
@@ -13978,7 +13978,7 @@ function swapPlayer(tid, pid) {
     '<div class="field"><label>To which side?</label><select id="swTo">' +
       others.map(x => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') +
     '</select></div>' +
-    '<div class="small muted">' + (isSeries() ? 'Rachão sides are re-cut week to week, so this is an ordinary move and not a ' +
+    '<div class="small muted">' + (isSeries() ? 'King of the Court sides are re-cut week to week, so this is an ordinary move and not a ' +
       'correction. ' : 'Goals and cards already played stay with the side they were scored for. ') + 'It is written on ' + esc(personName(pid)) + '’s record with today’s date — ' +
       'their page keeps every one of them under <b>Team moves</b>.</div>',
     [{ label: 'Cancel' }, { label: 'Move', cls: 'accent', fn: () => {
@@ -15676,7 +15676,7 @@ function recordHonour() {
   const ph2 = seasonPhase(), pg = podiumOf('gold'), c = ph2.champion;
   /* Nothing to record is worth saying out loud: the button used to go dead
      under the finger with no word of why. */
-  if (isSeries()) return toast('A rachão has no champion to record — every night is its own title, counted on the Nights board.', 'bad');
+  if (isSeries()) return toast('King of the Court has no champion to record — every night is its own title, counted on the Nights board.', 'bad');
   if (!c) return toast(isWorld() ? 'The final has not been played yet, so there is no champion to record.'
     : isCup() ? 'The cup final has not been played yet, so there is no champion to record.'
     : leagueOnly() ? 'The table is not decided yet — the last round has still to be played.'
@@ -23230,11 +23230,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "13 Dec 09:28 · c267770". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 09:29 · eb03781". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '13 Dec 09:28 · c267770';
+const BUILD_RAW = '13 Dec 09:29 · eb03781';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
