@@ -16891,7 +16891,12 @@ function backup() {
   const flat = {};
   ROOT_KEYS.concat(LEAGUE_KEYS).forEach(k => { if (DB[k] !== undefined) flat[k] = DB[k]; });
   flat.version = 1;                                   // one league, the shape every earlier backup had
-  const out = isMgr() ? flat : Object.assign({}, flat, { access: undefined, staff: undefined, publish: undefined });
+  /* No PINs in it, for anybody (Gus). It used to carry the whole staff list
+     and ROOT.access for a manager — every PIN on the machine in plain text,
+     the owner's included, in a file any manager could save and open. A
+     restore of one league never read the staff list anyway, and keeps this
+     machine's own access when the file has none. */
+  const out = Object.assign({}, flat, { access: undefined, staff: undefined }, isMgr() ? {} : { publish: undefined });
   download('league-' + DB.season.name.replace(/\W+/g, '-') + '-' + todayISO() + '.json',
     JSON.stringify(out, null, 1), 'application/json');
 }
@@ -16908,7 +16913,14 @@ function backupAll() {
      and it carries no PINs at all. */
   if (!isOwner()) { toast('A backup of every competition is the owner’s to take — ' +
     'use Back up this league for the one you are in.', 'bad'); return; }
-  const out = { version: 2, access: ROOT.access, staff: ROOT.staff, leagues: ROOT.leagues, active: ROOT.active };
+  /* A co-owner may take it too, but the owner's PIN and other co-owners'
+     go into their file as the hash only (which still signs in), never
+     readable — the same rule as the screen. */
+  const mineAll = realOwner();
+  const staff = (ROOT.staff || []).map(x => mineAll || (me && x.id === me.id) || !isBoss(x) ? x
+    : Object.assign({}, x, { pin: '', pinHash: x.pinHash || (x.pin ? pinHash(x.pin, x.id) : '') }));
+  const access = mineAll ? ROOT.access : Object.assign({}, ROOT.access, { managerPin: '', refPin: '' });
+  const out = { version: 2, access, staff, leagues: ROOT.leagues, active: ROOT.active };
   download('outfielder-all-competitions-' + todayISO() + '.json', JSON.stringify(out, null, 1), 'application/json');
 }
 $('btnBackup2').onclick = backup;
@@ -16926,6 +16938,10 @@ $('restoreInput').onchange = e => {
       const d = JSON.parse(r.result);
       const whole = Array.isArray(d.leagues) && d.leagues.length;
       if (!d.version || !(whole || Array.isArray(d.teams))) throw new Error('not a league backup');
+      /* A whole-copy file replaces the staff list with its own, so it would
+         let whoever loads it decide who the owner is. The owner's to load. */
+      if (whole && !isOwner()) return toast('A backup of every competition is the owner’s to restore — ' +
+        'a manager restores one league at a time.', 'bad');
       if (!confirm(whole
         ? 'Replace every league in this browser with the backup?'
         : 'Replace ' + leagueName(activeLeague()) + ' with the backup? Your other leagues are left alone.')) return;
@@ -23525,11 +23541,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "13 Dec 12:13 · 5e7769c". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 12:19 · 7faa949". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '13 Dec 12:13 · 5e7769c';
+const BUILD_RAW = '13 Dec 12:19 · 7faa949';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
