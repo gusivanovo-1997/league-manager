@@ -2845,6 +2845,7 @@ tspan.gstar{fill:var(--gold)}
           <option value="active">In a team this season</option>
           <option value="returning">Returning (prior season)</option>
           <option value="unassigned">Not in a team</option>
+          <option value="aside">Set aside</option>
         </select>
         <div class="spacer"></div>
         <button class="btn sm" id="btnPeopleCsv">Export CSV</button>
@@ -2899,6 +2900,7 @@ tspan.gstar{fill:var(--gold)}
       </div>
     </div>
     <div id="plList"></div>
+    <div class="card" id="plAsideCard" hidden><h3>Players set aside</h3><div id="plAsideList"></div></div>
     <div class="card" id="plSeasons">
       <h3>Seasons on record</h3>
       <div id="plSeasonList"></div>
@@ -9048,7 +9050,8 @@ function renderPeople() {
   list = list.filter(p => {
     const t = personTeam(p.id);
     if (filt === 'active' && !t) return false;
-    if (filt === 'unassigned' && t) return false;
+    if (filt === 'unassigned' && (t || isAside(p.id))) return false;
+    if (filt === 'aside' && !isAside(p.id)) return false;
     if (filt === 'returning' && (p.seasons || []).length < 2) return false;
     if (!q) return true;
     return (fullName(p) + ' ' + p.email + ' ' + p.phone + ' ' + (t ? t.name : '')).toLowerCase().includes(q);
@@ -9558,7 +9561,7 @@ function renderTeams() {
 }
 function addPlayerToTeam(tid) {
   if (!requireMgr('Adding a player')) return;
-  const free = DB.people.filter(p => !p.guest && !personTeam(p.id)).sort((a, b) => fullName(a).localeCompare(fullName(b)));
+  const free = DB.people.filter(p => !p.guest && !personTeam(p.id) && !isAside(p.id)).sort((a, b) => fullName(a).localeCompare(fullName(b)));
   modal('Add player to ' + teamName(tid), `
     <div class="field"><label>Existing person in the database</label>
       <select id="apP"><option value="">— create a new person below —</option>
@@ -9635,6 +9638,68 @@ function teamAt(pid, date) {
   const p = person(pid);
   const mv = date ? ((p && p.moves) || []).filter(m => m.d > date).sort((a, b) => a.d.localeCompare(b.d))[0] : null;
   return mv ? mv.from : ((personTeam(pid) || {}).id || null);
+}
+/* ── PLAYERS SET ASIDE ───────────────────────────────────────────────────
+   The player's twin of a team set aside (Gus): out of every squad, so no
+   draw, team sheet or "add a player" list offers them, but the person is
+   kept whole — profile, photo, history, titles, awards — and comes back
+   with one tap. A person never leaves DB.people, so all it takes is the
+   mark (p.aside: when, which season, the team they left). The mark only
+   counts while they are in no squad: put them in a team any other way (a
+   registration, another tablet) and they are simply back. */
+const isAside = pid => { const p = person(pid); return !!(p && p.aside && !personTeam(pid)); };
+const asideList = () => DB.people.filter(p => !p.guest && isAside(p.id)).sort((a, b) => fullName(a).localeCompare(fullName(b)));
+function asidePlayer(pid) {
+  if (!requireMgr('Setting a player aside')) return;
+  const p = person(pid);
+  if (!p) return;
+  const t0 = personTeam(pid);
+  if (!ask('Set ' + fullName(p) + ' aside?' + (t0 ? ' They leave ' + t0.name + '\'s squad' : ' They are taken out of the teams') +
+    ' and are kept — profile, history, titles and awards — under Players set aside, ready to bring back.' +
+    ' Every match they have played stays exactly as it is.')) return;
+  DB.teams.forEach(t => {
+    if (!t.players.some(x => x.personId === pid)) return;
+    t.players = t.players.filter(x => x.personId !== pid);
+    logMove(pid, t.id, null);
+  });
+  p.aside = { at: todayISO(), season: DB.season.name || '', from: t0 ? t0.id : null, fn: t0 ? t0.name : '' };
+  if (save() === false) return;
+  render();
+  toast(fullName(p) + ' is set aside — bring them back from the bottom of the Players tab.', 'ok');
+}
+function unasidePlayer(pid, tid) {
+  const p = person(pid);
+  if (!p) return;
+  delete p.aside;
+  const t = tid && team(tid);
+  if (t && !personTeam(pid)) { t.players.push({ personId: pid }); logMove(pid, null, t.id); }
+  if (save() === false) return;
+  render();
+  toast(fullName(p) + ' is back' + (t ? ' in ' + t.name : ' — not in a team yet') + '.', 'ok');
+}
+function renderAside() {
+  const card = $('plAsideCard'), list = asideList();
+  if (!card) return;
+  card.hidden = !isMgr() || !list.length || !!plSel;
+  if (card.hidden) return;
+  const tms = DB.teams.slice().sort((a, b) => a.name.localeCompare(b.name));
+  $('plAsideList').innerHTML = '<div class="small muted" style="margin-bottom:10px">In no team and offered nowhere. Each keeps their profile, ' +
+    'history and titles, and comes back as themselves.</div>' +
+    list.map(p => {
+      const a = p.aside || {}, back = a.from && team(a.from) ? a.from : '';
+      return '<div class="row" style="gap:10px;padding:8px 0;border-top:1px solid var(--line)">' + avatar({ pid: p.id, n: fullName(p) }) +
+        '<div style="min-width:0"><b>' + plLink(p.id, esc(fullName(p))) + '</b><div class="small muted">' +
+          (a.season ? 'Set aside during ' + esc(a.season) : 'Set aside') + (a.fn ? ' · was in ' + esc(a.fn) : '') + '</div></div>' +
+        '<div class="spacer"></div>' +
+        '<select data-asto="' + esc(p.id) + '" aria-label="Bring back into" style="width:auto"><option value="">Not in a team</option>' +
+          tms.map(t => '<option value="' + esc(t.id) + '"' + (t.id === back ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select> ' +
+        '<button class="btn sm ok" data-asback="' + esc(p.id) + '">Bring back</button></div>';
+    }).join('');
+  $('plAsideList').querySelectorAll('[data-asback]').forEach(b => b.onclick = () => {
+    if (!requireMgr('Bringing a player back')) return;
+    const sel = $('plAsideList').querySelector('[data-asto="' + b.dataset.asback + '"]');
+    unasidePlayer(b.dataset.asback, sel ? sel.value : '');
+  });
 }
 // a squad change, kept on the person so a move between teams is never lost
 function logMove(pid, from, to) {
@@ -10055,7 +10120,7 @@ function renderPlayers() {
   const data = careers();
   if (plSel && !data.by[plSel]) plSel = null;
   $('plFilters').style.display = plSel ? 'none' : '';
-  if (plSel) return renderPlayer(data, data.by[plSel]);
+  if (plSel) { $('plAsideCard').hidden = true; return renderPlayer(data, data.by[plSel]); }
   // the team filter: today's teams, then the ones only the history remembers
   const keep = $('plTeam').value, now = DB.teams.slice().sort((a, b) => a.name.localeCompare(b.name));
   const gone = {};
@@ -10063,9 +10128,10 @@ function renderPlayers() {
   $('plTeam').innerHTML = '<option value="">All players</option>' +
     now.map(t => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') +
     (Object.keys(gone).length ? '<optgroup label="Former teams">' + Object.keys(gone).map(id => '<option value="' + id + '">' + esc(gone[id]) + '</option>').join('') + '</optgroup>' : '') +
-    '<option value="none">Not in a team</option><option value="guest">Guests</option>';
+    '<option value="none">Not in a team</option>' + (asideList().length ? '<option value="aside">Set aside</option>' : '') + '<option value="guest">Guests</option>';
   $('plTeam').value = [...$('plTeam').options].some(o => o.value === keep) ? keep : '';
   renderPlayerList(data);
+  renderAside();
   renderSeasonsOnRecord(data);
 }
 function renderPlayerList(data) {
@@ -10090,8 +10156,9 @@ function renderPlayerList(data) {
   let rows = Object.values(data.by).filter(c => {
     if (tk === 'guest') { if (!c.g) return false; }
     else if (c.g) return false;                                   // guests only when asked for
-    if (tk === 'none' && c.now) return false;
-    if (tk && tk !== 'none' && tk !== 'guest' && c.teams.indexOf(tk) < 0 && !(c.now && c.now.id === tk)) return false;
+    if (tk === 'none' && (c.now || isAside(c.pid))) return false;
+    if (tk === 'aside' && !isAside(c.pid)) return false;
+    if (tk && tk !== 'none' && tk !== 'guest' && tk !== 'aside' && c.teams.indexOf(tk) < 0 && !(c.now && c.now.id === tk)) return false;
     return !q || c.n.toLowerCase().indexOf(q) >= 0;
   });
   const tn = c => c.now ? c.now.name.toLowerCase() : '';
@@ -10185,7 +10252,8 @@ function playerProfileHtml(c, pub) {
   const per = c.P ? (c.G / c.P).toFixed(2).replace(/0$/, '') : '—';
   const tile = (k, v, s) => '<div class="stat"><div class="k">' + k + '</div><div class="v">' + v + '</div><div class="s">' + s + '</div></div>';
   let html = '<div class="row" style="margin-bottom:12px"><button class="btn sm"' + (pub ? ' type="button" data-plback' : ' id="plBack"') + '>← All players</button>' +
-      (mgr ? '<div class="spacer"></div><button class="btn sm accent" id="plEdit">Edit player</button>' : '') + '</div>' +
+      (mgr ? '<div class="spacer"></div>' + (isAside(c.pid) ? '' : '<button class="btn sm" id="plAside" data-tip="Out of every team, kept here with all their history">Set aside</button> ') +
+        '<button class="btn sm accent" id="plEdit">Edit player</button>' : '') + '</div>' +
     '<div class="card tcard plhero" style="--tc:' + esc(tNow.colour) + '"><div class="row" style="gap:16px">' +
       '<div class="plavwrap">' + (mgr
         ? '<button class="plavbtn" id="plPhotoBtn" data-tip="' + (photoOf(c.pid) ? 'Change the photo' : 'Add a photo') + '" aria-label="Photo">' + avatar(c, 'big') +
@@ -10194,7 +10262,7 @@ function playerProfileHtml(c, pub) {
         : avatar(c, 'big')) + '</div>' +
       '<div style="flex:1 1 220px;min-width:0"><h2 class="plname">' + esc(c.n) + '</h2>' +
         '<div class="row" style="gap:6px;margin-top:6px">' +
-          (c.now ? '<span class="pill pltm">' + crest(c.now.id, 'sm') + esc(c.now.name) + champMark(c.now.id) + '</span>' : '<span class="pill">not in a team</span>') +
+          (c.now ? '<span class="pill pltm">' + crest(c.now.id, 'sm') + esc(c.now.name) + champMark(c.now.id) + '</span>' : '<span class="pill">' + (!pub && isAside(c.pid) ? 'set aside' : 'not in a team') + '</span>') +
           (pl && pl.number ? '<span class="pill">#' + esc(pl.number) + '</span>' : '') +
           (pl && pl.captain ? '<span class="pill warn">Captain</span>' : '') + (posOf(pl) ? '<span class="pill acc">' + esc(posOf(pl) + ' · ' + posName(posOf(pl))) + '</span>' : '') +
           (c.g ? '<span class="pill guestp">guest</span>' : '') + availPill(c.pid) +
@@ -10292,6 +10360,7 @@ function renderPlayer(data, c) {
   $('plSeasons').style.display = 'none';
   $('plBack').onclick = () => { plSel = null; freshView = true; render(); window.scrollTo(0, 0); };
   if ($('plEdit')) $('plEdit').onclick = () => editPerson(c.pid);
+  if ($('plAside')) $('plAside').onclick = () => asidePlayer(c.pid);
   $('plList').querySelectorAll('[data-xdel]').forEach(b => b.onclick = () => skipCareer(b.dataset.xdel));
   $('plList').querySelectorAll('[data-xedit]').forEach(b => b.onclick = () => {
     const l = (ROOT.leagues || []).find(x => x.id === b.dataset.xedit), k = careerKey(c.n);
@@ -23450,11 +23519,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "13 Dec 10:42 · d588e69". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 11:08 · 6b19a68". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '13 Dec 10:42 · d588e69';
+const BUILD_RAW = '13 Dec 11:08 · 6b19a68';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
