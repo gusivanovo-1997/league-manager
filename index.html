@@ -2094,6 +2094,12 @@ td.num .gboot,th .gboot{margin:0}
    unattributed-goal button carries, so a referee scanning a squad finds it
    by its shape. */
 .btn.gball{display:inline-flex;align-items:center;justify-content:center;padding:3px 9px}
+.btn.skb{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;background:rgba(124,92,255,.14);border-color:rgba(124,92,255,.45)}
+.btn.skb span{font-size:.92em}
+.pill.skp{background:rgba(124,92,255,.18);color:#c9bcff;border-color:rgba(124,92,255,.45)}
+@media (max-width:640px){.btn.skb span{display:none}
+  /* three more buttons do not fit beside a name on a phone: the name keeps the first line, the buttons take the next */
+  .plyrbtn.sk{flex-wrap:wrap;row-gap:6px}.plyrbtn.sk .nm{flex:1 1 calc(100% - 90px)}}
 .btn.gball svg{width:1.55em;height:1.55em;display:block;flex:0 0 auto;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
 .pill.guestp{color:#c9a7ff;border-color:rgba(201,167,255,.5);background:rgba(201,167,255,.08)}
 :root[data-theme="light"] .pill.guestp{color:#6b3fc0}
@@ -2586,6 +2592,7 @@ tspan.gstar{fill:var(--gold)}
 .btn.ast{background:rgba(142,197,255,.14);border-color:rgba(142,197,255,.45);color:#cfe4ff}
 .btn.ast:hover:not(:disabled){border-color:#8ec5ff}
 :root[data-theme="light"] .pill.astp{color:#1d5fa8;border-color:rgba(29,95,168,.4);background:rgba(29,95,168,.08)}
+:root[data-theme="light"] .pill.skp{color:#5b3fd1;border-color:rgba(91,63,209,.4);background:rgba(91,63,209,.08)}
 :root[data-theme="light"] .btn.ast{color:#17518f}
 /* the two arrows: blue, because moving somebody is neither a warning nor a
    score, and the only other coloured buttons on that row are both */
@@ -3513,6 +3520,13 @@ tspan.gstar{fill:var(--gold)}
            recorded before is lost — tick it back and it is all there. -->
       <label class="row small" style="gap:7px;margin:0 0 6px"><input type="checkbox" id="stMvp">
         <b>Man of the match</b> — named after every game, and the MVP of the round</label>
+      <!-- Off unless ticked, so the MVP of every competition already running
+           is counted as it always was. Needs the man of the match and the
+           goalscorers, which it counts towards. -->
+      <label class="row small" style="gap:7px;margin:0 0 6px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" id="stSkills" style="margin-top:3px">
+        <span style="flex:1"><b>Special plays</b> — three more buttons on the match screen: a great dribble, a great tackle or
+        interception, and a goalkeeper's save. Each is half a point towards the man of the match and the MVP of the round
+        (a goal is 1.5, an assist 1). Needs the man of the match and goalscorers ticked.</span></label>
       <label class="row small" style="gap:7px;margin:0 0 6px"><input type="checkbox" id="stCards">
         <b>Count cards</b> — yellow and red cards on the match screen, the discipline table and suspensions</label>
       <label class="row small" style="gap:7px;margin:0 0 12px"><input type="checkbox" id="stInj">
@@ -4846,6 +4860,21 @@ const simpleComp = () => !!(DB.season && DB.season.simple);
    with both: off, and the button, the table and the column are not drawn
    anywhere rather than each place needing to be told. */
 const assistOn = () => !!(DB.season && DB.season.assists) && bootOn() && !simpleComp();
+/* SPECIAL PLAYS (Gus). A dribble that humiliates somebody, a tackle or an
+   interception that saves a goal, a keeper's save: the things the goals
+   never see. Ticked per competition (DB.season.skills), off until it is, so
+   every competition already running counts its MVP exactly as before. On,
+   the match screen gets three buttons beside each player and every one
+   pressed is worth half a point towards the man of the match and the MVP of
+   the round — a goal is 1.5, an assist 1. Like the points themselves they
+   are never shown as points anywhere. They ride with the MVP and the named
+   goals: with either off there is no MVP for them to count towards. */
+const skillOn = () => !!(DB.season && DB.season.skills) && mvpOn() && bootOn() && !simpleComp();
+const SKILLS = {
+  drib: { ico: '\u2728', word: 'Dribble', log: 'DRIBBLE', tip: 'Great dribble / skill' },
+  tack: { ico: '\ud83d\udee1\ufe0f', word: 'Tackle', log: 'TACKLE', tip: 'Great tackle / interception / defending' },
+  save: { ico: '\ud83e\udde4', word: 'Save', log: 'SAVE', tip: 'Goalkeeper special — a great save' } };
+const isSkill = t => !!SKILLS[t];
 /* THE GOLDEN BOOT NEEDS SOMEBODY TO GIVE IT TO. A simple competition has
    nobody registered and every goal belongs to the team, so a boot can never
    be awarded in one — an empty trophy on the dashboard, in the roll of
@@ -13811,17 +13840,20 @@ function drawLive() {
         const g = (f.events || []).filter(e => !e.adj && e.type === 'goal' && e.personId === pl.personId).length;
         const y = (f.events || []).filter(e => e.type === 'yellow' && e.personId === pl.personId).length;
         const r = (f.events || []).filter(e => e.type === 'red' && e.personId === pl.personId).length;
-        return '<div class="plyrbtn' + (here ? '' : ' away') + (!here && unavailOf(pl.personId) ? ' unav' : '') + '" data-row="' + pl.personId + '">' +
+        return '<div class="plyrbtn' + (here ? '' : ' away') + (!here && unavailOf(pl.personId) ? ' unav' : '') + (skillOn() && !locked ? ' sk' : '') + '" data-row="' + pl.personId + '">' +
           '<button class="att' + (here ? ' on' : '') + '" data-att="' + pl.personId + '" ' +
             'aria-pressed="' + here + '" data-tip="' + (here ? 'Here — tap to unmark' : 'Tick them in as they arrive') + '"></button>' +
           '<span class="mono muted" style="width:22px">' + (pl.number || '') + '</span>' +
           '<span class="nm">' + esc(liveName(f, pl.personId)) + posPill(posOf(pl)) +
           (pl.captain ? ' <span class="pill warn">C</span>' : '') +
           (g ? ' <span class="pill ok goalcount">' + BALL + g + '</span>' : '') +
+          (skillOn() ? Object.keys(SKILLS).map(k => { const n = (f.events || []).filter(e => e.type === k && e.personId === pl.personId).length;
+            return n ? ' <span class="pill skp">' + SKILLS[k].ico + n + '</span>' : ''; }).join('') : '') +
           (y ? ' <span class="pill warn">' + y + 'Y</span>' : '') + (r ? ' <span class="pill bad">R</span>' : '') + availPill(pl.personId) + '</span>' +
           (locked ? '' :
           '<button class="btn sm ok gball" data-ev="goal|' + which + '|' + pl.personId + '" aria-label="Goal" data-tip="Goal">' + BALL_MINI + '</button>' +
           (assistOn() ? '<button class="btn sm ast" data-ev="assist|' + which + '|' + pl.personId + '">Assist</button>' : '') +
+          (skillOn() ? Object.keys(SKILLS).map(k => '<button class="btn sm skb skb-' + k + '" data-ev="' + k + '|' + which + '|' + pl.personId + '" aria-label="' + SKILLS[k].tip + '" data-tip="' + SKILLS[k].tip + '">' + SKILLS[k].ico + '<span>' + SKILLS[k].word + '</span></button>').join('') : '') +
           (cardsOn() ? '<button class="btn sm" style="background:rgba(255,210,77,.15);border-color:rgba(255,210,77,.5)" data-ev="yellow|' + which + '|' + pl.personId + '">YC</button>' +
           '<button class="btn sm bad" data-ev="red|' + which + '|' + pl.personId + '">RC</button>' : '') +
           '<button class="btn sm injb" data-ev="injury|' + which + '|' + pl.personId + '" aria-label="Injured" data-tip="Injured">' + INJ_ICON + '</button>' +
@@ -13829,7 +13861,7 @@ function drawLive() {
       }).join('') : '<div class="empty">No players in this squad.</div>') +
       (simpleComp() ? [] : guestsIn(f, tid)).map(pid => {
         const g = (f.events || []).filter(e => !e.adj && e.type === 'goal' && e.personId === pid).length;
-        return '<div class="plyrbtn" data-row="' + pid + '">' +
+        return '<div class="plyrbtn' + (skillOn() && !locked ? ' sk' : '') + '" data-row="' + pid + '">' +
           '<button class="att on" data-att="' + pid + '" aria-pressed="true" data-tip="Guest — tap to take them off this match"></button>' +
           '<span class="mono muted" style="width:22px"></span>' +
           '<span class="nm">' + esc(liveName(f, pid)) + ' <span class="pill guestp">guest</span>' +
@@ -13837,6 +13869,7 @@ function drawLive() {
           (locked ? '' :
           '<button class="btn sm ok gball" data-ev="goal|' + which + '|' + pid + '" aria-label="Goal" data-tip="Goal">' + BALL_MINI + '</button>' +
           (assistOn() ? '<button class="btn sm ast" data-ev="assist|' + which + '|' + pid + '">Assist</button>' : '') +
+          (skillOn() ? Object.keys(SKILLS).map(k => '<button class="btn sm skb skb-' + k + '" data-ev="' + k + '|' + which + '|' + pid + '" aria-label="' + SKILLS[k].tip + '" data-tip="' + SKILLS[k].tip + '">' + SKILLS[k].ico + '<span>' + SKILLS[k].word + '</span></button>').join('') : '') +
           (cardsOn() ? '<button class="btn sm" style="background:rgba(255,210,77,.15);border-color:rgba(255,210,77,.5)" data-ev="yellow|' + which + '|' + pid + '">YC</button>' +
           '<button class="btn sm bad" data-ev="red|' + which + '|' + pid + '">RC</button>' : '')) + '</div>';
       }).join('') +
@@ -13959,8 +13992,9 @@ function drawLive() {
             (mine.length ? mine.map(e => '<div class="evrow">' +
               '<span class="min">' + e.minute + "'" + (e.et ? ' <span class="pill aetp">ET</span>' : '') + '</span>' +
               '<span class="pill ' + (e.type === 'goal' ? 'ok' : e.type === 'own' ? 'ok' : e.type === 'assist' ? 'astp' : e.type === 'yellow' ? 'warn' :
-                e.type === 'red' ? 'bad' : e.type === 'injury' ? 'injp' : '') + '">' +
-              ({ goal: 'GOAL', own: 'OWN GOAL', assist: 'ASSIST', yellow: 'YELLOW', red: 'RED', injury: INJ_ICON + ' INJURY' }[e.type] || e.type) + '</span>' +
+                e.type === 'red' ? 'bad' : e.type === 'injury' ? 'injp' : isSkill(e.type) ? 'skp' : '') + '">' +
+              ({ goal: 'GOAL', own: 'OWN GOAL', assist: 'ASSIST', yellow: 'YELLOW', red: 'RED', injury: INJ_ICON + ' INJURY' }[e.type] ||
+                (isSkill(e.type) ? SKILLS[e.type].ico + ' ' + SKILLS[e.type].log : e.type)) + '</span>' +
               '<span class="evnm">' + esc(e.personId ? liveName(f, e.personId) : 'Unattributed') + '</span>' +
               (f.status !== 'final' || isMgr() ? '<button class="btn sm bad" data-evdel="' + e.id + '">×</button>' : '') +
               '</div>').join('') : '<div class="evnone">—</div>') + '</div>';
@@ -14644,10 +14678,10 @@ function finaliseMatch(f) {
       '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">' +
         '<div class="small" style="font-weight:600;margin-bottom:5px">Man of the match</div>' +
         '<select id="fnMvp" style="width:100%">' +
-          '<option value="">' + (gaMvp() ? 'Not named — the most goals and assists takes it' : 'Not named — the most goals takes it') + '</option>' + g + '</select>' +
+          '<option value="">' + (gaMvp() ? 'Not named — ' + (skillOn() ? 'the most points (goals, ' + (assistOn() ? 'assists, ' : '') + 'special plays)' : 'the most goals and assists') + ' takes it' : 'Not named — the most goals takes it') + '</option>' + g + '</select>' +
         '<div class="small muted" style="margin-top:6px">Name somebody and it is theirs, whatever the ' +
           'score sheet says — a keeper who kept them in it counts the same as a hat-trick. Leave it ' +
-          'unnamed and the most ' + (gaMvp() ? 'goals and assists' : 'goals') + ' in the match takes it, as before.</div>' +
+          'unnamed and the most ' + (gaMvp() ? (skillOn() ? 'points' : 'goals and assists') : 'goals') + ' in the match takes it, as before.</div>' +
       '</div>';
   };
   modal('Finalise result',
@@ -14940,7 +14974,9 @@ function editResult(id) {
     (f0.events || []).forEach(e => { if (e.personId && e.teamId === tid) ids.push(e.personId); });
     return [...new Set(ids)].filter(pid => person(pid)).sort((a, b) => personName(a).localeCompare(personName(b)));
   };
-  const typeName = { goal: 'Goal', own: 'Own goal', yellow: 'Yellow card', red: 'Red card', injury: 'Injury' };
+  const typeName = Object.assign({ goal: 'Goal', own: 'Own goal' }, assistOn() || rows.some(r => r.type === 'assist') ? { assist: 'Assist' } : {},
+    { yellow: 'Yellow card', red: 'Red card', injury: 'Injury' },
+    ...Object.keys(SKILLS).filter(k => skillOn() || rows.some(r => r.type === k)).map(k => ({ [k]: SKILLS[k].word })));
   const rowHtml = (r, i) => '<div class="rerow" data-i="' + i + '">' +
     '<select data-k="type">' + Object.keys(typeName).map(t => '<option value="' + t + '"' + (r.type === t ? ' selected' : '') + '>' + typeName[t] + '</option>').join('') + '</select>' +
     '<select data-k="side" title="The team of the player (an own goal counts for the other side)">' +
@@ -16258,24 +16294,26 @@ const astIn = (fx, pid) => !assistOn() || !pid ? 0 : fx.reduce((t, f) =>
    The same attendance rule as the goals: a goal or assist logged against
    somebody not ticked in, for a side whose attendance was taken, counts for
    nobody. Every other format, and a rachão without assists, is as before. */
-const gaMvp = () => bootOn() && assistOn();      // every format now (Gus), not only a rachão
+const gaMvp = () => bootOn() && (assistOn() || skillOn());      // every format now (Gus), not only a rachão
+// the points, in halves: a goal 3 (1.5), an assist 2 (1), a special play 1 (0.5) — each only where it is counted
+const gaPts = r => r.goals * 3 + (assistOn() ? r.assists * 2 : 0) + (skillOn() ? (r.skills || 0) : 0);
 function gaTally(fx) {
   const by = {};
   fx.forEach(f => {
     const ticked = new Set(attendedIn(f));
     const sideTicked = tid => attendedIn(f).some(pid => (personTeam(pid) || {}).id === tid || (f.guestOf && f.guestOf[pid] === tid));
     (f.events || []).forEach(e => {
-      if (e.adj || !e.personId || (e.type !== 'goal' && e.type !== 'assist')) return;
+      if (e.adj || !e.personId || (e.type !== 'goal' && e.type !== 'assist' && !isSkill(e.type))) return;
       if (sideTicked(e.teamId) && !ticked.has(e.personId)) return;
-      const r = by[e.personId] = by[e.personId] || { goals: 0, assists: 0 };
-      e.type === 'goal' ? r.goals++ : r.assists++;
+      const r = by[e.personId] = by[e.personId] || { goals: 0, assists: 0, skills: 0 };
+      e.type === 'goal' ? r.goals++ : e.type === 'assist' ? r.assists++ : r.skills++;
     });
   });
   return by;
 }
 // the best of these players by the points (goals alone where assists are not counted), then goals, then a lot
 function gaBest(fx, by, ids, seedTail) {
-  const pts = id => by[id].goals * 3 + (assistOn() ? by[id].assists * 2 : 0);
+  const pts = id => gaPts(by[id]);
   const best = Math.max(...ids.map(pts));
   ids = ids.filter(id => pts(id) === best);
   const g = Math.max(...ids.map(id => by[id].goals));
@@ -16290,7 +16328,7 @@ function gaBest(fx, by, ids, seedTail) {
 }
 function gaPick(fx, seedTail) {
   const by = gaTally(fx);
-  const ids = Object.keys(by).filter(id => by[id].goals * 3 + by[id].assists * 2 > 0);
+  const ids = Object.keys(by).filter(id => gaPts(by[id]) > 0);
   return ids.length ? gaBest(fx, by, ids, seedTail) : null;
 }
 /* A RACHÃO'S MVP OF THE NIGHT IS WHOEVER WAS MAN OF THE MATCH MOST OFTEN
@@ -16305,7 +16343,7 @@ function nightMvp(fx) {
   const top = Math.max(0, ...Object.values(n));
   if (!top) return null;
   const by = gaTally(fin), ids = Object.keys(n).filter(id => n[id] === top);
-  ids.forEach(id => { by[id] = by[id] || { goals: 0, assists: 0 }; });
+  ids.forEach(id => { by[id] = by[id] || { goals: 0, assists: 0, skills: 0 }; });
   const m = gaBest(fin, by, ids, '|rmvp');
   m.assists = astIn(fin, m.ids[0]); m.awards = top;
   return m;
@@ -16740,7 +16778,7 @@ function renderSettings() {
   $('stReportSub').placeholder = DB.season.name || '';
   $('stBoot').checked = bootOn();
   $('stAssist').checked = !!DB.season.assists;
-  $('stMvp').checked = mvpOn(); $('stCards').checked = cardsOn(); $('stInj').checked = injOn(); $('fxSwap').checked = swapOn();
+  $('stMvp').checked = mvpOn(); $('stSkills').checked = !!DB.season.skills; $('stCards').checked = cardsOn(); $('stInj').checked = injOn(); $('fxSwap').checked = swapOn();
   $('stSide').value = String(sideSize());
   $('stSimple').checked = simpleComp();
   $('stNoSilver').checked = !!DB.season.noSilver;
@@ -16815,6 +16853,7 @@ $('btnSaveSettings').onclick = () => {
   if ($('stBoot').checked) delete DB.season.noBoot; else DB.season.noBoot = true;
   if ($('stAssist').checked) DB.season.assists = true; else delete DB.season.assists;
   if ($('stMvp').checked) delete DB.season.noMvp; else DB.season.noMvp = true;
+  if ($('stSkills').checked) DB.season.skills = true; else delete DB.season.skills;
   if ($('stCards').checked) delete DB.season.noCards; else DB.season.noCards = true;
   if ($('stInj').checked) delete DB.season.noInj; else DB.season.noInj = true;
   DB.season.side = +$('stSide').value || 5;
@@ -17131,7 +17170,7 @@ function exportExcel() {
   const evRows = [['Date', 'Stage', 'Home', 'Away', 'Minute', 'Event', 'Player', 'Team']];
   DB.fixtures.forEach(f => (f.events || []).slice().sort((a, b) => a.seq - b.seq).forEach(e =>
     evRows.push([f.date || '', stageLabel(f.stage), teamName(f.homeId), teamName(f.awayId), e.minute,
-      e.type + (e.adj ? ' (tally correction)' : ''),
+      (isSkill(e.type) ? SKILLS[e.type].word : e.type) + (e.adj ? ' (tally correction)' : ''),
       e.personId ? personName(e.personId) : 'Unattributed', teamName(e.teamId)])));
   sheets.push({ name: 'Match events', rows: evRows });
 
@@ -23541,11 +23580,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "13 Dec 12:19 · 7faa949". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 21:30 · 34e83d0". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '13 Dec 12:19 · 7faa949';
+const BUILD_RAW = '13 Dec 21:30 · 34e83d0';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -24011,6 +24050,7 @@ function newLeague() {
     tick('nlBoot', true, 'Goalscorers', 'the Golden Boot') +
     tick('nlAst', false, 'Assists', 'the pass before the goal') +
     tick('nlMvp', true, 'Man of the match', 'named after every game, and the MVP of the round') +
+    tick('nlSkills', false, 'Special plays', 'dribbles, tackles and keeper saves, half a point each towards the MVP') +
     tick('nlCards', true, 'Cards', 'yellow and red, the discipline table and suspensions') +
     tick('nlInj', true, 'Injuries', 'who is out and when they are back') +
     '<div class="field" style="margin-top:10px"><label>Players on the pitch</label><select id="nlSide">' +
@@ -24018,7 +24058,7 @@ function newLeague() {
     '<div class="small muted" style="margin-top:6px">All of these can be changed later in the competition&rsquo;s settings.</div>',
     [{ label: 'Cancel' }, { label: 'Create', cls: 'accent', fn: () => makeLeague({
       name: $('nlName').value, boot: $('nlBoot').checked, assists: $('nlAst').checked,
-      mvp: $('nlMvp').checked, cards: $('nlCards').checked, inj: $('nlInj').checked, side: +$('nlSide').value }) }]);
+      mvp: $('nlMvp').checked, skills: $('nlSkills').checked, cards: $('nlCards').checked, inj: $('nlInj').checked, side: +$('nlSide').value }) }]);
   setTimeout(() => { const n = $('nlName'); if (n) { n.focus(); n.select(); } }, 50);
 }
 function makeLeague(o) {
@@ -24028,6 +24068,7 @@ function makeLeague(o) {
   if (!o.boot) l.season.noBoot = true;
   if (o.assists && o.boot) l.season.assists = true;
   if (!o.mvp) l.season.noMvp = true;
+  if (o.skills && o.mvp && o.boot) l.season.skills = true;
   if ([6, 11].indexOf(+o.side) >= 0) l.season.side = +o.side;
   if (!o.cards) l.season.noCards = true;
   if (!o.inj) l.season.noInj = true;
