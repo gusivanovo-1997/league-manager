@@ -4906,6 +4906,25 @@ function toggleAttend(f, pid) {
   save();
   return i < 0;                                   // true when they are now marked in
 }
+// both squads of a match, as the match screen lists them
+const squadIds = f => [f.homeId, f.awayId].flatMap(tid => ((team(tid) || {}).players || []).map(p => p.personId)).filter(pid => person(pid));
+/* Ticks (or unticks) a list of players on one match in one go, exactly as
+   ticking each would — the injury cleared, the rest of the night told — but
+   saved once. Returns how many changed. */
+function attendAll(f, ids, on) {
+  f.attended = attendedIn(f).slice();
+  let n = 0;
+  ids.forEach(pid => {
+    const i = f.attended.indexOf(pid);
+    if (on === (i >= 0)) return;
+    if (on) { f.attended.push(pid); const p = person(pid); if (p && p.injury && injuryOf(pid)) delete p.injury; }
+    else f.attended.splice(i, 1);
+    seriesMirror(f, pid, on, (personTeam(pid) || {}).id);
+    n++;
+  });
+  if (n) save();
+  return n;
+}
 /* A RACHÃO NIGHT IS TICKED ONCE A TEAM. The same three sides play six or ten
    games in an hour, and ticking the same squad in again for every one of
    them was busywork that also looked like it charged them six times (it
@@ -5757,7 +5776,12 @@ const AST_ICON = '<i class="gboot" title="Most assists" data-nostar><img src="' 
 // the competition is over (the final played, or a league's last round): the most MVPs is the
 // player of the competition. A rachão never ends, so it never has one.
 const mvpCrowned = () => !isSeries() && !!seasonPhase().champion;
-const MVP_TILES = ['Most MVP awards', 'Player of the competition'];
+/* The trophy rides every MVP there is, not only the leader of the awards
+   (Gus): the MVP of the round's tile, each match's MVP line and the round's,
+   in the tool, on the players' page and in the bulletin — wherever the MVP
+   switch lets an MVP be named at all. */
+const MVP_TILES = ['Most MVP awards', 'Player of the competition', 'MVP of the round'];
+const MVP_MARK = '<i class="gboot" title="MVP" data-nostar><img src="' + MVP_PNG + '" alt="" style="width:100%;height:100%;display:block;object-fit:contain"></i>';
 // the players holding the most awards right now, by name, lower-cased; level means shared
 const mvpHolders = all => { all = all || mvpTally(); const n = all.length ? all[0].n : 0;
   return n ? all.filter(x => x.n === n).map(x => x.name.toLowerCase()) : []; };
@@ -10059,7 +10083,7 @@ function renderPlayer(data, c) {
       tile('Goals', c.G, per + ' per game') +
       (assistOn() || c.A ? tile('Assists', (assistOn() && astHolders(assistTable()).some(r => r.personId === c.pid) ? AST_ICON : '') + c.A, c.A ? 'the pass before the goal' : 'none yet') : '') +
       tile('Hat-tricks', c.H, c.H ? 'three or more in a match' : 'none yet') +
-      (mvpOn() ? tile('MVP', (mvpHolders().includes(String(personName(c.pid) || '').trim().toLowerCase()) ? MVP_ICON : '') + c.M, c.RM ? plural(c.RM, 'round') + ' as MVP of the round' : 'match MVP awards') : '') +
+      (mvpOn() ? tile('MVP', (c.M || c.RM ? MVP_ICON : '') + c.M, c.RM ? plural(c.RM, 'round') + ' as MVP of the round' : 'match MVP awards') : '') +
       tile('Cards', c.Y + ' / ' + c.R, 'yellow / red') +
       tile('Titles', c.C, c.S ? plural(c.S, 'Silver Cup') : c.C ? 'championships' : 'no title yet') +
       ((n) => tile('Golden Boots', (n ? BOOT_ICON : '') + n,
@@ -13668,6 +13692,13 @@ function drawLive() {
     /* Level in a knockout, so there is a shoot-out to come: the board for it
        goes above the log, where the next thing to happen belongs. */
     penZone(f, shown.h === shown.a) +
+    /* EVERYBODY IN WITH ONE TICK (Gus). Both squads ticked in at once, for
+       the night most of them turned up; anyone missing is then unticked by
+       hand. Unticking the box takes the squads off again, after asking. */
+    ((sq => simpleComp() || !sq.length ? '' :
+      '<label class="row allin" style="gap:8px;margin:0 0 10px 2px;cursor:pointer"><input type="checkbox" id="liveAllIn" style="width:22px;height:22px;accent-color:#2fbf71;cursor:pointer"' +
+        (sq.every(pid => isHere(f, pid)) ? ' checked' : '') + '> <b>Tick everyone in</b>' +
+        '<span class="small muted">both squads — then untick anyone not here</span></label>')(squadIds(f))) +
     '<div class="grid g2 squads">' + side(f.homeId, 'h') + side(f.awayId, 'a') + '</div>' +
     (f.stage !== 'regular' ? '<div class="card"><h3>Finals — penalty shoot-out (only if drawn)</h3>' +
       '<div class="row"><input type="number" id="pensH" min="0" style="width:70px" data-fx="' + f.id + '" data-db="' + (f.homePens == null ? '' : f.homePens) + '"' + (locked ? ' disabled' : '') + ' value="' + (f.homePens == null ? '' : f.homePens) + '">' +
@@ -13736,6 +13767,14 @@ function drawLive() {
     const [type, which, pid] = b.dataset.ev.split('|');
     const fx = cur(); if (fx) addEvent(fx, type, which, pid || null);
   });
+  if ($('liveAllIn')) $('liveAllIn').onchange = e => {
+    const fx = cur(); if (!fx) return;
+    const ids = squadIds(fx), on = e.target.checked;
+    if (!on && !ask('Untick all ' + ids.filter(pid => isHere(fx, pid)).length + ' squad players on this match?')) { e.target.checked = true; return; }
+    const n = attendAll(fx, ids, on);
+    drawLive();
+    toast(on ? plural(n, 'player') + ' ticked in.' : plural(n, 'player') + ' unticked.', 'ok');
+  };
   $('liveBody').querySelectorAll('[data-att]').forEach(b => b.onclick = () => {
     const fx = cur(); if (!fx) return;
     const pid = b.dataset.att, wasGuest = !!(fx.guestOf && fx.guestOf[pid]);
@@ -14627,7 +14666,7 @@ function renderResults() {
     const top = roundTopScorer({ fx: fx.filter(f => f.status === 'final') });
     return '<details class="card rdrop ' + secCls(si, k) + '"' + (si === 0 || rk || tk ? ' open' : '') + '><summary><b>' + rl(k) + '</b>' +
       '<span class="small muted">' + (date ? fmtDate(date) + ' · ' : '') + plural(goals, 'goal') + ' · ' + plural(fx.length, 'game') + '</span>' +
-      '<span class="top">' + (top ? '<span class="mvp">MVP of the round</span> <b>' + scorerLinks(top) + '</b> · ' + mvpGoals(top)
+      '<span class="top">' + (top ? MVP_MARK + '<span class="mvp">MVP of the round</span> <b>' + scorerLinks(top) + '</b> · ' + mvpGoals(top)
         /* where no goal is ever logged against a name, saying so on every
            round is not news — it is the competition working as intended */
         : simpleComp() ? '' : '<span class="muted">no scorer named</span>') +
@@ -14651,7 +14690,7 @@ function renderResults() {
           (koStrip(f) ? '<div class="rko">' + koStrip(f) + '</div>' : '') +
           '<div class="revs"><div>' + resultLines(f, 'h') + '</div><div>' + resultLines(f, 'a') + '</div></div>' +
           // the most goals in the match makes the MVP; level tallies share it
-          ((m => m ? '<div class="rmvp"><span class="mvp">MVP</span> <b>' + scorerLinks(m) + '</b>' + mvpAfter(m) + '</div>' : '')(
+          ((m => m ? '<div class="rmvp">' + MVP_MARK + '<span class="mvp">MVP</span> <b>' + scorerLinks(m) + '</b>' + mvpAfter(m) + '</div>' : '')(
             f.status === 'final' ? matchMvp(f) : null)) + '</div>';
       }).join('') + '</div></details>';
   }).join('');
@@ -18498,7 +18537,7 @@ function emailHtmlRaw(d, ball, crests) {
   // the MVP: the most goals in the match (or the round), shared when level
   const MVP = '<span style="display:inline-block;background-color:#e9a100;color:#1a1613;font-size:9.5px;font-weight:800;letter-spacing:1px;padding:1px 7px;border-radius:9px">MVP</span>';
   const mvpOf = f => { const m = matchMvp(f);
-    return m ? '<div style="font-size:12px;margin-top:4px;color:' + INK + '">' + MVP + ' ' +
+    return m ? '<div style="font-size:12px;margin-top:4px;color:' + INK + '">' + mvpPic(18, 'MVP') + MVP + ' ' +
       (m.nm ? '<b style="white-space:nowrap">' + esc(m.nm) + '</b>'
         : m.ids.map(id => '<b style="white-space:nowrap">' + badge((personTeam(id) || {}).id, 18) + esc(personName(id)) + '</b>').join(', ')) +
       mvpAfter(m, ' &middot; ') + '</div>' : ''; };
@@ -18508,8 +18547,8 @@ function emailHtmlRaw(d, ball, crests) {
   const bootPic = px => '<img src="' + esc((crests && crests.boot) || BOOT_PNG) + '" width="' + px + '" height="' + px +
     '" alt="" title="Golden Boot" style="display:inline-block;vertical-align:middle;border:0;outline:none;margin:0 6px 0 0">';
   // the assists trophy and the MVP's ball, the same size and the same way in
-  const mvpPic = px => '<img src="' + esc((crests && crests.mvp) || MVP_PNG) + '" width="' + px + '" height="' + px +
-    '" alt="" title="Most MVP awards" style="display:inline-block;vertical-align:middle;border:0;outline:none;margin:0 6px 0 0">';
+  const mvpPic = (px, t) => '<img src="' + esc((crests && crests.mvp) || MVP_PNG) + '" width="' + px + '" height="' + px +
+    '" alt="" title="' + (t || 'Most MVP awards') + '" style="display:inline-block;vertical-align:middle;border:0;outline:none;margin:0 6px 0 0">';
   const astPic = px => '<img src="' + esc((crests && crests.ast) || AST_PNG) + '" width="' + px + '" height="' + px +
     '" alt="" title="Most assists" style="display:inline-block;vertical-align:middle;border:0;outline:none;margin:0 6px 0 0">';
 
@@ -18672,7 +18711,7 @@ function emailHtmlRaw(d, ball, crests) {
       '<td style="background:#fff7e6;border:2px solid #e9a100;border-radius:' + (rm.ids.length > 2 ? '20px' : '999px') + ';padding:9px 20px;text-align:center;' +
         'font-family:Segoe UI,Helvetica,Arial,sans-serif;font-size:13px;color:#1a1613;' +
         'box-shadow:0 2px 0 rgba(233,161,0,.25)">' +
-        MVP + ' <span style="color:#8a6200;font-size:11px;letter-spacing:.6px;text-transform:uppercase">of the round</span>' +
+        mvpPic(22, 'MVP') + MVP + ' <span style="color:#8a6200;font-size:11px;letter-spacing:.6px;text-transform:uppercase">of the round</span>' +
         rm.ids.map(id => '<div style="font-size:15px;font-weight:700;margin-top:3px;white-space:nowrap">' +
           badge((personTeam(id) || {}).id, 20) + esc(personName(id)) + '</div>').join('') +
         '<div style="font-size:12px;color:#6b635c;margin-top:2px">' + mvpGoals(rm) + '</div>' +
@@ -19453,7 +19492,7 @@ function publicPageHtml() {
         '<span class="t' + (w === f.awayId ? ' w' : '') + '">' + dot(f.awayId) + '<span class="nm">' + esc(teamName(f.awayId)) + '</span></span></div>' +
       (steps ? '<div class="kon">' + esc(steps).replace(/, /g, ' <i>›</i> ') + '</div>' : '') +
       (!lean && (hs || as) ? '<div class="evs"><span>' + hs + '</span><span>' + as + '</span></div>' : '') +
-      ((m => m ? '<div class="mvp"><span>MVP</span> ' + mvpNamed(m, dot, ' ') + mvpAfter(m, ' &middot; ') + '</div>' : '')(done ? matchMvp(f) : null)) +
+      ((m => m ? '<div class="mvp">' + MVP_ICON.replace('Most MVP awards', 'MVP') + '<span>MVP</span> ' + mvpNamed(m, dot, ' ') + mvpAfter(m, ' &middot; ') + '</div>' : '')(done ? matchMvp(f) : null)) +
       '<div class="meta">' + [on ? liveTag(f) : '', isWO(f) ? '<b class="wo">walkover</b>' : '',
         f.date ? esc(fmtDate(f.date)) + (isMoved(f) ? ' <b class="rsx">rescheduled</b>' : '') : s ? '' : 'date to be set',
         done && playedAt(f) ? esc(playedAt(f)) : '',          // when it was played, off the tablet that ran it
@@ -23148,11 +23187,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "12 Dec 02:41 · 4e6e9fb". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 08:47 · 2eee301". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '12 Dec 02:41 · 4e6e9fb';
+const BUILD_RAW = '13 Dec 08:47 · 2eee301';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
