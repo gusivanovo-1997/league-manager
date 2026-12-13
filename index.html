@@ -2104,6 +2104,7 @@ td.num .gboot,th .gboot{margin:0}
 #liveBody.bcast .btn.skb{opacity:1}
 .btn.skb .skimg{width:28px;height:28px;border-radius:6px;display:block}
 .skimg.sm{width:16px;height:16px;border-radius:4px;vertical-align:-3px;margin-right:3px;box-shadow:0 0 4px rgba(255,190,60,.6)}
+.plsktot td{border-top:1px solid rgba(255,190,60,.45)}
 .pill.skp{display:inline-flex;align-items:center;background:rgba(255,190,60,.12);color:#ffd77a;border-color:rgba(255,190,60,.5)}
 :root[data-theme="light"] .btn.skb{background:#120e08}
 @media (max-width:640px){
@@ -4892,6 +4893,32 @@ const SKILLS = {
   tack: { word: 'Tackle', log: 'TACKLE', tip: 'Great tackle / interception / defending' },
   save: { word: 'Save', log: 'SAVE', tip: 'Goalkeeper special — a great save', gk: true } };
 Object.keys(SKILLS).forEach(k => { SKILLS[k].ico = skImg(k); });
+/* The profile shows the pictures many times over, and on the players' page
+   once per player: as <img> each would carry its 4 KB again, so there they
+   are a class whose picture is written once, in one rule per play. */
+const SKI_CSS = '.ski{display:inline-block;width:18px;height:18px;border-radius:5px;background:#120e08 center/cover no-repeat;vertical-align:-4px;' +
+  'box-shadow:0 0 5px rgba(255,190,60,.6);margin-right:5px}.ski.lg{width:26px;height:26px;border-radius:7px;vertical-align:-6px;margin-right:6px}' +
+  Object.keys(SKILL_IMG).map(k => '.ski-' + k + '{background-image:url(' + SKILL_IMG[k] + ')}').join('');
+const ski = (k, lg) => '<i class="ski ski-' + k + (lg ? ' lg' : '') + '" aria-hidden="true"></i>';
+try { const st = document.createElement('style'); st.textContent = SKI_CSS; document.head.appendChild(st); } catch (e) {}
+/* What a player has done in special plays in this competition: the totals,
+   and day by day (one match day is one round, or one King of the Court
+   night). Read straight from the match events, so it is always the record;
+   a play logged and then taken off with the × is simply gone. */
+function skillsOf(pid) {
+  const by = {}, tot = { drib: 0, tack: 0, save: 0 };
+  DB.fixtures.forEach(f => (f.events || []).forEach(e => {
+    if (e.adj || e.personId !== pid || !isSkill(e.type)) return;
+    const d = f.date || '', r = by[d] || (by[d] = { date: d, fx: new Set(), drib: 0, tack: 0, save: 0 });
+    r[e.type]++; tot[e.type]++; r.fx.add(f);
+  }));
+  const days = Object.values(by).sort((a, b) => b.date.localeCompare(a.date)).map(r => {
+    const fx = [...r.fx];
+    r.label = isSeries() ? 'Night ' + (fx[0].round || '') : [...new Set(fx.map(f => f.stage === 'regular' ? 'Round ' + f.round : stageLabel(f.stage)))].join(', ');
+    r.games = fx.length; r.n = r.drib + r.tack + r.save; return r; });
+  const best = k => days.reduce((m, r) => Math.max(m, r[k]), 0);
+  return { tot, days, best: { drib: best('drib'), tack: best('tack'), save: best('save') }, n: tot.drib + tot.tack + tot.save };
+}
 /* The keeper's save is offered to keepers only (Gus): a squad player whose
    position is GK (or the old keeper tick); a guest is a keeper if their own
    squad, on any side, says so. Everybody, keepers included, gets the other
@@ -10335,6 +10362,11 @@ function playerProfileHtml(c, pub) {
       (assistOn() ? tile('Assists', c.A, c.A ? 'the pass before the goal' : 'none yet') : '') +
       tile('Hat-tricks', c.H, c.H ? 'three or more in a match' : 'none yet') +
       (mvpOn() ? tile('MVP', (c.M || c.RM ? MVP_ICON : '') + c.M, c.RM ? plural(c.RM, 'round') + ' as MVP of the round' : 'match MVP awards') : '') +
+      /* Special plays, this competition: Save only for a keeper, or for
+         anybody who has one logged (Gus: future trophies will read these). */
+      (skillOn() ? ((k) => ['drib', 'tack', 'save'].filter(x => x !== 'save' || keeperOf(c.pid, pl) || k.tot.save).map(x =>
+        tile({ drib: 'Dribbles', tack: 'Tackles', save: 'Saves' }[x], ski(x, true) + k.tot[x],
+          k.tot[x] ? 'best ' + k.best[x] + ' in one ' + (isSeries() ? 'night' : 'round') : 'none yet this competition')).join(''))(skillsOf(c.pid)) : '') +
       tile('Cards', c.Y + ' / ' + c.R, 'yellow / red') +
       tile('Titles', (c.C ? CUP_MARK : '') + c.C, c.S ? plural(c.S, 'Silver Cup') : c.C ? 'championships' : 'no title yet') +
       /* The three awards of a competition, each counted off the roll of
@@ -10382,6 +10414,18 @@ function playerProfileHtml(c, pub) {
   if (mv.length) html += '<div class="card"><h3>Team moves</h3>' + mv.map(m => '<div class="evrow"><span class="min">' + esc(fmtDate(m.d)) + '</span><span style="flex:1">' +
     (m.from && m.to ? esc(m.fn || teamName(m.from)) + ' <span class="muted">→</span> <b>' + esc(m.tn || teamName(m.to)) + '</b>'
       : m.to ? 'Joined <b>' + esc(m.tn || teamName(m.to)) + '</b>' : 'Left ' + esc(m.fn || teamName(m.from))) + '</span></div>').join('') + '</div>';
+  // special plays, round by round (one match day each), with the competition's totals under them
+  const sk = skillOn() ? skillsOf(c.pid) : null;
+  if (sk && sk.n) {
+    const ks = ['drib', 'tack', 'save'].filter(x => x !== 'save' || keeperOf(c.pid, pl) || sk.tot.save);
+    html += '<div class="card"><h3>Special plays, ' + (isSeries() ? 'night' : 'round') + ' by ' + (isSeries() ? 'night' : 'round') + '</h3><div class="tbl-wrap"><table class="plsk">' +
+      '<tr><th>Date</th><th>' + (isSeries() ? 'Night' : 'Round') + '</th><th class="num">Games</th>' +
+      ks.map(x => '<th class="num" title="' + SKILLS[x].tip + '">' + ski(x) + SKILLS[x].word + '</th>').join('') + '</tr>' +
+      sk.days.map(r => '<tr><td class="small">' + esc(fmtDate(r.date)) + '</td><td class="small muted">' + esc(r.label) + '</td><td class="num">' + r.games + '</td>' +
+        ks.map(x => '<td class="num">' + (r[x] ? '<b>' + r[x] + '</b>' : '') + '</td>').join('') + '</tr>').join('') +
+      '<tr class="plsktot"><td colspan="3"><b>This competition</b></td>' + ks.map(x => '<td class="num"><b>' + sk.tot[x] + '</b></td>').join('') + '</tr>' +
+      '</table></div></div>';
+  }
   // this season, match by match: tap one to open it in Results
   const when = f => (STAGE_TIER[f.stage] || 0) + '|' + (f.date || '9999') + (f.time || '');
   const games = DB.fixtures.filter(f => isHere(f, c.pid) || (f.events || []).some(e => !e.adj && e.personId === c.pid))
@@ -20579,7 +20623,7 @@ function publicPageHtml() {
      the page is read on a phone, standing up, between games. One box, so
      the two pin together and the light that walks across it is a single
      wash rather than two that can drift apart. */
-  const app = '<style>' + PUB_HERE_CSS + PUB_PROF_CSS + crestRules('.cr', 'data-c') + '</style>' +
+  const app = '<style>' + PUB_HERE_CSS + PUB_PROF_CSS + (skillOn() ? SKI_CSS + '.plsktot td{border-top:1px solid rgba(255,190,60,.45)}' : '') + crestRules('.cr', 'data-c') + '</style>' +
     /* The mark is the ball with the name beside it and what the name is for
        under that — the same two lines the tool's rail carries, so the page
        and the tool say it the same way. The ball sits against the middle of
@@ -23607,11 +23651,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "13 Dec 22:07 · 6247d86". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 22:24 · 5594be6". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '13 Dec 22:07 · 6247d86';
+const BUILD_RAW = '13 Dec 22:24 · 5594be6';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
