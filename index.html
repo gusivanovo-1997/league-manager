@@ -10169,7 +10169,9 @@ function playerProfileHtml(c, pub) {
     '<div class="grid g4" style="margin-bottom:14px">' +
       tile('Games', c.P, plural(c.rows.length, 'season') + ' of all time') +
       tile('Goals', c.G, per + ' per game') +
-      (assistOn() ? tile('Assists', (assistOn() && astHolders(assistTable()).some(r => r.personId === c.pid) ? AST_ICON : '') + c.A, c.A ? 'the pass before the goal' : 'none yet') : '') +
+      /* No trophy on the count itself: the assists trophy is for the top
+         assists of a whole competition, and lives on Top assists below. */
+      (assistOn() ? tile('Assists', c.A, c.A ? 'the pass before the goal' : 'none yet') : '') +
       tile('Hat-tricks', c.H, c.H ? 'three or more in a match' : 'none yet') +
       (mvpOn() ? tile('MVP', (c.M || c.RM ? MVP_ICON : '') + c.M, c.RM ? plural(c.RM, 'round') + ' as MVP of the round' : 'match MVP awards') : '') +
       tile('Cards', c.Y + ' / ' + c.R, 'yellow / red') +
@@ -23395,11 +23397,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "13 Dec 10:19 · 4185273". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 10:22 · 37604eb". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '13 Dec 10:19 · 4185273';
+const BUILD_RAW = '13 Dec 10:22 · 37604eb';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
