@@ -1323,6 +1323,7 @@ body.cupmode .leaguecard{display:none}
 .stf-rl{display:flex;align-items:center;gap:8px;font-size:calc(12px * var(--fs))}
 .stf-rl span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
 .stf-rl select{width:auto;min-width:116px;flex:0 0 auto}
+.stf-co{grid-column:1/-1;justify-content:flex-start}.stf-co input{flex:0 0 auto}.stf-co span{flex:1 1 auto;white-space:normal;color:var(--text)}
 @media (max-width:640px){.stf-top{flex-wrap:wrap}.stf-roles{padding-left:12px}}
 /* a long explanation that is only wanted once */
 details.hint{margin-top:12px}
@@ -3581,12 +3582,14 @@ tspan.gstar{fill:var(--gold)}
           leagues in full — the teams, the players, the draw, the money and who else may sign in to
           them. The <b>owner</b> sees every league, and alone creates and erases a competition, sets
           the web app up and hands out the join code.
-          <span id="stfHowOwn" hidden><br><b>You are the owner.</b> You see everybody here, you can read
-          a PIN back, and you can put a person on any league.</span>
+          <span id="stfHowOwn" hidden><br><b>You are the owner.</b> You see everybody here, you alone can
+          read every PIN back, and you can put a person on any league. Open the arrow beside a name and tick
+          <b>Co-owner</b> to hand them owner credentials: they run every league as you do and read every
+          PIN but yours. Only you can give or take that.</span>
           <span id="stfHowMgr" hidden><br><b>You are a manager.</b> You see the people who are on your
           leagues and nowhere else, plus your own row, and you can give them the referee's or the
-          manager's job on those leagues. Press the eye to read a PIN back — theirs or your own — when
-          somebody has forgotten it. Anybody who also works on another competition is the owner's to
+          manager's job on those leagues. Press the eye to read a referee's PIN back, or your own, when
+          somebody has forgotten it; another manager's PIN is the owner's alone to read. Anybody who also works on another competition is the owner's to
           change, and does not appear here.</span>
           <br>Once a league is shared between tablets, <b>the people named on it travel with it</b>: a
           referee signed up on one tablet turns up on the others, and on the owner's, within a few
@@ -21271,7 +21274,8 @@ function staffDoc() {
      owner on the league at all. */
   const out = (ROOT.staff || []).filter(s => s && !s.owner && rolesOf(s)[lg] && s.id !== boss)
     .map(s => ({ id: s.id, name: s.name || '', nameAt: +s.nameAt || 0,
-      pin: String(s.pin || ''), pinAt: +s.pinAt || 0, role: rolesOf(s)[lg] }));
+      pin: String(s.pin || ''), pinAt: +s.pinAt || 0, role: rolesOf(s)[lg],
+      ...(s.coAt ? { co: s.co ? 1 : 0, coAt: +s.coAt } : {}) }));
   const own = (ROOT.staff || []).find(s => s && s.owner);
   const L = activeLeague();
   /* and this machine's owner goes up for a league that is this machine's,
@@ -21424,6 +21428,8 @@ function staffPut(rec) {
   if (!s) { s = { id: rec.id, name: '', pin: '', owner: false, roles: {} }; ROOT.staff.push(s); }
   if (newerName(rec, s)) { s.name = rec.name; s.nameAt = +rec.nameAt || 0; }
   if (newer(rec, s)) takePin(s, rec);
+  // owner credentials move forward by when they were given or taken, like a PIN
+  if (+rec.coAt > (+s.coAt || 0)) { s.co = !!rec.co; s.coAt = +rec.coAt; }
   s.roles = s.roles || {};
   s.roles[lg] = rec.role || 'ref';
 }
@@ -23519,11 +23525,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "13 Dec 11:08 · 6b19a68". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 12:13 · 5e7769c". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '13 Dec 11:08 · 6b19a68';
+const BUILD_RAW = '13 Dec 12:13 · 5e7769c';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -23629,7 +23635,15 @@ setInterval(() => {
   toast('Locked after five minutes — your PIN, please.');
 }, 15000);
 let role = null, me = null;
-const isOwner = () => !!(me && me.owner);
+/* A CO-OWNER (s.co) is somebody the owner has handed owner credentials to:
+   they run every league they are on as the owner does — create, share, the
+   web app, backups, every PIN but the owner's own. They are still an
+   ordinary record underneath (owner: false), so everything that knows the
+   one owner of a machine by s.owner is untouched; only the owner can make or
+   unmake one. */
+const isBoss = s => !!(s && (s.owner || s.co));
+const isOwner = () => isBoss(me);
+const realOwner = () => !!(me && me.owner);
 const isMgr = () => role === 'manager';
 /* The owner of this COPY runs everything on it — except a league that was
    JOINED from somebody else. Setting a PIN on a fresh copy makes you the
@@ -23651,6 +23665,7 @@ const isMgr = () => role === 'manager';
    before it joined. Being shut out of your own competition because you
    installed the tool twice would be a cure worse than the illness. */
 const ownsLeague = (p, l) => !!(p && ((p.owner && !(l && l.joined)) ||
+  (p.co && !p.owner && l && rolesOf(p)[l.id]) ||
   (l && l.ownerId && (l.ownerId === p.id || (p.aka || []).indexOf(l.ownerId) >= 0))));
 /* THE SAME OWNER, SET UP TWICE. Gus set an owner PIN on this computer, made
    a competition here, and then pasted the code for a league he runs from
@@ -23695,7 +23710,7 @@ const myLeaguesFor = p => !p ? [] : p.owner ? ROOT.leagues.slice()
   : ROOT.leagues.filter(l => rolesOf(p)[l.id] || (l.ownerId && l.ownerId === p.id));
 const myLeagues = () => myLeaguesFor(me);
 const roleIn = l => !me || !l ? null : ownsLeague(me, l) ? 'manager' : rolesOf(me)[l.id] || null;
-const roleWord = () => ownerHere() ? 'owner' : isMgr() ? 'manager' : 'referee';
+const roleWord = () => ownerHere() ? (me.co && !me.owner ? 'co-owner' : 'owner') : isMgr() ? 'manager' : 'referee';
 const whoLabel = () => !me ? '' : (me.name || '').trim().toLowerCase() === roleWord() ? me.name : me.name + ' · ' + roleWord();
 function requireOwner(what) {
   if (ownerHere()) return true;
@@ -23721,6 +23736,7 @@ const mgrLeagues = () => !me ? [] : ROOT.leagues.filter(l =>
    another. */
 function canTouch(s) {
   if (!s || s.owner) return false;
+  if (s.co && !realOwner()) return false;          // a co-owner is the owner's alone to change
   if (isOwner()) return true;
   if (!isMgr() || (me && s.id === me.id)) return false;
   const mine = mgrLeagues().map(l => l.id), on = Object.keys(rolesOf(s));
@@ -24001,6 +24017,7 @@ function makeLeague(o) {
   if (!o.inj) l.season.noInj = true;
   ROOT.leagues.push(l);
   ROOT.active = l.id;
+  (ROOT.staff || []).forEach(x => { if (x && x.co && !x.owner) x.roles = Object.assign({}, x.roles, { [l.id]: 'manager' }); });
   bindDB();
   role = roleIn(l);
   save();
@@ -24147,6 +24164,7 @@ const stfOpen = {};
 // what a row says about somebody without being opened
 function roleSummary(s) {
   if (s.owner) return 'every league';
+  if (s.co) return 'co-owner · ' + plural(Object.keys(rolesOf(s)).length, 'league');
   const r = rolesOf(s), by = {};
   ROOT.leagues.forEach(l => { if (r[l.id]) (by[r[l.id]] = by[r[l.id]] || []).push(leagueName(l)); });
   const parts = Object.keys(by).map(k => ROLEWORD[k] + ' in ' + by[k].join(', '));
@@ -24166,11 +24184,20 @@ function paintStaff() {
   /* The owner sees everybody. A manager sees the people who are on their
      leagues and nowhere else — never the owner — and their own row, so they
      can read their own PIN back without having to ask for it. */
+  /* WHOSE PIN MAY BE READ (Gus). The owner reads everybody's. A co-owner
+     everybody's but the owner's and another co-owner's. A manager only a
+     REFEREE's — somebody whose every job is refereeing on the manager's own
+     leagues — so one manager never reads another's, on this league or any
+     other. Everybody reads their own. A PIN that may not be read may not be
+     typed over either: changing it is taking the account. */
+  const pinShown = s => self(s) || realOwner() ||
+    (own && !s.owner && !s.co) ||
+    (canTouch(s) && Object.keys(rolesOf(s)).every(k => rolesOf(s)[k] === 'ref'));
   const list = (ROOT.staff || []).filter(s => (own || canTouch(s) || self(s)) &&
     (!q || (s.name || '').toLowerCase().indexOf(q) >= 0) &&
     (!stfLg || s.owner || rolesOf(s)[stfLg]));
   // a row nobody on this screen may re-job or remove: the owner's, and your own
-  const fixed = s => s.owner || (!own && self(s));
+  const fixed = s => s.owner || (!own && self(s)) || (s.co && !realOwner()) || (self(s) && !realOwner());
   $('stfList').innerHTML = list.length ? list.map(s => {
     const open = !!stfOpen[s.id];
     const noPlain = !s.pin && !!s.pinHash;      // the hash reached this machine; the PIN never did
@@ -24192,18 +24219,22 @@ function paintStaff() {
            can CHECK it and none of them can show it. Typing a new one over
            the top still works, and that is the only thing left to do with
            it. */
+        (!pinShown(s) ? '<div class="stf-pin"><span class="pill" title="Only the owner reads this PIN">PIN hidden</span></div>' :
         '<div class="stf-pin"><input data-sfp="' + esc(s.id) + '" type="password" value="' + esc(s.pin || '') +
           (noPlain ? '" placeholder="— — — —' : '') +
           '" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="PIN">' +
           '<button class="btn ico stf-eye" data-sfeye="' + esc(s.id) + '"' +
             (noPlain ? ' disabled title="Set on another machine — this one keeps no copy of it. Type a new PIN to change it."'
-                     : ' title="Show this PIN"') + '>' + EYE + '</button></div>' +
+                     : ' title="Show this PIN"') + '>' + EYE + '</button></div>') +
         (s.owner || fixed(s) ? '' :
           '<button class="btn ico" data-sfcode="' + esc(s.id) + '" title="Copy their join code — every league they are on">' + LINK_ICON + '</button>') +
-        (s.owner ? '<span class="pill acc">owner</span>' : fixed(s) ? '<span class="pill acc">you</span>'
+        (s.owner ? '<span class="pill acc">owner</span>' : self(s) && fixed(s) ? '<span class="pill acc">you</span>'
+          : s.co && fixed(s) ? '<span class="pill acc">co-owner</span>'
           : '<button class="btn sm bad" data-sfdel="' + esc(s.id) + '" title="Remove">\u00d7</button>') +
       '</div>' +
       (fixed(s) ? '' : '<div class="stf-roles"' + (open ? '' : ' hidden') + '>' +
+        (realOwner() ? '<label class="stf-rl stf-co"><input type="checkbox" data-sfco="' + esc(s.id) + '"' +
+          (s.co ? ' checked' : '') + '> <span><b>Co-owner</b> — owner credentials: runs every league as you do and reads every PIN but yours</span></label>' : '') +
         mgrLeagues().map(l => '<label class="stf-rl"><span>' + esc(leagueName(l)) + '</span>' +
           '<select data-sfr="' + esc(s.id) + '" data-lg="' + esc(l.id) + '">' + ROLES.map(([v, t]) =>
             '<option value="' + v + '"' + (rolesOf(s)[l.id] === v || (!rolesOf(s)[l.id] && !v) ? ' selected' : '') +
@@ -24245,8 +24276,26 @@ function paintStaff() {
     keep('Saved.');
     syncStaffTo(staffLeagues(s));            // their name is in every league they are on
   });
+  $('stfList').querySelectorAll('[data-sfco]').forEach(c => c.onchange = () => {
+    const s = find(c.dataset.sfco); if (!s || s.owner || !realOwner()) return;
+    const on = c.checked, nm = s.name || 'this person';
+    if (!ask(on ? 'Give ' + nm + ' owner credentials?\n\nThey will run every league on this copy as you do — create and delete '
+        + 'competitions, share them, set the web app up, take a backup of everything — and read every PIN but yours. '
+        + 'Only you can take it back.'
+      : 'Take owner credentials back from ' + nm + '?\n\nThey stay a manager of the leagues they are on; change that below.')) {
+      c.checked = !on; return;
+    }
+    const t = (ROOT.staff || []).find(x => x && x.id === s.id); if (!t) return;   // ask() may have reloaded
+    const was = staffLeagues(t);
+    t.co = on; t.coAt = Date.now();
+    if (on) { t.roles = t.roles || {}; ROOT.leagues.forEach(l => { t.roles[l.id] = 'manager'; }); }
+    stfOpen[t.id] = true;
+    keep(on ? nm + ' is a co-owner.' : nm + ' is no longer a co-owner.');
+    syncStaffTo([...new Set(was.concat(staffLeagues(t)))]);
+  });
   $('stfList').querySelectorAll('[data-sfp]').forEach(i => i.onchange = () => {
     const s = find(i.dataset.sfp); if (!s) return;
+    if (!(isOwner() || canTouch(s) || (me && me.id === s.id))) return;
     const v = i.value.trim();
     if (!/^\d{4,8}$/.test(v)) { i.value = s.pin || ''; return toast('A PIN is 4 to 8 digits.', 'bad'); }
     // by hash as well as by PIN, so a clash with somebody whose PIN is not kept here is still caught
