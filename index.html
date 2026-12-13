@@ -3154,10 +3154,35 @@ tspan.gstar{fill:var(--gold)}
   <section class="view" data-view="bulletin">
     <div class="card">
       <h3>Season update bulletin</h3>
-      <div class="grid g2">
-        <div class="field"><label>Subject line</label><input id="blSubject" placeholder="auto"></div>
-        <div class="field"><label>Your name and email (used for To and the sign-off)</label>
-          <input id="blSender" placeholder="Gus · gus@example.com"></div>
+      <div class="field"><label>Subject line</label><input id="blSubject" placeholder="auto"></div>
+      <!-- WHO IT COMES FROM, in the open (Gus could not find where to change
+           it). Two boxes for what the bulletin can choose — the name players
+           see and where Reply goes — and a plain line for what it cannot: Send
+           goes out from the Google account behind the web app. Both are kept
+           together in DB.bulletin.sender ("Name · email") as they always were. -->
+      <div class="field" id="blFromBox" style="border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:4px 0 12px">
+        <label style="font-size:13px">Who the bulletin comes from</label>
+        <div class="grid g2" style="margin-top:6px">
+          <div class="field"><label>Name players see</label><input id="blFromName" placeholder="e.g. Outfielder Co."></div>
+          <div class="field"><label>Replies go to (email)</label><input id="blFromEmail" type="email" placeholder="e.g. hello@outfielderco.com"></div>
+        </div>
+        <input type="hidden" id="blSender">
+        <div id="blFromAcct" class="small muted" style="line-height:1.8"></div>
+        <details class="hint" style="margin-top:6px">
+          <summary>Send from a different email address</summary>
+          <ol class="small muted" style="line-height:1.9;margin:8px 0 0;padding-left:18px">
+            <li><b>Quickest, any address:</b> use <b>Email draft</b> or <b>.eml draft</b> below. They open the
+              bulletin in your own email program (Outlook, Apple Mail…), so it goes from whatever account that
+              program is signed in to — <span class="mono">hello@outfielderco.com</span> included.</li>
+            <li><b>For the Send button:</b> Google only sends as the account that owns the web app. The address has
+              to be a Google account itself (e.g. <span class="mono">outfielderco.com</span> on Google Workspace).
+              Signed in as that account, set up this league's web app again (Settings → Share &amp; sync →
+              <b>Copy setup script</b>, new project, deploy) and paste the new <span class="mono">/exec</span>
+              address there.</li>
+            <li>The same web app also holds the live page and the shared league, so moving it moves those too:
+              do it between match nights, and give the tablets the new league code.</li>
+          </ol>
+        </details>
       </div>
       <div class="field"><label>Note at the top of the email (optional)</label>
         <textarea id="blIntro" style="min-height:58px" placeholder="e.g. Court 2 is closed this week — all games on Court 1."></textarea></div>
@@ -20512,7 +20537,7 @@ function appsLiveScript(key) {
     '  var b;',
     '  try { b = JSON.parse(e.postData.contents); } catch (x) { return json_({ ok: false, error: "bad request" }); }',
     '  if (!b || b.key !== KEY) return json_({ ok: false, error: "wrong key" });',
-    '  if (b.action === "quota") return json_({ ok: true, v: 3, left: MailApp.getRemainingDailyQuota() });',
+    '  if (b.action === "quota") return json_({ ok: true, v: 3, left: MailApp.getRemainingDailyQuota(), account: Session.getEffectiveUser().getEmail() });',
     '  if (b.action === "send") return send_(b.mail || {});',
     '  if (b.action === "pull") {',
     '    var q = quick_(b);',
@@ -22036,12 +22061,13 @@ async function sendBulletin(emails) {
   const x = bulletinParts();
   x.text = emailText(x);
   const q = await gPost({ action: 'quota' });
+  if (q.ok && q.account && DB.bulletin.acct !== q.account) { DB.bulletin.acct = q.account; save(); }
   const why = e => String(e || 'unknown error').replace(/\.+$/, '');   // Google's own messages end in a full stop
   if (!q.ok) return toast('Not sent: ' + why(q.error) + '.', 'bad');
   const msgs = Math.ceil(emails.length / 49), need = emails.length + msgs;
   modal('Send the bulletin',
     '<div style="line-height:1.8"><b>' + esc(x.subject) + '</b><br>' +
-      'To <b>' + plural(emails.length, 'player') + '</b>, all in BCC, from your Google account' +
+      'To <b>' + plural(emails.length, 'player') + '</b>, all in BCC, from ' + (q.account ? '<b>' + esc(q.account) + '</b>' : 'your Google account') +
       (x.sender.email ? ', replies to ' + esc(x.sender.email) : '') + '.' +
       (msgs > 1 ? '<br><span class="small muted">Google takes 50 people a message, so it goes as ' + msgs +
         ' emails of up to 49 — you get a copy of each.</span>' : '') + '</div>' +
@@ -22742,6 +22768,7 @@ function renderBulletin() {
   if (moved) save();
   // the boxes show what is saved, except where somebody is part-way through typing
   BLMAP.forEach(([el, k]) => fill(el, k === 'intro' && DB.bulletin.intro == null ? defaultIntro() : (DB.bulletin[k] || '')));
+  paintFrom();
   if (blRef !== DB.bulletin) {          // the tick boxes follow the saved choice whenever the league is replaced
     blRef = DB.bulletin;
     ['blOnlyActive', 'blIncTable', 'blIncScorers', 'blIncAssists', 'blIncMvps', 'blIncCards', 'blIncLast'].forEach(k => {
@@ -22915,6 +22942,41 @@ function grabBulletin() {
   $(k).onchange = () => { grabBulletin(); save(); renderBulletin(); });
 $('blRefresh').onclick = () => { grabBulletin(); save(); renderBulletin(); toast('Preview refreshed.'); };
 ['blSubject', 'blSender', 'blIntro'].forEach(k => $(k).onchange = () => { grabBulletin(); save(); renderBulletin(); });
+/* The two sender boxes are written back as the one "Name · email" the rest
+   of the tool reads (parseSender), so nothing else had to change. */
+function paintFrom() {
+  const sd = parseSender(DB.bulletin.sender || '');
+  fill('blFromName', sd.name); fill('blFromEmail', sd.email);
+  const c = pubCfg(), acct = DB.bulletin.acct || '';
+  const typed = ($('blFromEmail').value || '').trim();
+  const bad = typed && !validEmail(typed);
+  $('blFromAcct').innerHTML = (bad ? '<b style="color:var(--bad)">"' + esc(typed) + '" is not an email address.</b><br>' : '') +
+    (!c.url || !c.key
+      ? 'The <b>Send</b> button needs this league\'s Google web app (Settings → Share &amp; sync). Until then, ' +
+        '<b>Email draft</b> and <b>.eml draft</b> send from your own email program.'
+      : '<b>Send</b> goes out through Google, from the account that owns this league\'s web app' +
+        (acct ? ': <b class="mono">' + esc(acct) + '</b>' : '') + '. ' +
+        'Players see <b>' + esc(sd.name || 'that account\'s name') + '</b>' +
+        (sd.email ? ', and Reply comes back to <b class="mono">' + esc(sd.email) + '</b>' : ', and Reply goes back to that account') + '.' +
+        ' <button class="btn sm" id="blAcctChk" style="margin-left:4px">' + (acct ? 'Check again' : 'Which account is it?') + '</button>');
+  if ($('blAcctChk')) $('blAcctChk').onclick = checkSendAcct;
+}
+async function checkSendAcct() {
+  if (!requireMgr('The sending account')) return;
+  const b = $('blAcctChk'); if (b) { b.disabled = true; b.textContent = 'Asking…'; }
+  const q = await gPost({ action: 'quota' });
+  if (!q.ok) { paintFrom(); return toast('Could not ask: ' + String(q.error || 'no answer') + '.', 'bad'); }
+  // a web app deployed before this was added answers the allowance but not the account
+  if (!q.account) { paintFrom(); return toast('Your web app is an older version — Settings → Share & sync → Copy setup script, paste it over the old one and deploy a new version, then ask again.', 'bad'); }
+  if (DB.bulletin.acct !== q.account) { DB.bulletin.acct = q.account; save(); }
+  paintFrom(); toast('Send goes out from ' + q.account + '.');
+}
+['blFromName', 'blFromEmail'].forEach(k => $(k).onchange = () => {
+  const n = $('blFromName').value.replace(/[·<>,;]/g, ' ').trim(), e = $('blFromEmail').value.trim();
+  if (e && !validEmail(e)) return paintFrom();       // said under the boxes; a half-typed address is not saved as part of the name
+  $('blSender').value = n && e ? n + ' · ' + e : (n || e);
+  grabBulletin(); save(); renderBulletin();
+});
 
 /* ══════════════ DEMO DATA ══════════════ */
 /* The demo used to be built on top of whatever competition was open: it
@@ -23187,11 +23249,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "13 Dec 08:47 · 2eee301". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 09:05 · a03629e". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '13 Dec 08:47 · 2eee301';
+const BUILD_RAW = '13 Dec 09:05 · a03629e';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
