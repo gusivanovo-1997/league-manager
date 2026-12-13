@@ -2094,10 +2094,19 @@ td.num .gboot,th .gboot{margin:0}
    unattributed-goal button carries, so a referee scanning a squad finds it
    by its shape. */
 .btn.gball{display:inline-flex;align-items:center;justify-content:center;padding:3px 9px}
-.btn.skb{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;background:rgba(124,92,255,.14);border-color:rgba(124,92,255,.45)}
-.btn.skb span{font-size:.92em}
-.pill.skp{background:rgba(124,92,255,.18);color:#c9bcff;border-color:rgba(124,92,255,.45)}
-@media (max-width:640px){.btn.skb span{display:none}
+/* Special plays: a small dark tile with Gus's gold picture in it and a gold
+   light behind, so it reads as the special button, not one more control. */
+.btn.skb{position:relative;box-sizing:border-box;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:2px;
+  background:#120e08;border:1px solid rgba(255,200,90,.7);border-radius:9px;
+  box-shadow:0 0 7px 1px rgba(255,190,60,.55),0 0 16px 3px rgba(255,170,40,.22);transition:box-shadow .15s,transform .1s}
+.btn.skb:hover:not(:disabled){background:#120e08;box-shadow:0 0 10px 2px rgba(255,200,70,.8),0 0 22px 5px rgba(255,170,40,.35)}
+.btn.skb:active{transform:scale(.93)}
+#liveBody.bcast .btn.skb{opacity:1}
+.btn.skb .skimg{width:28px;height:28px;border-radius:6px;display:block}
+.skimg.sm{width:16px;height:16px;border-radius:4px;vertical-align:-3px;margin-right:3px;box-shadow:0 0 4px rgba(255,190,60,.6)}
+.pill.skp{display:inline-flex;align-items:center;background:rgba(255,190,60,.12);color:#ffd77a;border-color:rgba(255,190,60,.5)}
+:root[data-theme="light"] .btn.skb{background:#120e08}
+@media (max-width:640px){
   /* three more buttons do not fit beside a name on a phone: the name keeps the first line, the buttons take the next */
   .plyrbtn.sk{flex-wrap:wrap;row-gap:6px}.plyrbtn.sk .nm{flex:1 1 calc(100% - 90px)}}
 .btn.gball svg{width:1.55em;height:1.55em;display:block;flex:0 0 auto;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
@@ -2592,7 +2601,7 @@ tspan.gstar{fill:var(--gold)}
 .btn.ast{background:rgba(142,197,255,.14);border-color:rgba(142,197,255,.45);color:#cfe4ff}
 .btn.ast:hover:not(:disabled){border-color:#8ec5ff}
 :root[data-theme="light"] .pill.astp{color:#1d5fa8;border-color:rgba(29,95,168,.4);background:rgba(29,95,168,.08)}
-:root[data-theme="light"] .pill.skp{color:#5b3fd1;border-color:rgba(91,63,209,.4);background:rgba(91,63,209,.08)}
+:root[data-theme="light"] .pill.skp{color:#8a5a00;border-color:rgba(176,120,0,.45);background:rgba(255,190,60,.14)}
 :root[data-theme="light"] .btn.ast{color:#17518f}
 /* the two arrows: blue, because moving somebody is neither a warning nor a
    score, and the only other coloured buttons on that row are both */
@@ -4870,10 +4879,28 @@ const assistOn = () => !!(DB.season && DB.season.assists) && bootOn() && !simple
    are never shown as points anywhere. They ride with the MVP and the named
    goals: with either off there is no MVP for them to count towards. */
 const skillOn = () => !!(DB.season && DB.season.skills) && mvpOn() && bootOn() && !simpleComp();
+/* Gus's three pictures, cut square round the play and shrunk to 72 px on a
+   dark ground (the dribble came on white): the button, the count beside a
+   name and the Match log all wear them. */
+const SKILL_IMG = {
+drib:'data:image/jpeg;base64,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',
+tack:'data:image/jpeg;base64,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',
+save:'data:image/jpeg;base64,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' };
+const skImg = (k, cls) => '<img class="' + (cls || 'skimg') + '" src="' + SKILL_IMG[k] + '" alt="">';
 const SKILLS = {
-  drib: { ico: '\u2728', word: 'Dribble', log: 'DRIBBLE', tip: 'Great dribble / skill' },
-  tack: { ico: '\ud83d\udee1\ufe0f', word: 'Tackle', log: 'TACKLE', tip: 'Great tackle / interception / defending' },
-  save: { ico: '\ud83e\udde4', word: 'Save', log: 'SAVE', tip: 'Goalkeeper special — a great save' } };
+  drib: { word: 'Dribble', log: 'DRIBBLE', tip: 'Great dribble / skill' },
+  tack: { word: 'Tackle', log: 'TACKLE', tip: 'Great tackle / interception / defending' },
+  save: { word: 'Save', log: 'SAVE', tip: 'Goalkeeper special — a great save', gk: true } };
+Object.keys(SKILLS).forEach(k => { SKILLS[k].ico = skImg(k); });
+/* The keeper's save is offered to keepers only (Gus): a squad player whose
+   position is GK (or the old keeper tick); a guest is a keeper if their own
+   squad, on any side, says so. Everybody, keepers included, gets the other
+   two. A save already logged against somebody still counts and still shows. */
+const keeperOf = (pid, pl) => {
+  if (pl) return posOf(pl) === 'GK';
+  return (DB.teams || []).some(t => (t.players || []).some(x => x.personId === pid && posOf(x) === 'GK')); };
+const skillBtns = (which, pid, pl) => Object.keys(SKILLS).filter(k => !SKILLS[k].gk || keeperOf(pid, pl))
+  .map(k => '<button class="btn sm skb skb-' + k + '" data-ev="' + k + '|' + which + '|' + pid + '" aria-label="' + SKILLS[k].tip + '" data-tip="' + SKILLS[k].tip + '">' + skImg(k) + '</button>').join('');
 const isSkill = t => !!SKILLS[t];
 /* THE GOLDEN BOOT NEEDS SOMEBODY TO GIVE IT TO. A simple competition has
    nobody registered and every goal belongs to the team, so a boot can never
@@ -13848,12 +13875,12 @@ function drawLive() {
           (pl.captain ? ' <span class="pill warn">C</span>' : '') +
           (g ? ' <span class="pill ok goalcount">' + BALL + g + '</span>' : '') +
           (skillOn() ? Object.keys(SKILLS).map(k => { const n = (f.events || []).filter(e => e.type === k && e.personId === pl.personId).length;
-            return n ? ' <span class="pill skp">' + SKILLS[k].ico + n + '</span>' : ''; }).join('') : '') +
+            return n ? ' <span class="pill skp">' + skImg(k, 'skimg sm') + n + '</span>' : ''; }).join('') : '') +
           (y ? ' <span class="pill warn">' + y + 'Y</span>' : '') + (r ? ' <span class="pill bad">R</span>' : '') + availPill(pl.personId) + '</span>' +
           (locked ? '' :
           '<button class="btn sm ok gball" data-ev="goal|' + which + '|' + pl.personId + '" aria-label="Goal" data-tip="Goal">' + BALL_MINI + '</button>' +
           (assistOn() ? '<button class="btn sm ast" data-ev="assist|' + which + '|' + pl.personId + '">Assist</button>' : '') +
-          (skillOn() ? Object.keys(SKILLS).map(k => '<button class="btn sm skb skb-' + k + '" data-ev="' + k + '|' + which + '|' + pl.personId + '" aria-label="' + SKILLS[k].tip + '" data-tip="' + SKILLS[k].tip + '">' + SKILLS[k].ico + '<span>' + SKILLS[k].word + '</span></button>').join('') : '') +
+          (skillOn() ? skillBtns(which, pl.personId, pl) : '') +
           (cardsOn() ? '<button class="btn sm" style="background:rgba(255,210,77,.15);border-color:rgba(255,210,77,.5)" data-ev="yellow|' + which + '|' + pl.personId + '">YC</button>' +
           '<button class="btn sm bad" data-ev="red|' + which + '|' + pl.personId + '">RC</button>' : '') +
           '<button class="btn sm injb" data-ev="injury|' + which + '|' + pl.personId + '" aria-label="Injured" data-tip="Injured">' + INJ_ICON + '</button>' +
@@ -13869,7 +13896,7 @@ function drawLive() {
           (locked ? '' :
           '<button class="btn sm ok gball" data-ev="goal|' + which + '|' + pid + '" aria-label="Goal" data-tip="Goal">' + BALL_MINI + '</button>' +
           (assistOn() ? '<button class="btn sm ast" data-ev="assist|' + which + '|' + pid + '">Assist</button>' : '') +
-          (skillOn() ? Object.keys(SKILLS).map(k => '<button class="btn sm skb skb-' + k + '" data-ev="' + k + '|' + which + '|' + pid + '" aria-label="' + SKILLS[k].tip + '" data-tip="' + SKILLS[k].tip + '">' + SKILLS[k].ico + '<span>' + SKILLS[k].word + '</span></button>').join('') : '') +
+          (skillOn() ? skillBtns(which, pid, null) : '') +
           (cardsOn() ? '<button class="btn sm" style="background:rgba(255,210,77,.15);border-color:rgba(255,210,77,.5)" data-ev="yellow|' + which + '|' + pid + '">YC</button>' +
           '<button class="btn sm bad" data-ev="red|' + which + '|' + pid + '">RC</button>' : '')) + '</div>';
       }).join('') +
@@ -13994,7 +14021,7 @@ function drawLive() {
               '<span class="pill ' + (e.type === 'goal' ? 'ok' : e.type === 'own' ? 'ok' : e.type === 'assist' ? 'astp' : e.type === 'yellow' ? 'warn' :
                 e.type === 'red' ? 'bad' : e.type === 'injury' ? 'injp' : isSkill(e.type) ? 'skp' : '') + '">' +
               ({ goal: 'GOAL', own: 'OWN GOAL', assist: 'ASSIST', yellow: 'YELLOW', red: 'RED', injury: INJ_ICON + ' INJURY' }[e.type] ||
-                (isSkill(e.type) ? SKILLS[e.type].ico + ' ' + SKILLS[e.type].log : e.type)) + '</span>' +
+                (isSkill(e.type) ? skImg(e.type, 'skimg sm') + SKILLS[e.type].log : e.type)) + '</span>' +
               '<span class="evnm">' + esc(e.personId ? liveName(f, e.personId) : 'Unattributed') + '</span>' +
               (f.status !== 'final' || isMgr() ? '<button class="btn sm bad" data-evdel="' + e.id + '">×</button>' : '') +
               '</div>').join('') : '<div class="evnone">—</div>') + '</div>';
@@ -23580,11 +23607,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "13 Dec 21:30 · 34e83d0". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 22:07 · 6247d86". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '13 Dec 21:30 · 34e83d0';
+const BUILD_RAW = '13 Dec 22:07 · 6247d86';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
