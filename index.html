@@ -2424,7 +2424,10 @@ tspan.gstar{fill:var(--gold)}
 .plsortl{display:inline-flex;align-items:center;gap:8px;color:var(--dim);font-size:calc(11px * var(--fs));letter-spacing:.5px;text-transform:uppercase;white-space:nowrap}
 .plsortl select{width:auto;min-width:150px;text-transform:none;letter-spacing:0}
 .pltbl th[data-sort]{cursor:pointer;user-select:none}
-.pltms{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 12px}
+.pltbs{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 12px}
+.plcup{display:inline-flex;align-items:center;gap:.35em;white-space:nowrap;font-weight:800}
+.plcup .chb{margin:0;width:1.35em;height:1.35em;vertical-align:0}
+.stat .v .chb{margin:0 .3em 0 0;vertical-align:-.15em}
 .pltb{display:inline-flex;align-items:center;gap:7px;cursor:pointer;font:inherit;font-size:calc(13px * var(--fs));font-weight:600;
   color:var(--text);background:var(--chip);border:1px solid var(--chipline);border-radius:999px;padding:6px 13px}
 .pltb.on{border-color:var(--accent);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
@@ -2882,7 +2885,7 @@ tspan.gstar{fill:var(--gold)}
   <!-- ══════════════ PLAYERS ══════════════ -->
   <section class="view" data-view="players">
     <div class="card" id="plFilters">
-      <div class="pltms" id="plTeamBtns"></div>
+      <div class="pltbs" id="plTeamBtns"></div>
       <div class="row">
         <select id="plTeam" style="max-width:240px" aria-label="Team"></select>
         <input id="plSearch" placeholder="Search by name" style="max-width:260px" aria-label="Search by name">
@@ -9955,7 +9958,11 @@ const seasonTeam = (s, tid) => {
   return { id: tid, name: t ? t.name : (o.name || '—'), colour: (t && t.colour) || o.colour || '#8a8279', here: !!t };
 };
 const teamChip = (s, tid) => { const t = seasonTeam(s, tid); return (t.here ? crest(tid, 'sm') : '<i class="dot" style="background:' + esc(t.colour) + '"></i>') + '<span>' + esc(t.name) + '</span>'; };
-const titleStars = c => (c.C ? '<span class="gstar gtc" data-tip="' + esc(plural(c.C, 'championship')) + '">' + CROWN_SVG + '<b>' + c.C + '</b></span>' : '') +
+/* A player's titles, where titles are counted (the Titles column and tile):
+   the trophy a champion team wears, then how many. Never beside the name
+   itself — Gus wants the names clean, the honours in their own places. */
+const CUP_MARK = '<i class="chb">' + TROPHY_SVG + '</i>';
+const titleStars = c => (c.C ? '<span class="plcup" data-nostar data-tip="' + esc(plural(c.C, 'championship')) + '">' + CUP_MARK + c.C + '</span>' : '') +
   (c.S ? ' <span class="plsv" data-tip="' + esc(plural(c.S, 'Silver Cup')) + '">🥈' + (c.S > 1 ? '×' + c.S : '') + '</span>' : '');
 
 let plSel = null;                          // the player open on the Players tab, or null for everyone
@@ -10185,7 +10192,7 @@ function playerProfileHtml(c, pub) {
             '<i class="plcam" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2.5 5.5h2.2l1.1-1.6h4.4l1.1 1.6h2.2v7H2.5Z"/><circle cx="8" cy="8.8" r="2.3"/></svg></i></button>' +
           (photoOf(c.pid) ? '<button class="btn sm" id="plPhotoDel">Remove photo</button>' : '')
         : avatar(c, 'big')) + '</div>' +
-      '<div style="flex:1 1 220px;min-width:0"><h2 class="plname">' + esc(c.n) + titleStars(c) + bootMark(c.pid) + '</h2>' +
+      '<div style="flex:1 1 220px;min-width:0"><h2 class="plname">' + esc(c.n) + '</h2>' +
         '<div class="row" style="gap:6px;margin-top:6px">' +
           (c.now ? '<span class="pill pltm">' + crest(c.now.id, 'sm') + esc(c.now.name) + champMark(c.now.id) + '</span>' : '<span class="pill">not in a team</span>') +
           (pl && pl.number ? '<span class="pill">#' + esc(pl.number) + '</span>' : '') +
@@ -10202,7 +10209,7 @@ function playerProfileHtml(c, pub) {
       tile('Hat-tricks', c.H, c.H ? 'three or more in a match' : 'none yet') +
       (mvpOn() ? tile('MVP', (c.M || c.RM ? MVP_ICON : '') + c.M, c.RM ? plural(c.RM, 'round') + ' as MVP of the round' : 'match MVP awards') : '') +
       tile('Cards', c.Y + ' / ' + c.R, 'yellow / red') +
-      tile('Titles', c.C, c.S ? plural(c.S, 'Silver Cup') : c.C ? 'championships' : 'no title yet') +
+      tile('Titles', (c.C ? CUP_MARK : '') + c.C, c.S ? plural(c.S, 'Silver Cup') : c.C ? 'championships' : 'no title yet') +
       /* The three awards of a competition, each counted off the roll of
          honour and each only where the competition counts it: the Golden
          Boot, the most assists, and the player of the competition — the
@@ -10233,7 +10240,7 @@ function playerProfileHtml(c, pub) {
       (assistOn() ? '<td class="num">' + (+r.A || '') + '</td>' : '') +
       '<td class="num">' + (+r.H || '') + '</td>' + (mvpOn() ? '<td class="num">' + (+r.M || '') + '</td>' : '') +
       (cardsOn() ? '<td class="num">' + (+r.Y || '') + '</td><td class="num">' + (+r.R || '') + '</td>' : '') +
-      '<td>' + (r.C ? '<span class="gstar gtc" style="margin:0" data-tip="Champions">' + CROWN_SVG + '</span>' : '') + (r.S ? ' <span class="plsv" data-tip="Silver Cup">🥈</span>' : '') + '</td>' +
+      '<td>' + (r.C ? '<span class="plcup" data-nostar data-tip="Champions">' + CUP_MARK + (r.C > 1 ? r.C : '') + '</span>' : '') + (r.S ? ' <span class="plsv" data-tip="Silver Cup">🥈</span>' : '') + '</td>' +
       (staff ? '<td style="text-align:right;white-space:nowrap">' + (s.other
         /* Another competition on this machine. Its numbers are corrected
            there, so Edit goes there; × takes the whole competition out of
@@ -19223,7 +19230,11 @@ const PUB_PLFIND_CSS =
     'padding:9px 12px;font:inherit;font-size:14px;min-width:0}' +
   '.plfind input{flex:1 1 14em}.plfind select{flex:0 1 auto}' +
   '.plfind input:focus,.plfind select:focus{outline:none;border-color:var(--acc)}' +
-  '.plcount{font-size:12px;color:var(--dim);margin:0 0 8px}';
+  '.plcount{font-size:12px;color:var(--dim);margin:0 0 8px}' +
+  '.plcup{display:inline-flex;align-items:center;gap:.35em;white-space:nowrap;font-weight:800;color:#f2cc4d}' +
+  '.chb{display:inline-grid;place-items:center;width:1.3em;height:1.3em;border-radius:50%;vertical-align:-.25em;' +
+    'background:radial-gradient(circle at 33% 26%,#fff6cc 2%,#f5d264 38%,#c8921a 72%,#8a5a00 100%)}.chb svg{width:66%;height:66%;display:block;fill:#5c3a00}' +
+  '.prof .stat .chb{margin:0 .3em 0 0}';
 /* A player's own page, on the players' page: the tool's profile, drawn in
    the page's colours. Everything is under .prof so none of it reaches the
    rest of the page. */
@@ -20396,7 +20407,7 @@ function publicPageHtml() {
         (withA ? '<td class="n">' + (c.A || '') + '</td>' : '') +
         '<td class="n dim hs">' + (c.H || '') + '</td>' + (mvpOn() ? '<td class="n dim">' + (c.M || '') + '</td>' : '') +
         (cardsOn() ? '<td class="n dim hs">' + (c.Y || '') + '</td><td class="n dim hs">' + (c.R || '') + '</td>' : '') +
-        '<td style="color:#f2cc4d;white-space:nowrap">' + (c.C ? stars(c.C) : '') + '</td></tr>').join('') +
+        '<td>' + (c.C ? '<span class="plcup" title="' + plural(c.C, 'championship') + '">' + CUP_MARK + c.C + '</span>' : '') + '</td></tr>').join('') +
       '</table></div>' + foldBtn('pl', rows.length) +
       '<div class="note">' + plural(rows.length, 'player') + ' on record. Games, goals' +
         (withA ? ', assists' : '') + ' and awards are every season the league has kept, not only this one. Tap a name for the player\'s own page.</div></div></div>' + profs;
@@ -23439,11 +23450,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "13 Dec 10:29 · abc40b3". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 10:42 · d588e69". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '13 Dec 10:29 · abc40b3';
+const BUILD_RAW = '13 Dec 10:42 · d588e69';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
