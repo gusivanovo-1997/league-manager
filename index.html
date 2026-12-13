@@ -4024,6 +4024,7 @@ function save() {
       return false;
     }
     if (typeof stampEdits === 'function') stampEdits();   // mark what changed, before it is written down
+    liveHonC = null;                                       // a result changed: the awards are worked out again
     const raw = JSON.stringify(ROOT);
     localStorage.setItem(KEY, raw); lastRaw = raw; unsaved = false;
     pubSoon();
@@ -9977,10 +9978,38 @@ function honoursOf(pid, key) {
   const p = person(pid);
   const me = p ? fullName(p).trim().toLowerCase() : '';
   if (!me) return 0;
-  return (DB.honours || []).filter(hh => String(hh[key] || '')
+  const names = v => String(v || '')
     .replace(/\s*\([^()]*\)\s*$/, '')               // the tally at the end — "(12)", "(3 awards)" — is not a name
-    .split(/\s*&\s*|\s*,\s*/)
-    .some(nm => nm.trim().toLowerCase() === me)).length;
+    .split(/\s*&\s*|\s*,\s*/);
+  const has = v => names(v).some(nm => nm.trim().toLowerCase() === me);
+  /* The competition being run here, once it is over, counts from its own
+     results wherever its record on the roll says nothing: a record written
+     before that column was kept (Goodlife's, with Declan and Gustavo Ivanovo
+     level as player of the competition and a blank where they belong), or no
+     record pressed at all yet. A name written on the record wins — it may
+     have been put right by hand — and it is never counted twice. */
+  const now = honourNow();
+  const cur = now && String(now[key] || '').trim() ? now[key] : liveHonour(key);
+  return (DB.honours || []).filter(hh => hh !== now && has(hh[key])).length + (has(cur) ? 1 : 0);
+}
+// who the finished competition gives each award to, as recordHonour would write it
+var liveHonC = null;
+function liveHonour(key) {
+  /* the players' page asks this for every player in a row: worked out once a
+     moment, not once a player */
+  if (!liveHonC || liveHonC.db !== DB || Date.now() - liveHonC.t > 1500) {
+    const done = !isSeries() && !!seasonPhase().champion, v = {};
+    if (done) {
+      const boots = bootShown() ? bootHolders(scorerTable().filter(r => r.personId)) : [];
+      const asts = astShown() ? astHolders(assistTable()) : [];
+      const m = mvpOn() ? mvpBest() : null;
+      v.topScorer = boots.map(r => r.name).join(' & ');
+      v.topAssist = asts.map(r => r.name).join(' & ');
+      v.mvp = m && m.n > 0 ? m.who.join(' & ') : '';
+    }
+    liveHonC = { db: DB, t: Date.now(), v };
+  }
+  return liveHonC.v[key] || '';
 }
 const bootsOf = pid => honoursOf(pid, 'topScorer');
 // the same roll read for the other two: player of the competition, and the most assists
@@ -23353,11 +23382,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "13 Dec 10:05 · a9d77bd". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 10:13 · 9f9467a". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '13 Dec 10:05 · a9d77bd';
+const BUILD_RAW = '13 Dec 10:13 · 9f9467a';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
