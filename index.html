@@ -9973,16 +9973,20 @@ document.addEventListener('click', e => {
    joined when a season was shared — because that is what a roll of honour
    is, so the names are taken back out of it rather than kept twice and
    allowed to disagree. A shared boot counts for everyone who shared it. */
-function bootsOf(pid) {
+function honoursOf(pid, key) {
   const p = person(pid);
   const me = p ? fullName(p).trim().toLowerCase() : '';
   if (!me) return 0;
-  return (DB.honours || []).filter(hh => String(hh.topScorer || '')
-    .replace(/\s*\(\s*\d+\s*\)\s*$/, '')            // the tally at the end is not a name
+  return (DB.honours || []).filter(hh => String(hh[key] || '')
+    .replace(/\s*\([^()]*\)\s*$/, '')               // the tally at the end — "(12)", "(3 awards)" — is not a name
     .split(/\s*&\s*|\s*,\s*/)
     .some(nm => nm.trim().toLowerCase() === me)).length;
 }
-const bootMark = pid => { const n = bootsOf(pid);
+const bootsOf = pid => honoursOf(pid, 'topScorer');
+// the same roll read for the other two: player of the competition, and the most assists
+const ballsOf = pid => honoursOf(pid, 'mvp');
+const astCrownsOf = pid => honoursOf(pid, 'topAssist');
+const bootMark = pid => { const n = bootOn() ? bootsOf(pid) : 0;
   return n ? '<span class="gboots" data-nostar data-tip="' + plural(n, 'Golden Boot') + '">' + BOOT_ICON +
     (n > 1 ? '<b>' + n + '</b>' : '') + '</span>' : ''; };
 
@@ -10122,13 +10126,21 @@ function playerProfileHtml(c, pub) {
     '<div class="grid g4" style="margin-bottom:14px">' +
       tile('Games', c.P, plural(c.rows.length, 'season') + ' of all time') +
       tile('Goals', c.G, per + ' per game') +
-      (assistOn() || c.A ? tile('Assists', (assistOn() && astHolders(assistTable()).some(r => r.personId === c.pid) ? AST_ICON : '') + c.A, c.A ? 'the pass before the goal' : 'none yet') : '') +
+      (assistOn() ? tile('Assists', (assistOn() && astHolders(assistTable()).some(r => r.personId === c.pid) ? AST_ICON : '') + c.A, c.A ? 'the pass before the goal' : 'none yet') : '') +
       tile('Hat-tricks', c.H, c.H ? 'three or more in a match' : 'none yet') +
       (mvpOn() ? tile('MVP', (c.M || c.RM ? MVP_ICON : '') + c.M, c.RM ? plural(c.RM, 'round') + ' as MVP of the round' : 'match MVP awards') : '') +
       tile('Cards', c.Y + ' / ' + c.R, 'yellow / red') +
       tile('Titles', c.C, c.S ? plural(c.S, 'Silver Cup') : c.C ? 'championships' : 'no title yet') +
-      ((n) => tile('Golden Boots', (n ? BOOT_ICON : '') + n,
-        n ? 'top scorer of ' + plural(n, 'season') : 'never the top scorer'))(bootsOf(c.pid)) +
+      /* The three awards of a competition, each counted off the roll of
+         honour and each only where the competition counts it: the Golden
+         Boot, the most assists, and the player of the competition — the
+         golden ball on diamonds, never the blue trophy of a match or round. */
+      (bootOn() ? ((n) => tile('Golden Boots', (n ? BOOT_ICON : '') + n,
+        n ? 'top scorer of ' + plural(n, 'competition') : 'never the top scorer'))(bootsOf(c.pid)) : '') +
+      (assistOn() ? ((n) => tile('Top assists', (n ? AST_ICON.replace('Most assists', 'Top assists of the competition') : '') + n,
+        n ? 'most assists in ' + plural(n, 'competition') : 'never the most assists'))(astCrownsOf(c.pid)) : '') +
+      (mvpOn() ? ((n) => tile('Golden Balls', (n ? MVP_COMP_ICON : '') + n,
+        n ? 'player of the competition' + (n > 1 ? ' ' + n + ' times' : '') : 'never player of the competition'))(ballsOf(c.pid)) : '') +
       ((now, before) => tile('Earlier comps', before, plural(before, 'game') + ' before this season') +
         // nights turned up to × the fee, not games played: a rachão night
         // can be ten games and is still one fee
@@ -10138,7 +10150,7 @@ function playerProfileHtml(c, pub) {
   // season by season, newest first: a move between teams shows as two crests
   const key = x => x.s.live ? 'live:' : x.s.manual ? 'man:' + x.s.id : 'rec:' + x.s.id;
   html += '<div class="card"><h3>Season by season</h3>' + (c.rows.length ? '<div class="tbl-wrap"><table class="plcar"><tr><th>Season</th><th>Team</th>' +
-    '<th class="num">Games</th><th class="num">Goals</th>' + (assistOn() || c.A ? '<th class="num">A</th>' : '') +
+    '<th class="num">Games</th><th class="num">Goals</th>' + (assistOn() ? '<th class="num">A</th>' : '') +
     '<th class="num">HT</th>' + (mvpOn() ? '<th class="num">MVP</th>' : '') + (cardsOn() ? '<th class="num">YC</th><th class="num">RC</th>' : '') + '<th></th>' + (staff ? '<th></th>' : '') + '</tr>' +
     c.rows.slice().reverse().map(x => { const s = x.s, r = x.r;
       return '<tr><td><b>' + esc(s.title) + '</b>' + (s.live ? ' <span class="pill acc">now</span>' : '') +
@@ -10146,7 +10158,7 @@ function playerProfileHtml(c, pub) {
         (s.other ? ' <span class="pill" data-tip="Played in another competition — corrected there">' + esc(s.other) + '</span>' : '') + '</td>' +
       '<td class="pltms">' + ((r.t || []).length ? r.t.map(id => teamChip(s, id)).join('<span class="muted"> → </span>') : '<span class="muted">—</span>') + '</td>' +
       '<td class="num">' + (+r.P || 0) + '</td><td class="num"><b>' + (+r.G || 0) + '</b></td>' +
-      (assistOn() || c.A ? '<td class="num">' + (+r.A || '') + '</td>' : '') +
+      (assistOn() ? '<td class="num">' + (+r.A || '') + '</td>' : '') +
       '<td class="num">' + (+r.H || '') + '</td>' + (mvpOn() ? '<td class="num">' + (+r.M || '') + '</td>' : '') +
       (cardsOn() ? '<td class="num">' + (+r.Y || '') + '</td><td class="num">' + (+r.R || '') + '</td>' : '') +
       '<td>' + (r.C ? '<span class="gstar gtc" style="margin:0" data-tip="Champions">' + CROWN_SVG + '</span>' : '') + (r.S ? ' <span class="plsv" data-tip="Silver Cup">🥈</span>' : '') + '</td>' +
@@ -23341,11 +23353,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "13 Dec 09:55 · 6a61291". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 10:05 · a9d77bd". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '13 Dec 09:55 · 6a61291';
+const BUILD_RAW = '13 Dec 10:05 · a9d77bd';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
