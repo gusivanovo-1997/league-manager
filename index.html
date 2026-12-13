@@ -9992,24 +9992,38 @@ function honoursOf(pid, key) {
   const cur = now && String(now[key] || '').trim() ? now[key] : liveHonour(key);
   return (DB.honours || []).filter(hh => hh !== now && has(hh[key])).length + (has(cur) ? 1 : 0);
 }
-// who the finished competition gives each award to, as recordHonour would write it
+/* Who the competition gives its three awards to, written exactly as the roll
+   of honour writes them — "Name & Name (12)". recordHonour stores this; the
+   profile and both honours tables read it where a record is blank. Nothing
+   until the competition has a champion, and never for a King of the Court. */
+function honourAwards() {
+  const v = { topScorer: '', topAssist: '', mvp: '' };
+  if (isSeries() || !seasonPhase().champion) return v;
+  const boots = bootShown() ? bootHolders(scorerTable().filter(r => r.personId)) : [];   // named players only, never "Unattributed"
+  const asts = astShown() ? astHolders(assistTable()) : [];
+  const m = mvpOn() ? mvpBest() : null;
+  if (boots.length) v.topScorer = boots.map(r => r.name).join(' & ') + ' (' + boots[0].goals + ')';
+  if (asts.length) v.topAssist = asts.map(r => r.name).join(' & ') + ' (' + asts[0].assists + ')';
+  if (m && m.n > 0) v.mvp = m.who.join(' & ') + ' (' + plural(m.n, 'award') + ')';
+  return v;
+}
 var liveHonC = null;
 function liveHonour(key) {
   /* the players' page asks this for every player in a row: worked out once a
      moment, not once a player */
-  if (!liveHonC || liveHonC.db !== DB || Date.now() - liveHonC.t > 1500) {
-    const done = !isSeries() && !!seasonPhase().champion, v = {};
-    if (done) {
-      const boots = bootShown() ? bootHolders(scorerTable().filter(r => r.personId)) : [];
-      const asts = astShown() ? astHolders(assistTable()) : [];
-      const m = mvpOn() ? mvpBest() : null;
-      v.topScorer = boots.map(r => r.name).join(' & ');
-      v.topAssist = asts.map(r => r.name).join(' & ');
-      v.mvp = m && m.n > 0 ? m.who.join(' & ') : '';
-    }
-    liveHonC = { db: DB, t: Date.now(), v };
-  }
+  if (!liveHonC || liveHonC.db !== DB || Date.now() - liveHonC.t > 1500) liveHonC = { db: DB, t: Date.now(), v: honourAwards() };
   return liveHonC.v[key] || '';
+}
+/* A record as the honours tables show it: this competition's own record has
+   its blank awards filled from its results (a record written before a column
+   was kept — Goodlife's Player of the competition — or before the award was
+   decided). Only what is shown: the record itself is changed by pressing
+   Update roll of honour, or by Edit. */
+function honourView(h) {
+  if (!h || h !== honourNow()) return h;
+  const o = Object.assign({}, h);
+  ['topScorer', 'topAssist', 'mvp'].forEach(k => { if (!String(o[k] || '').trim()) o[k] = liveHonour(k); });
+  return o;
 }
 const bootsOf = pid => honoursOf(pid, 'topScorer');
 // the same roll read for the other two: player of the competition, and the most assists
@@ -15743,17 +15757,13 @@ function recordHonour() {
   const g = ph2.grand || (lastTies.length === 1 ? lastTies[0] : null);
   const runner = pg && pg.second ? pg.second
     : g ? (c === g.homeId ? g.awayId : g.homeId) : ((standings().find(r => r.id !== c) || {}).id || null);
-  const boots = bootShown() ? bootHolders(scorerTable().filter(r => r.personId)) : [];   // named players only, never "Unattributed"
-  /* The assists leader and the MVP of the competition go on the record
-     where the competition counts them (Setup's Assists and Man of the match
-     switches), and nowhere else. */
-  const asts = astShown() ? astHolders(assistTable()) : [];
-  const mvp = mvpOn() ? mvpBest() : null;
+  /* The Golden Boot, the assists leader and the MVP of the competition go
+     on the record where the competition counts them (Setup's switches), and
+     nowhere else — honourAwards(), which the profiles read too. */
+  const aw = honourAwards();
   const rec = { year: DB.season.year, season: seasonTitle(), champion: teamName(c), championId: c,
     runnerUp: runner ? teamName(runner) : '', third: pg && pg.third.length ? pg.third.map(teamName).join(' & ') : '',
-    mvp: mvp ? mvp.who.join(' & ') + ' (' + plural(mvp.n, 'award') + ')' : '',
-    topScorer: boots.length ? boots.map(r => r.name).join(' & ') + ' (' + boots[0].goals + ')' : '',
-    topAssist: asts.length ? asts.map(r => r.name).join(' & ') + ' (' + asts[0].assists + ')' : '' };
+    mvp: aw.mvp, topScorer: aw.topScorer, topAssist: aw.topAssist };
   // one season, one record: pressing it again (or after a corrected final, or once 3rd is decided) updates it
   const ex = honourNow();
   if (ex) Object.assign(ex, rec); else DB.honours.push(Object.assign({ id: uid() }, rec));
@@ -16569,25 +16579,26 @@ function renderHonours() {
      there only where this competition counts them (its Assists and Man of
      the match switches) and somebody is on record with one. There is no
      Notes column any more (Gus: no need for it anywhere). */
-  const anyBoot = list.some(h => (h.topScorer || '').trim());
-  const anyAst = astShown() && list.some(h => (h.topAssist || '').trim());
-  const anyMvp = mvpOn() && list.some(h => (h.mvp || '').trim());
+  const shownH = list.map(honourView);
+  const anyBoot = bootShown() && shownH.some(h => (h.topScorer || '').trim());
+  const anyAst = astShown() && shownH.some(h => (h.topAssist || '').trim());
+  const anyMvp = mvpOn() && shownH.some(h => (h.mvp || '').trim());
   if ($('hnAstF')) $('hnAstF').style.display = astShown() ? '' : 'none';
   if ($('hnMvpF')) $('hnMvpF').style.display = mvpOn() ? '' : 'none';
   const cols = 5 + (anyBoot ? 1 : 0) + (anyAst ? 1 : 0) + (anyMvp ? 1 : 0);
   $('honourTbl').innerHTML = '<tr><th class="num">Year</th><th class="hs">Season</th><th>Champion</th><th class="hs">Runner-up</th><th class="hs">3rd</th>' +
-    (anyBoot ? '<th>Golden Boot</th>' : '') + (anyAst ? '<th>Top assists</th>' : '') + (anyMvp ? '<th>MVP of the competition</th>' : '') +
+    (anyBoot ? '<th>Golden Boot</th>' : '') + (anyAst ? '<th>Top assists</th>' : '') + (anyMvp ? '<th>Golden Ball</th>' : '') +
     '<th></th></tr>' +
-    (list.length ? list.map(h => '<tr><td class="num">' + h.year + '</td><td class="hs">' + esc(h.season) + '</td>' +
+    (list.length ? list.map(h0 => { const h = honourView(h0); return '<tr><td class="num">' + h.year + '</td><td class="hs">' + esc(h.season) + '</td>' +
       '<td>' + ((x => x ? crest(x.id, 'sm') : '')(h.championId ? team(h.championId) : teamForChampion(h.champion))) +
         '<b class="champ">' + esc(h.champion) + '</b><span class="gstar" data-tip="' + esc(h.year + ' champions') + '">★</span>' +
-        (tally[h.id] > 1 ? ' <span class="pill acc">×' + tally[h.id] + '</span>' : '') + (h === cur ? ' ' + CUR : '') + '</td>' +
+        (tally[h.id] > 1 ? ' <span class="pill acc">×' + tally[h.id] + '</span>' : '') + (h0 === cur ? ' ' + CUR : '') + '</td>' +
       '<td class="hs">' + medal(h.runnerUp, 'silver', '🥈') + '</td><td class="hs">' + medal(h.third, 'bronze', '🥉') + '</td>' +
       (anyBoot ? '<td class="small">' + bootLink(h.topScorer) + '</td>' : '') +
-      (anyAst ? '<td class="small">' + esc(h.topAssist || '') + '</td>' : '') +
+      (anyAst ? '<td class="small">' + (h.topAssist ? AST_ICON : '') + esc(h.topAssist || '') + '</td>' : '') +
       (anyMvp ? '<td class="small">' + (h.mvp ? MVP_COMP_ICON : '') + esc(h.mvp || '') + '</td>' : '') +
       (isMgr() ? '<td style="text-align:right"><button class="btn sm" data-hedit="' + h.id + '">Edit</button> ' +
-      '<button class="btn sm bad" data-hdel="' + h.id + '">×</button></td>' : '<td></td>') + '</tr>').join('') +
+      '<button class="btn sm bad" data-hdel="' + h.id + '">×</button></td>' : '<td></td>') + '</tr>'; }).join('') +
       (most.length ? '<tr><td colspan="' + (cols + 1) + '" class="small muted" style="padding-top:12px">Most titles: ' +
         most.slice(0, 3).map(g => esc(g[0].champion) + ' (' + g.length + ')').join(' · ') + '</td></tr>' : '')
       : '<tr><td colspan="' + (cols + 1) + '" class="empty">No records yet. Add past winners from 2023 onwards above.</td></tr>');
@@ -16598,7 +16609,8 @@ function renderHonours() {
     save(); render();
   });
   $('honourTbl').querySelectorAll('[data-hedit]').forEach(b => b.onclick = () => {
-    const h = DB.honours.find(x => x.id === b.dataset.hedit);
+    // this competition's blanks come in filled, as the table shows them, so Save writes them down
+    const h = honourView(DB.honours.find(x => x.id === b.dataset.hedit));
     $('hnYear').value = h.year; $('hnSeason').value = h.season; $('hnChamp').value = h.champion;
     $('hnRunner').value = h.runnerUp || ''; $('hnThird').value = h.third || ''; $('hnScorer').value = h.topScorer || '';
     $('hnMvp').value = h.mvp || ''; $('hnAssist').value = h.topAssist || '';
@@ -20216,8 +20228,9 @@ function publicPageHtml() {
   hl.forEach(x => { const t = champOf(x), k = t ? 't:' + t.id : 'n:' + normTeam(x.champion); (hGroups[k] = hGroups[k] || []).push(x); });
   const most = Object.values(hGroups).sort((a, b) => b.length - a.length || b[0].year - a[0].year);
   const nowCh = '<span class="curch">👑 Current champions</span>';
-  const hasBoot = hl.some(x => (x.topScorer || '').trim()),
-    hasAst = astShown() && hl.some(x => (x.topAssist || '').trim()), hasMvp = mvpOn() && hl.some(x => (x.mvp || '').trim());
+  const hv = hl.map(honourView);                  // this competition's blanks filled from its results
+  const hasBoot = bootShown() && hv.some(x => (x.topScorer || '').trim()),
+    hasAst = astShown() && hv.some(x => (x.topAssist || '').trim()), hasMvp = mvpOn() && hv.some(x => (x.mvp || '').trim());
   const pubMeets = () => {
     const ms = meetings();
     const side = id => dot(id) + esc(teamName(id));
@@ -20243,11 +20256,11 @@ function publicPageHtml() {
        what such a season awards, and its column appears the same way. */
     h2('Roll of honour') + '<div class="tw"><table><tr><th class="n">Year</th><th>Season</th><th>Champion</th>' +
       '<th class="hs">Runner-up</th><th class="hs">3rd</th>' +
-      (hasBoot ? '<th>Golden Boot</th>' : '') + (hasAst ? '<th>Top assists</th>' : '') + (hasMvp ? '<th>MVP of the competition</th>' : '') +
+      (hasBoot ? '<th>Golden Boot</th>' : '') + (hasAst ? '<th>Top assists</th>' : '') + (hasMvp ? '<th>Golden Ball</th>' : '') +
       '</tr>' +
-      hl.map(x => { const t = champOf(x);
+      hl.map(x0 => { const x = honourView(x0), t = champOf(x);
         return '<tr><td class="n">' + esc(x.year) + '</td><td class="sub">' + esc(x.season) + '</td>' +
-          '<td>' + (t ? dot(t.id) : '') + '<b class="gt">' + esc(x.champion) + '</b>' + (x === h0 ? ' ' + nowCh : '') + '</td>' +
+          '<td>' + (t ? dot(t.id) : '') + '<b class="gt">' + esc(x.champion) + '</b>' + (x0 === h0 ? ' ' + nowCh : '') + '</td>' +
           '<td class="hs">' + (x.runnerUp ? '🥈 <b class="st">' + esc(x.runnerUp) + '</b>' : '') + '</td>' +
           '<td class="hs">' + (x.third ? '🥉 <b class="bt3">' + esc(x.third) + '</b>' : '') + '</td>' +
           (hasBoot ? '<td class="sub">' + (x.topScorer ? BOOT_ICON + esc(x.topScorer) : '') + '</td>' : '') +
@@ -23382,11 +23395,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "13 Dec 10:13 · 9f9467a". Nothing
+   the answer, and BUILD came out as the literal "13 Dec 10:19 · 4185273". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '13 Dec 10:13 · 9f9467a';
+const BUILD_RAW = '13 Dec 10:19 · 4185273';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
