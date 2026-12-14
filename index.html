@@ -1817,7 +1817,8 @@ tr[data-res]:hover td,.bx[data-res]:hover,.evrow[data-res]:hover{background:rgba
   filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
 .gboot img{display:block;width:100%;height:100%;object-fit:contain}
 td.num .gboot,th .gboot{margin:0}
-.potc{flex-basis:100%;width:100%;text-align:center;margin-top:14px}.potc .gboot{width:4.6em;height:4.6em;display:block;margin:0 auto 6px}
+.potcs{flex-basis:100%;width:100%;display:flex;flex-wrap:wrap;justify-content:center;gap:14px 28px;margin-top:14px}
+.potc{flex:1 1 120px;max-width:220px;text-align:center}.potc .gboot{width:4.6em;height:4.6em;display:block;margin:0 auto 6px}
 .potc span{display:block;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted)}.potc b{display:block;font-size:1.15em;margin-top:2px}.potc em{font-style:normal;font-size:12px;color:var(--muted)}
 /* dashboard Golden Boot: room for the names, the bars a little to the right */
 #dashScorers .viz-bar{grid-template-columns:minmax(126px,208px) 1fr 40px}
@@ -15942,17 +15943,27 @@ function podiumHtml(p) {
    be put right from the same place. A cup has no podium, only a champion. */
 function paintDashPodium() {
   const card = $('dashPodCard'); if (!card) return;
-  const champ = !leagueOnly() ? seasonPhase().champion : null;
+  /* EVERY COMPETITION WITH A CHAMPION (Gus): a league once its last round is
+     in gets its podium off the table, as a final gets one off the bracket.
+     King of the Court has no champion, so none. */
+  const champ = seasonPhase().champion;
   if (!champ) { card.style.display = 'none'; return; }
   const pods = [podiumOf('gold'), podiumOf('silver')].filter(p => p && (p.metal === 'gold' ? p.first : p.done));
   card.style.display = '';
   $('dashPods').innerHTML = pods.length ? pods.map(podiumHtml).join('')
     : '<div class="podium gold"><div class="phd goldtxt">Champions</div><div class="pwrap"><div class="pcol p1"><div class="pmed">🏆</div>' +
       '<div class="pnm">' + crest(champ, 'pod') + esc(teamName(champ)) + '</div><div class="pstep"><b>1</b></div></div></div></div>';
-  // and the player of the competition, under the podiums: the most MVP awards
+  /* and under the podiums the competition's three awards, side by side, each
+     where Setup has it switched on (Gus): the Golden Boot, the most assists,
+     and the player of the competition (the most MVP awards). Level is shared. */
+  const boots = bootShown() ? bootHolders(scorerTable().filter(r => r.personId)) : [];
+  const asts = astShown() ? astHolders(assistTable()) : [];
   const pc = mvpOn() ? mvpBest() : null;
-  $('dashPods').insertAdjacentHTML('beforeend', pc ? '<div class="potc">' + MVP_COMP_ICON + '<span>Player of the competition</span><b>' +
-    esc(pc.who.join(' & ')) + '</b><em>' + plural(pc.n, 'MVP award') + (pc.who.length > 1 ? ' each' : '') + '</em></div>' : '');
+  const aw = (icon, lbl, who, note) => '<div class="potc">' + icon + '<span>' + lbl + '</span><b>' + esc(who) + '</b><em>' + note + '</em></div>';
+  const awards = (boots.length ? aw(BOOT_ICON, 'Golden Boot', boots.map(r => r.name).join(' & '), plural(boots[0].goals, 'goal') + (boots.length > 1 ? ' each' : '')) : '') +
+    (asts.length ? aw(AST_ICON.replace('Most assists', 'Top assists'), 'Top assists', asts.map(r => r.name).join(' & '), plural(asts[0].assists, 'assist') + (asts.length > 1 ? ' each' : '')) : '') +
+    (pc && pc.n > 0 ? aw(MVP_COMP_ICON, 'Player of the competition', pc.who.join(' & '), plural(pc.n, 'MVP award') + (pc.who.length > 1 ? ' each' : '')) : '');
+  $('dashPods').insertAdjacentHTML('beforeend', awards ? '<div class="potcs">' + awards + '</div>' : '');
   $('dashPodRec').innerHTML = isMgr() ? '<div style="text-align:center"><button class="btn ok sm" style="margin-top:10px" data-rechon>' +
     (honourNow() ? 'Update the roll of honour' : 'Add to roll of honour') + '</button></div>' : '';
   card.querySelectorAll('[data-rechon]').forEach(b => b.onclick = recordHonour);
@@ -18629,6 +18640,19 @@ function bulletinParts() {
     ? (finalsNight.length ? finalsNight : finalsDone)
     : ph.reg.filter(f => f.status === 'final' && (f.round === ph.lastPlayedRound ||
         (ph.nextRound > ph.lastPlayedRound && f.round === ph.nextRound) || (f.round < ph.lastPlayedRound && lastNight && (f.date || '') >= lastNight)));
+  /* A COMPETITION PLAYED IN ONE DAY (Gus): the latest results are the day's,
+     every game confirmed so far (the page shows the newest five and folds
+     the rest). Its MVP of the round is the round of the game confirmed last
+     — Round 3 while Round 3 is being played, from the games of it already
+     in — not the whole day, which named one MVP for twenty-six games. */
+  const day1 = singleDay();
+  if (day1) lastFx = games.filter(f => f.status === 'final');
+  const mvpFx = (() => {
+    const fin = lastFx.filter(f => f.status === 'final');
+    if (!day1 || !fin.length) return lastFx;
+    const k = roundKey(fin.slice().sort((a, b) => playOrder(b).localeCompare(playOrder(a)))[0]);
+    return fin.filter(f => roundKey(f) === k);
+  })();
   // once the knockouts are drawn they lead; a regular game still owed follows them
   const on = f => f.status !== 'final' && !isOff(f);          // a called-off match is not "coming up"
   const nextFx = ph.finals.length
@@ -18644,10 +18668,10 @@ function bulletinParts() {
   const boots = bootHolders(scorers);                     // level on goals is level on the award
   const named = boots[0] || null;
   const T = isSeries() ? seriesTally() : null;
-  const rts = roundTopScorer({ fx: lastFx });
+  const rts = roundTopScorer({ fx: mvpFx });
   // goals (and assists, where they are being sent), then the match they came in: a round, or which final
   const mvpNote = (m, ast) => mvpGoals(ast ? m : Object.assign({}, m, { assists: 0 })) + ' — ' +
-    [...new Set(m.ids.map(id => { const f = lastFx.find(x => (x.events || []).some(e => !e.adj && e.type === 'goal' && e.personId === id));
+    [...new Set(m.ids.map(id => { const f = mvpFx.find(x => (x.events || []).some(e => !e.adj && e.type === 'goal' && e.personId === id));
       return f ? fxRoundName(f) : lastTitle.replace(/ results$/, ''); }))].join(' & ');
   const snapshot = [
     // [label, value, note, the team whose badge goes with it]
@@ -18705,7 +18729,7 @@ function bulletinParts() {
      and the MVP of the round still read "2 goals · 1 assist" (Gus). */
   const mailSnap = snapshot.filter(s => !(s[0] === 'Golden Boot' && !opt.scorers) && !(s[0] === 'Most assists' && !opt.assists))
     .map(s => s[0] === 'MVP of the round' && !opt.assists && rts ? [s[0], s[1], mvpNote(rts, false)].concat(s.slice(3)) : s);
-  return { ph, st, opt, lastFx, nextFx, lastTitle, nextTitle, scorers, cards, assists, mvps, snapshot, mailSnap, goals, playedCount: played.length,
+  return { ph, st, opt, lastFx, mvpFx, nextFx, lastTitle, nextTitle, scorers, cards, assists, mvps, snapshot, mailSnap, goals, playedCount: played.length,
     headline: headlineFor(ph),
     thanks: ph.mode === 'finals' || ph.mode === 'wrap' ? THANKS[ph.mode] : '',     // not before the semis
     subject: (freshRound(String(DB.bulletin.subject || '').trim(), ph, DB.bulletin.forRound) || subjectFor(ph)),
@@ -19015,7 +19039,7 @@ function emailHtmlRaw(d, ball, crests) {
     const reg = d.lastFx.filter(f => f.stage === 'regular').slice().sort(late),
       kos = d.lastFx.filter(f => f.stage !== 'regular').sort(koSort);
     A.push(H2k(esc(d.lastTitle), d.lastFx));
-    const rm = roundTopScorer({ fx: d.lastFx });
+    const rm = roundTopScorer({ fx: d.mvpFx || d.lastFx });
     if (rm) A.push('<table role="presentation" cellpadding="0" cellspacing="0" border="0" ' +
       'style="margin:2px auto 12px;border-collapse:separate"><tr>' +
       '<td style="background:#fff7e6;border:2px solid #e9a100;border-radius:' + (rm.ids.length > 2 ? '20px' : '999px') + ';padding:9px 20px;text-align:center;' +
@@ -20232,7 +20256,7 @@ function publicPageHtml() {
      The rows that are folded away are kept IN the table rather than left
      out of it: the numbering is the real numbering, and opening it is a
      tap rather than a trip back to the web app. */
-  const TOPN = 10;
+  const TOPN = 10, LASTN = 5;
   const foldRow = (key, i) => i < TOPN ? '' : ' class="xtra" data-x="' + key + '" hidden';
   const foldBtn = (key, n) => n <= TOPN ? '' :
     '<button type="button" class="moreb" data-more="' + key + '" data-all="' + n + '">Show all ' + n + '</button>';
@@ -20298,8 +20322,14 @@ function publicPageHtml() {
        played, then what is coming, both above the table and the Golden
        Boot. Nothing coming (the season over) is simply no heading. A rachão
        keeps its own last three games further down. */
-    (!isSeries() && d.lastFx && d.lastFx.length
-      ? h2(esc(d.lastTitle), d.lastFx) + grid(d.lastFx.slice().sort(order), false, true) : '') +
+    /* THE NEWEST FIVE, AND THE REST FOLDED (Gus): a competition played in one
+       day has twenty-odd results by the evening, and the front page is not
+       the Results tab. The latest confirmed first; Show all opens the rest. */
+    (!isSeries() && d.lastFx && d.lastFx.length ? (() => {
+      const L = d.lastFx.slice().sort((a, b) => ((b.date || '') + playOrder(b)).localeCompare((a.date || '') + playOrder(a)) || order(b, a));
+      return h2(esc(d.lastTitle), d.lastFx) + grid(L.slice(0, LASTN), false, true) +
+        (L.length > LASTN ? '<div data-x="last" hidden>' + grid(L.slice(LASTN), false, true) + '</div>' +
+          '<button type="button" class="moreb" data-more="last" data-all="' + L.length + '" data-less="Show the latest ' + LASTN + '">Show all ' + L.length + ' results</button>' : ''); })() : '') +
     (nextFx.length ? h2(esc(d.nextTitle), nextFx) + grid(nextFx.slice().sort(order), false, true) : '') +
     /* The knockout, newest round first, straight under what is on next. */
     (koTop ? koRows(true) : '') +
@@ -20690,7 +20720,7 @@ function pubClient() {
       var k = bs[i].getAttribute('data-more'), on = !!shown[k];
       var rows = document.querySelectorAll('[data-x="' + k + '"]');
       for (j = 0; j < rows.length; j++) rows[j].hidden = !on;
-      bs[i].textContent = on ? 'Show the top 10' : 'Show all ' + (bs[i].getAttribute('data-all') || '');
+      bs[i].textContent = on ? (bs[i].getAttribute('data-less') || 'Show the top 10') : 'Show all ' + (bs[i].getAttribute('data-all') || '') + (k === 'last' ? ' results' : '');
     }
   }
   /* THE PLAYERS' SEARCH. Held here like the folded lists, for the same
@@ -23652,11 +23682,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "14 Dec 00:12 · 4505e1f". Nothing
+   the answer, and BUILD came out as the literal "14 Dec 22:30 · 7c96a9a". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '14 Dec 00:12 · 4505e1f';
+const BUILD_RAW = '14 Dec 22:30 · 7c96a9a';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
