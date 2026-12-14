@@ -7527,7 +7527,10 @@ function dashLadder(st) {
 
 /* one or two things worth knowing that no table shows */
 function seasonShape() {
-  const done = DB.fixtures.filter(f => f.stage === 'regular' && f.status === 'final');
+  /* The same matches as Home's "Matches played": every game of the table and
+     every semi and final once it is played. It used to read the table's games
+     only, so a competition with finals showed fewer matches here than there. */
+  const done = DB.fixtures.filter(f => f.status === 'final' && (f.stage === 'regular' || (f.homeId && f.awayId)));
   if (!done.length) return '<div class="empty">Nothing played yet.</div>';
   let home = 0, away = 0, draw = 0, best = null, wild = null;
   done.forEach(f => {
@@ -23687,11 +23690,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "14 Dec 22:51 · 9150494". Nothing
+   the answer, and BUILD came out as the literal "14 Dec 22:52 · c01acaa". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '14 Dec 22:51 · 9150494';
+const BUILD_RAW = '14 Dec 22:52 · c01acaa';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
