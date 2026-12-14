@@ -819,6 +819,11 @@ input.err,select.err{border-color:var(--bad);box-shadow:0 0 0 3px rgba(255,107,1
    the smaller figure, and an overflow:hidden parent slices the top and the
    bottom off the badge — so here it keeps its full height. */
 .viz-bar-l .crest{margin-top:0;margin-bottom:0}
+/* A long name used to squeeze the trophy beside it to nothing (the picture
+   inside is sized in percent, so it has no width of its own to defend): the
+   badges keep their size and the name gives way, with an ellipsis. */
+.viz-bar-l>*{flex:0 0 auto}
+.viz-bar-l>.plk{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .viz-dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
 .viz-bar-t{display:flex;gap:2px;height:13px;align-items:center}
 .viz-bar-t i{display:block;height:13px;border-radius:0 4px 4px 0;width:0;
@@ -23682,11 +23687,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "14 Dec 22:30 · 7c96a9a". Nothing
+   the answer, and BUILD came out as the literal "14 Dec 22:51 · 9150494". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '14 Dec 22:30 · 7c96a9a';
+const BUILD_RAW = '14 Dec 22:51 · 9150494';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
