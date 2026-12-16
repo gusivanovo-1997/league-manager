@@ -10406,42 +10406,46 @@ function playerProfileHtml(c, pub) {
         '</div></div>' +
       (c.now ? crest(c.now.id, 'res') : '') + '</div></div>' +
     '<div class="grid g4" style="margin-bottom:14px">' +
-      // the games themselves are Total Matches Played, further along (Gus): one count, not two
-      tile('Goals', c.G, per + ' per game') +
-      /* No trophy on the count itself: the assists trophy is for the top
-         assists of a whole competition, and lives on Top assists below. */
-      (assistOn() ? tile('Assists', c.A, c.A ? 'the pass before the goal' : 'none yet') : '') +
-      tile('Hat-tricks', c.H, c.H ? 'three or more in a match' : 'none yet') +
-      (mvpOn() ? tile('MVP of the Match', (c.M ? MVP_ICON : '') + c.M, c.M ? plural(c.M, 'match', 'matches') + ' as MVP' : 'none yet') : '') +
+      /* The order is Gus's: the trophies first, the biggest first — titles,
+         MVP of the Season, Golden Boots, Top assists, MVP of the Round, MVP
+         of the Match — then the counts: goals (and assists), hat-tricks,
+         total matches played, cards. Special plays and the fee follow. One
+         function, so the players' page profile has the same order. */
+      tile('Titles', (c.C ? CUP_MARK : '') + c.C, c.S ? plural(c.S, 'Silver Cup') : c.C ? 'championships' : 'no title yet') +
+      /* The three awards of a competition, each counted off the roll of
+         honour and each only where the competition counts it: the player of
+         the competition — the golden ball on diamonds, never the blue trophy
+         of a match or the gold one of a round — the Golden Boot, the most assists. */
+      (mvpOn() ? ((n) => tile('MVP of the Season', (n ? MVP_COMP_ICON : '') + n,
+        n ? plural(n, 'season') : 'not yet'))(ballsOf(c.pid)) : '') +
+      (bootOn() ? ((n) => tile('Golden Boots', (n ? BOOT_ICON : '') + n,
+        n ? 'top scorer of ' + plural(n, 'competition') : 'never the top scorer'))(bootsOf(c.pid)) : '') +
+      (assistOn() ? ((n) => tile('Top assists', (n ? AST_ICON.replace('Most assists', 'Top assists of the competition') : '') + n,
+        n ? 'most assists in ' + plural(n, 'competition') : 'never the most assists'))(astCrownsOf(c.pid)) : '') +
       // the round's MVP, counted on its own (Gus): every round, a night on King of the Court, each knockout night
       (mvpOn() ? tile('MVP of the Round', (c.RM ? MVP_RND_ICON : '') + (c.RM || 0),
         c.RM ? plural(c.RM, isSeries() ? 'night' : 'round') + ' as MVP' : 'none yet') : '') +
+      (mvpOn() ? tile('MVP of the Match', (c.M ? MVP_ICON : '') + c.M, c.M ? plural(c.M, 'match', 'matches') + ' as MVP' : 'none yet') : '') +
+      tile('Goals', c.G, per + ' per game') +
+      /* No trophy on the count itself: the assists trophy is for the top
+         assists of a whole competition, and lives on Top assists above. */
+      (assistOn() ? tile('Assists', c.A, c.A ? 'the pass before the goal' : 'none yet') : '') +
+      tile('Hat-tricks', c.H, c.H ? 'three or more in a match' : 'none yet') +
+      /* Every match the player has played, every competition (Gus): it was
+         "Earlier comps", the games before this one. c.P takes in this
+         competition as it goes, a match at a time (statsOf's playedBy:
+         ticked in, or on the sheet, once the match is live or confirmed). */
+      ((before) => tile('Total Matches Played', c.P, (c.P - before) + ' this competition · ' + before + ' before · ' + plural(c.rows.length, 'season')))(
+        c.P - (+((c.rows.find(x => x.s.live) || {}).r || {}).P || 0)) +
+      tile('Cards', c.Y + ' / ' + c.R, 'yellow / red') +
       /* Special plays, this competition: Save only for a keeper, or for
          anybody who has one logged (Gus: future trophies will read these). */
       (skillOn() ? ((k) => ['drib', 'tack', 'save'].filter(x => x !== 'save' || keeperOf(c.pid, pl) || k.tot.save).map(x =>
         tile({ drib: 'Dribbles', tack: 'Tackles', save: 'Saves' }[x], ski(x, true) + k.tot[x],
           k.tot[x] ? 'best ' + k.best[x] + ' in one ' + (isSeries() ? 'night' : 'round') : 'none yet this competition')).join(''))(skillsOf(c.pid)) : '') +
-      tile('Cards', c.Y + ' / ' + c.R, 'yellow / red') +
-      tile('Titles', (c.C ? CUP_MARK : '') + c.C, c.S ? plural(c.S, 'Silver Cup') : c.C ? 'championships' : 'no title yet') +
-      /* The three awards of a competition, each counted off the roll of
-         honour and each only where the competition counts it: the Golden
-         Boot, the most assists, and the player of the competition — the
-         golden ball on diamonds, never the blue trophy of a match or round. */
-      (bootOn() ? ((n) => tile('Golden Boots', (n ? BOOT_ICON : '') + n,
-        n ? 'top scorer of ' + plural(n, 'competition') : 'never the top scorer'))(bootsOf(c.pid)) : '') +
-      (assistOn() ? ((n) => tile('Top assists', (n ? AST_ICON.replace('Most assists', 'Top assists of the competition') : '') + n,
-        n ? 'most assists in ' + plural(n, 'competition') : 'never the most assists'))(astCrownsOf(c.pid)) : '') +
-      (mvpOn() ? ((n) => tile('MVP of the Season', (n ? MVP_COMP_ICON : '') + n,
-        n ? plural(n, 'season') : 'not yet'))(ballsOf(c.pid)) : '') +
-      /* Every match the player has played, every competition (Gus): it was
-         "Earlier comps", the games before this one. c.P takes in this
-         competition as it goes, a match at a time (statsOf's playedBy:
-         ticked in, or on the sheet, once the match is live or confirmed). */
-      ((now, before) => tile('Total Matches Played', c.P, (c.P - before) + ' this competition · ' + before + ' before · ' + plural(c.rows.length, 'season')) +
-        // nights turned up to × the fee, not games played: a rachão night
-        // can be ten games and is still one fee
-        (staff ? tile('Paid this season', '$' + money(now * feeOf()), plural(now, 'night') + ' × $' + money(feeOf())) : ''))(
-        attendCount(c.pid), c.P - (+((c.rows.find(x => x.s.live) || {}).r || {}).P || 0)) +
+      // nights turned up to × the fee, not games played: a rachão night
+      // can be ten games and is still one fee
+      ((now) => staff ? tile('Paid this season', '$' + money(now * feeOf()), plural(now, 'night') + ' × $' + money(feeOf())) : '')(attendCount(c.pid)) +
     '</div>';
   // season by season, newest first: a move between teams shows as two crests
   const key = x => x.s.live ? 'live:' : x.s.manual ? 'man:' + x.s.id : 'rec:' + x.s.id;
@@ -23750,11 +23754,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "16 Dec 21:43 · a05be68". Nothing
+   the answer, and BUILD came out as the literal "16 Dec 21:51 · b4a1073". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '16 Dec 21:43 · a05be68';
+const BUILD_RAW = '16 Dec 21:51 · b4a1073';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
