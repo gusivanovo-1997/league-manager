@@ -10077,7 +10077,12 @@ function careers() {
   const liveIds = new Set(DB.fixtures.map(f => f.id));
   const mine = DB.fixtures.length ? recordsFor(DB.season.draw, liveIds) : [];
   const liveRec = DB.fixtures.length ? mine.reduce((m, p) => withDeleted(m, p), recordOf(DB.fixtures, DB.season.draw || null)) : null;
-  const season = (rec, live) => Object.assign({ rec, live, id: rec.id, teams: rec.teams }, statsOf(rec, live));
+  /* a kept season reads "Season N year" unless somebody has named it (Edit on
+     a player's season row): the name is written on the kept season itself,
+     so every player's history and the players' page read it */
+  const season = (rec, live) => { const o = Object.assign({ rec, live, id: rec.id, teams: rec.teams }, statsOf(rec, live));
+    if (!live && String(rec.name || '').trim()) o.title = String(rec.name).trim();
+    return o; };
   const list = (DB.archive || []).filter(a => mine.indexOf(a) < 0).map(a => season(a, false))
     .sort((a, b) => seasonOrder(a) - seasonOrder(b) || String(a.rec.at).localeCompare(String(b.rec.at)));
   if (liveRec) list.push(season(liveRec, true));
@@ -10399,7 +10404,10 @@ function playerProfileHtml(c, pub) {
          assists of a whole competition, and lives on Top assists below. */
       (assistOn() ? tile('Assists', c.A, c.A ? 'the pass before the goal' : 'none yet') : '') +
       tile('Hat-tricks', c.H, c.H ? 'three or more in a match' : 'none yet') +
-      (mvpOn() ? tile('MVP of the Match', (c.M || c.RM ? MVP_ICON : '') + c.M, c.RM ? plural(c.RM, 'round') + ' as MVP of the round' : 'match MVP awards') : '') +
+      (mvpOn() ? tile('MVP of the Match', (c.M ? MVP_ICON : '') + c.M, c.M ? plural(c.M, 'match', 'matches') + ' as MVP' : 'none yet') : '') +
+      // the round's MVP, counted on its own (Gus): every round, a night on King of the Court, each knockout night
+      (mvpOn() ? tile('MVP of the Round', (c.RM ? MVP_ICON.replace('Most MVP awards', 'MVP of the round') : '') + (c.RM || 0),
+        c.RM ? plural(c.RM, isSeries() ? 'night' : 'round') + ' as MVP' : 'none yet') : '') +
       /* Special plays, this competition: Save only for a keeper, or for
          anybody who has one logged (Gus: future trophies will read these). */
       (skillOn() ? ((k) => ['drib', 'tack', 'save'].filter(x => x !== 'save' || keeperOf(c.pid, pl) || k.tot.save).map(x =>
@@ -10554,7 +10562,9 @@ function editPlayerSeason(pid, key) {
   const names = [...new Set(DB.teams.map(t => t.name).concat(...(DB.archive || []).map(a => (a.teams || []).map(t => t.name))))].sort();
   const rec = row ? row.s.pl[pid] || {} : null;
   const body = (kind === 'rec'
-      ? '<div class="small muted" style="margin-bottom:10px">As recorded: ' + plural(+rec.P || 0, 'game') + ', ' + plural(+rec.G || 0, 'goal') + ', ' + plural(+rec.H || 0, 'hat-trick') +
+      ? '<div class="field"><label>Competition name</label><input id="psName" value="' + esc(row.s.title) + '" placeholder="' + esc(row.s.rec && row.s.rec.name ? '' : row.s.title) + '">' +
+        '<div class="small muted" style="margin-top:4px">Renames this competition for every player, not only ' + esc(fullName(p)) + '. Leave it empty for the name it had.</div></div>' +
+        '<div class="small muted" style="margin-bottom:10px">As recorded: ' + plural(+rec.P || 0, 'game') + ', ' + plural(+rec.G || 0, 'goal') + ', ' + plural(+rec.H || 0, 'hat-trick') +
         ', ' + (+rec.M || 0) + ' MVP, ' + (+rec.Y || 0) + ' yellow, ' + (+rec.R || 0) + ' red' + (rec.C ? ', champions' : '') + (rec.S ? ', Silver Cup' : '') + '.</div>'
       : '<div class="grid g2">' +
           '<div class="field"><label>Season or competition</label><input id="psSeason" value="' + esc(man ? man.season : '') + '" placeholder="Season 1 2024"></div>' +
@@ -10578,7 +10588,12 @@ function editPlayerSeason(pid, key) {
   btns.push({ label: 'Save', cls: 'accent', fn: () => {
     const pp = person(pid);
     if (!pp) { toast('That record was changed in the other window — open it again.', 'bad'); return; }
-    if (kind === 'rec') { pp.hist = pp.hist || {}; pp.hist[id] = nums(); }
+    if (kind === 'rec') {
+      pp.hist = pp.hist || {}; pp.hist[id] = nums();
+      // the name belongs to the competition, so it is written on the kept season, not the player
+      const a = (DB.archive || []).find(x => x.id === id), nm = $('psName').value.trim();
+      if (a && nm !== row.s.title) { if (nm) a.name = nm; else delete a.name; }
+    }
     else {
       const year = Math.round(+$('psYear').value || 0);
       if (year < 1990 || year > new Date().getFullYear() + 1) { toast('Give the year it was played.', 'bad'); return false; }
@@ -23719,11 +23734,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "16 Dec 21:20 · 6409d15". Nothing
+   the answer, and BUILD came out as the literal "16 Dec 21:26 · a1569c8". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '16 Dec 21:20 · 6409d15';
+const BUILD_RAW = '16 Dec 21:26 · a1569c8';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
