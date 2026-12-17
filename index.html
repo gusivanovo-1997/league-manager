@@ -5268,7 +5268,25 @@ function attTime(t) {
   return String(h).padStart(2, '0') + ':' + (m[2] || '00');
 }
 const attWhen = f => (f.date || '9999-99-99') + ' ' + attTime(f.time) + ' ' + String(f.court || '').padStart(4, '0');
+/* WHO PAYS WHERE. A fee is a person and a day (Gus): turn up, pay once, play
+   as many games as the day holds. So each person is charged in the FIRST
+   game of the day they are ticked into (day, kick-off, court) and in no other
+   that day. A weekly league or a King of the Court night is one round a day
+   and nothing changes; a competition played in one day (FLFC: seven rounds on
+   a Sunday) charged every round a player was ticked into — six fees for one
+   day on the round takings, the season total and Finance — while the
+   player's own Paid figure (attendCount, by date) said one. Keyed exactly as
+   attendCount keys a day, so the two always add up to the same money. */
+const payDue = () => { const seen = {}, out = {};
+  (DB.fixtures || []).slice().sort((a, b) => attWhen(a).localeCompare(attWhen(b))).forEach(f => {
+    out[f.id] = attendedIn(f).filter(pid => { const k = (f.date || 'f:' + f.id) + '|' + pid;
+      return seen[k] ? false : (seen[k] = 1); }); });
+  return out; };
+// a side's paying players in one game: its squad, and the guests it brought
+const paidHere = (f, tid, due) => { const t = team(tid), sq = new Set((t ? t.players : []).map(p => p.personId)), d = due[f.id] || [];
+  return { in: d.filter(pid => sq.has(pid)).length, g: d.filter(pid => !sq.has(pid) && f.guestOf && f.guestOf[pid] === tid).length }; };
 function attendRounds() {
+  const due = payDue();
   const g = {};
   DB.fixtures.forEach(f => {
     const k = roundKey(f);
@@ -5291,9 +5309,10 @@ function attendRounds() {
        — until a rachão night started holding ten games between the same
        three teams, and everybody who played was counted, and charged, once
        per game. One night, one fee, however often you are on the court. */
-    r.players = (() => { const seen = {};
-      r.fx.forEach(f => attendedIn(f).forEach(pid => { seen[pid] = 1; }));
-      return Object.keys(seen).length; })();
+    // ...and once a DAY, not once a round: payDue charges the first game of the day only
+    r.ticked = (() => { const seen = {}; r.fx.forEach(f => attendedIn(f).forEach(pid => { seen[pid] = 1; })); return Object.keys(seen).length; })();
+    r.players = r.fx.reduce((t, f) => t + (due[f.id] || []).length, 0);
+    r.due = due;
     return r;
   }).sort((a, b) => ({ regular: 0, SEMI: 1, FINAL: 2 }[a.stage] - { regular: 0, SEMI: 1, FINAL: 2 }[b.stage]) ||
     (a.stage === 'regular' ? a.round - b.round : 0));
@@ -5380,7 +5399,8 @@ function renderAttend() {
     money$ = '<div class="grid g2" style="margin-top:6px">' +
       '<div class="stat"><div class="k">Collected · ' + esc(R.stage === 'regular' ? rdName(R.round) : stageLabel(R.stage)) + '</div>' +
         '<div class="v money">$<span class="cu">' + money(R.players * fee) + '</span></div>' +
-        '<div class="s">' + plural(R.players, 'player') + ' in at $' + money(fee) + '</div></div>' +
+        '<div class="s">' + plural(R.players, 'player') + ' paying at $' + money(fee) +
+          (R.ticked > R.players ? ' · ' + (R.ticked - R.players) + ' paid earlier in the day' : '') + '</div></div>' +
       '<div class="stat"><div class="k">Collected · season so far</div><div class="v money">$<span class="cu">' + money(season * fee) + '</span></div>' +
         '<div class="s">' + plural(season, 'player') + ' in · <a href="#" data-gofin>full breakdown in Finance</a></div></div></div>';
   }
@@ -5464,7 +5484,7 @@ function renderFinance() {
   const tp = rs.reduce((t, r) => t + r.players, 0), paid = rs.filter(r => r.players);
   const byTeam = {};
   rs.forEach(r => r.fx.forEach(f => [f.homeId, f.awayId].forEach(tid => {
-    const a = attendHere(f, tid); byTeam[tid] = (byTeam[tid] || 0) + a.in + a.g;
+    const a = paidHere(f, tid, r.due); byTeam[tid] = (byTeam[tid] || 0) + a.in + a.g;
   })));
   const other = tp - Object.values(byTeam).reduce((t, v) => t + v, 0);   // ticked in, since moved or removed from the squad
   let run = 0;
@@ -5474,7 +5494,7 @@ function renderFinance() {
     '<div class="stat"><div class="k">Players paid in</div><div class="v"><span class="cu">' + tp + '</span></div><div class="s">appearances, guests included</div></div>' +
     '<div class="stat"><div class="k">Average a round</div><div class="v money">$' + money(paid.length ? tp * fee / paid.length : 0) + '</div>' +
       '<div class="s">' + (paid.length ? Math.round(tp / paid.length) + ' players a round' : 'no rounds yet') + '</div></div>' +
-    '<div class="stat"><div class="k">Match fee</div><div class="v money">$' + money(fee) + '</div><div class="s">per player per game · set in Settings</div></div></div>';
+    '<div class="stat"><div class="k">Match fee</div><div class="v money">$' + money(fee) + '</div><div class="s">per player per day, however many games · set in Settings</div></div></div>';
   // round by round, with the running total
   html += '<div class="card">' + hd('Takings by round', '— tap a round to open its attendance') + '<div class="tbl-wrap"><table>' +
     '<tr><th>Round</th><th>Date</th><th class="num">Matches</th><th class="num">Players in</th><th class="num">Collected</th><th class="num">Season to date</th></tr>' +
@@ -5495,9 +5515,11 @@ function renderFinance() {
       '<span class="small muted">' + (r.date ? fmtDate(r.date) + ' · ' : '') + plural(r.players, 'player') + ' in</span>' +
       '<span class="top money"><b>' + $$(r.players) + '</b></span></summary><div class="tbl-wrap" style="margin:0 12px 12px"><table>' +
       '<tr><th>Home</th><th>Away</th><th class="num">Players</th><th class="num">Collected</th></tr>' +
-      r.fx.map(f => { const n = attendedIn(f).length;
-        return '<tr><td>' + side(f, f.homeId) + '</td><td>' + side(f, f.awayId) + '</td><td class="num">' + (n || '<span class="muted">—</span>') + '</td>' +
-          '<td class="num money">' + (n ? $$(n) : '<span class="muted">—</span>') + '</td></tr>'; }).join('') +
+      r.fx.map(f => { const n = attendedIn(f).length, pd = (r.due[f.id] || []).length;
+        // ticked in for the game; paid only by those for whom it is the first game of the day
+        return '<tr><td>' + side(f, f.homeId) + '</td><td>' + side(f, f.awayId) + '</td><td class="num">' + (n || '<span class="muted">—</span>') +
+          (n > pd ? ' <span class="small muted" data-tip="Already paid earlier in the day">(' + (n - pd) + ' paid earlier)</span>' : '') + '</td>' +
+          '<td class="num money">' + (pd ? $$(pd) : '<span class="muted">—</span>') + '</td></tr>'; }).join('') +
       '</table></div></details>').join('') + '</div>';
   // by team, and by player
   const teams = DB.teams.map(t => ({ t, n: byTeam[t.id] || 0 })).sort((a, b) => b.n - a.n || a.t.name.localeCompare(b.t.name));
@@ -5546,7 +5568,7 @@ function printFinance() {
     const by = {};
     r.fx.forEach(f => [f.homeId, f.awayId].forEach(tid => {
       if (!tid) return;
-      const a = attendHere(f, tid), e = by[tid] = by[tid] || { tid, sq: 0, g: 0, mt: 0 };
+      const a = paidHere(f, tid, r.due), e = by[tid] = by[tid] || { tid, sq: 0, g: 0, mt: 0 };
       e.sq += a.in; e.g += a.g; e.mt++;
     }));
     const teams = Object.values(by).sort((a, b) => (b.sq + b.g) - (a.sq + a.g) ||
@@ -12443,7 +12465,8 @@ function editFixture(id) {
          ticks = attendedIn(fx).length;
        const lost = [fx.status === 'final' ? 'its result (' + fx.homeGoals + '–' + fx.awayGoals + ')' : '',
          goals ? plural(goals, 'logged goal or card', 'logged goals and cards') : '',
-         ticks ? plural(ticks, 'attendance tick') + ' ($' + money(ticks * feeOf()) + ')' : '',
+         // the money is what this game was charged: a player paid earlier in the day paid there
+         ticks ? plural(ticks, 'attendance tick') + ' ($' + money((payDue()[fx.id] || []).length * feeOf()) + ')' : '',
          adj ? plural(adj, 'goal-tally correction') : ''].filter(Boolean);
        /* It used to go without a word when there was nothing in it to lose
           — and a match with nothing in it is exactly the one that gets
@@ -14664,7 +14687,7 @@ function resetMatch(f, sure) {
     const lost = [f.status === 'final' ? 'its result (' + f.homeGoals + '–' + f.awayGoals + (f.aet ? ' after extra time' : '') +
         (f.homePens != null && f.awayPens != null ? ', ' + f.homePens + '–' + f.awayPens + ' on penalties' : '') + ')' : '',
       ev ? plural(ev, 'goal or card', 'goals and cards') : '',
-      ticks ? plural(ticks, 'attendance tick') + ' ($' + money(ticks * feeOf()) + ')' : ''].filter(Boolean);
+      ticks ? plural(ticks, 'attendance tick') + ' ($' + money((payDue()[f.id] || []).length * feeOf()) + ')' : ''].filter(Boolean);
     const later = DB.fixtures.filter(x => x.id !== f.id && decided.indexOf(x.stage) >= 0 && x.status === 'final');
     const slotted = DB.fixtures.filter(x => unplayed(x) && !drop(x));
     if (!ask((live.id === f.id && live.running ? 'STOP — the clock is running on this match.\n\n' : '') +
@@ -23775,11 +23798,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "17 Dec 04:34 · 148b7be". Nothing
+   the answer, and BUILD came out as the literal "17 Dec 05:08 · ae0b8ed". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '17 Dec 04:34 · 148b7be';
+const BUILD_RAW = '17 Dec 05:08 · ae0b8ed';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
