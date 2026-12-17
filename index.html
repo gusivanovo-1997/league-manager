@@ -10146,7 +10146,7 @@ function crossRows() {
   XL = { sig, by };
   return by;
 }
-const seasonOrder = s => (+s.year || 0) * 10 + (+((/season\s*(\d+)/i.exec(s.title || '') || [])[1]) || 0);
+const seasonOrder = s => (+s.year || 0) * 10 + (+((/season\s*(\d+)/i.exec(s.ord || s.title || '') || [])[1]) || 0);
 // every season on record plus the one being played, oldest first, and each player's whole run through them
 function careers() {
   const liveIds = new Set(DB.fixtures.map(f => f.id));
@@ -10156,7 +10156,7 @@ function careers() {
      a player's season row): the name is written on the kept season itself,
      so every player's history and the players' page read it */
   const season = (rec, live) => { const o = Object.assign({ rec, live, id: rec.id, teams: rec.teams }, statsOf(rec, live));
-    if (!live && String(rec.name || '').trim()) o.title = String(rec.name).trim();
+    o.ord = o.title; o.title = seasonName(rec, live) || o.title;
     return o; };
   const list = (DB.archive || []).filter(a => mine.indexOf(a) < 0).map(a => season(a, false))
     .sort((a, b) => seasonOrder(a) - seasonOrder(b) || String(a.rec.at).localeCompare(String(b.rec.at)));
@@ -10675,7 +10675,10 @@ function editPlayerSeason(pid, key) {
       pp.hist = pp.hist || {}; pp.hist[id] = nums();
       // the name belongs to the competition, so it is written on the kept season, not the player
       const a = (DB.archive || []).find(x => x.id === id), nm = $('psName').value.trim();
-      if (a && nm !== row.s.title) { if (nm) a.name = nm; else delete a.name; }
+      if (a && nm !== row.s.title) { if (nm) a.name = nm; else delete a.name;
+        // its record on the roll of honour is renamed with it, so the two read the same
+        const h = honourFor(Object.assign({}, a, { name: row.s.title })) || honourFor(a);
+        if (h && nm) { h.season = nm; h.draw = h.draw || a.draw; } }
     }
     else {
       const year = Math.round(+$('psYear').value || 0);
@@ -16128,7 +16131,11 @@ function recordHonour() {
      on the record where the competition counts them (Setup's switches), and
      nowhere else — honourAwards(), which the profiles read too. */
   const aw = honourAwards();
-  const rec = { year: DB.season.year, season: seasonTitle(), champion: teamName(c), championId: c,
+  const ex0 = honourNow();
+  /* tied to this season by its draw; a name put right on the Honours tab is
+     kept, and a new record carries the competition's own name */
+  const rec = { year: DB.season.year, draw: drawOf(), season: (ex0 && String(ex0.season || '').trim()) || DB.season.drawnAs || DB.season.name || seasonTitle(),
+    champion: teamName(c), championId: c,
     runnerUp: runner ? teamName(runner) : '', third: pg && pg.third.length ? pg.third.map(teamName).join(' & ') : '',
     mvp: aw.mvp, topScorer: aw.topScorer, topAssist: aw.topAssist };
   // one season, one record: pressing it again (or after a corrected final, or once 3rd is decided) updates it
@@ -16758,9 +16765,37 @@ const seasonTitle = () => 'Season ' + seasonNo() + ' ' + DB.season.year;
    worked read exactly like one that had not. */
 function honourNow() {
   const same = s => String(s || '').toLowerCase();
-  const y = +DB.season.year;
-  return (DB.honours || []).find(hh => +hh.year === y && same(hh.season) === same(seasonTitle())) ||
-    (DB.honours || []).find(hh => +hh.year === y && same(hh.season) === same(DB.season.name)) || null;
+  const y = +DB.season.year, dr = DB.season.draw;
+  /* A record is tied to the season it was written for by the draw (h.draw),
+     so renaming it on the Honours tab keeps it this season's. Found by its
+     name alone it came loose the moment the name was put right: the profile
+     went on reading "Season 3 2026" and the button said Add again (Gus). */
+  const free = hh => !hh.draw || hh.draw === dr;
+  return (dr && (DB.honours || []).find(hh => hh.draw === dr)) ||
+    (DB.honours || []).find(hh => free(hh) && +hh.year === y && same(hh.season) === same(seasonTitle())) ||
+    (DB.honours || []).find(hh => free(hh) && +hh.year === y && same(hh.season) === same(DB.season.name)) || null;
+}
+/* The record on the roll of honour for a season kept in the archive: the one
+   written for its draw, else one of its year under its name or its generic
+   "Season N year", else the only one of its year naming its champion. */
+function honourFor(rec) {
+  if (!rec) return null;
+  const same = s => String(s || '').trim().toLowerCase(), hs = DB.honours || [], y = +rec.year;
+  const loose = hs.filter(h => !h.draw && +h.year === y);
+  const byChamp = rec.won && rec.won.champ ? loose.filter(h => h.championId === rec.won.champ) : [];
+  return (rec.draw && hs.find(h => h.draw === rec.draw)) ||
+    loose.find(h => rec.name && same(h.season) === same(rec.name)) || (byChamp.length === 1 ? byChamp[0] : null);
+}
+/* What a season is called wherever a player's history lists it: exactly what
+   its record on the roll of honour says, so the two never disagree; with no
+   record, the competition's own name; "Season N year" only when there is
+   neither. Every competition run in the same part of a year used to read
+   "Season 3 2026", so a profile listed several seasons of one name (Gus). */
+function seasonName(rec, live) {
+  const h = live ? honourNow() : honourFor(rec), hn = h && String(h.season || '').trim();
+  if (hn) return hn;
+  const nm = String((live ? DB.season.drawnAs || DB.season.name : rec && rec.name) || '').trim();
+  return nm || null;
 }
 let hnEditId = null;                    // the record the form is editing, if any
 function endHonourEdit() {
@@ -16779,8 +16814,13 @@ $('btnAddHonour').onclick = () => {
   // tie it to the team while the team is here, so a rename later keeps the star
   const ct = teamForChampion(rec.champion);
   rec.championId = ct ? ct.id : null;
+  const now0 = honourNow();
   const ex = (hnEditId && DB.honours.find(h => h.id === hnEditId)) ||
     DB.honours.find(h => +h.year === y && String(h.season).toLowerCase() === rec.season.toLowerCase());
+  /* this season's own record stays this season's whatever it is renamed to:
+     the draw it was found for is written on it, so the players' histories
+     take the new name rather than losing the record */
+  if (ex && ex === now0) rec.draw = drawOf();
   // a name typed that no current team matches keeps the record's existing link (a renamed team keeps its star)
   // the old link is kept only when the champion's name was left as it was
   if (ex && !ct && normTeam(rec.champion) === normTeam(ex.champion)) rec.championId = ex.championId || null;
@@ -23825,11 +23865,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "17 Dec 05:22 · aff12df". Nothing
+   the answer, and BUILD came out as the literal "17 Dec 05:39 · 39ff313". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '17 Dec 05:22 · aff12df';
+const BUILD_RAW = '17 Dec 05:39 · 39ff313';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
