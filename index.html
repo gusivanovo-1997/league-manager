@@ -5374,6 +5374,14 @@ function renderAttend() {
   };
   const inRound = new Set(R.fx.flatMap(f => [f.homeId, f.awayId]));
   const bye = DB.teams.filter(t => !inRound.has(t.id));
+  /* Any side can be ticked in by hand from here, a bye included (Gus): its
+     sheet is its next game — later the same day where there is one, else
+     the next it has to play at all. Only a side with nothing left to play
+     is listed to read. */
+  const byeGame = t => { const mine = DB.fixtures.filter(f => f.status !== 'final' && !isOff(f) && (f.homeId === t.id || f.awayId === t.id))
+      .sort((a, b) => attWhen(a).localeCompare(attWhen(b)));
+    return (R.date && mine.find(f => f.date === R.date)) || mine.find(f => !R.date || !f.date || f.date >= R.date) || mine[0] || null; };
+  const BYE = '<span class="pill warn" style="margin-left:8px;font-weight:700;letter-spacing:.08em">BYE</span>';
   const st = f => f.status === 'final' ? '<span class="pill">FT ' + f.homeGoals + '–' + f.awayGoals + '</span>' + (koStrip(f) ? ' ' + koStrip(f) : '')
     : (f.status === 'live' || f.id === live.id) ? '<span class="pill bad">LIVE — ticks here show on the match screen</span>'
     : '<span class="pill">' + esc(f.time || 'to play') + '</span>';
@@ -5393,6 +5401,19 @@ function renderAttend() {
       '<span class="pill' + (on ? ' bad' : f === nextUp ? ' ok' : '') + '">' +
         (on ? 'LIVE' : fin ? 'FT ' + f.homeGoals + '–' + f.awayGoals : off ? 'off' : f === nextUp ? 'next' : 'to play') + '</span></button>';
   }).join('') + '</div></div>';
+  /* Everybody in with one tick, for the whole page (Gus) — on top of ticking
+     by hand, never instead of it. On a competition played in one day it is
+     the whole day: every side, every game still to play today, so one tick
+     on the first page they open checks the day in. Otherwise it is this
+     round's games, and a side with a bye here is ticked for its next game. */
+  const allFx = (singleDay() && R.date ? DB.fixtures.filter(f => f.date === R.date) : R.fx.concat(bye.map(byeGame).filter(Boolean)))
+    .filter((f, n, a) => a.indexOf(f) === n && f.status !== 'final' && !isOff(f) && squadIds(f).length);
+  const allIds = allFx.flatMap(f => squadIds(f).map(pid => [f, pid]));
+  const allOn = allIds.length && allIds.every(([f, pid]) => isHere(f, pid));
+  if (!simpleComp() && allIds.length) html = '<label class="card allin" style="display:flex;align-items:center;gap:12px;cursor:pointer;margin-bottom:10px;padding:12px 16px">' +
+    '<input type="checkbox" id="attAllIn" style="flex:0 0 auto;width:22px;height:22px;accent-color:#2fbf71;cursor:pointer"' + (allOn ? ' checked' : '') + '>' +
+    '<span><b>Tick everyone in</b> <span class="muted small">— ' + (singleDay() ? 'every player of every team, for every game today' :
+      'every player of every team on this page, for ' + esc(R.label)) + ' (' + plural(new Set(allIds.map(x => x[1])).size, 'player') + '). Untick anyone who is not here.</span></span></label>' + html;
   let money$ = '';
   if (mgr) {
     const season = rs.reduce((t, r) => t + r.players, 0);
@@ -5423,20 +5444,18 @@ function renderAttend() {
      there and carries on through the day like any other (seriesMirror). With
      no game that day the squad is listed to read, not ticked: there is no
      match to be in. */
-  const byeGame = t => R.date ? DB.fixtures.filter(f => f.date === R.date && f.status !== 'final' && !isOff(f) &&
-    (f.homeId === t.id || f.awayId === t.id)).sort((a, b) => attWhen(a).localeCompare(attWhen(b)))[0] : null;
   const byeCard = t => { const f = byeGame(t);
-    if (f) return card(f, t.id).replace('</h3>', '</h3><div class="small muted" style="margin:-4px 0 8px">Not playing in ' + esc(R.label) +
+    if (f) return card(f, t.id).replace('</h3>', BYE + '</h3><div class="small muted" style="margin:-4px 0 8px">Bye in ' + esc(R.label) +
       ' · next: ' + esc(f.stage === 'regular' ? rdName(f.round) : stageLabel(f.stage)) + ' v ' + esc(teamName(f.homeId === t.id ? f.awayId : f.homeId)) +
-      (f.time ? ' at ' + esc(f.time) : '') + ' — ticks here count for that game</div>');
+      (f.date && f.date !== R.date ? ' on ' + esc(fmtDate(f.date)) : '') + (f.time ? ' at ' + esc(f.time) : '') + ' — ticks here count for that game</div>');
     const sq = (t.players || []).slice().sort((x, y) => (x.number || 99) - (y.number || 99) ||
       personName(x.personId).localeCompare(personName(y.personId)));
-    return '<div class="card bye"><h3>' + crest(t.id, 'md') + esc(t.name) + '</h3>' +
-      '<div class="small muted" style="margin:-4px 0 8px">Not playing in ' + esc(R.label) + '.</div>' +
+    return '<div class="card bye"><h3>' + crest(t.id, 'md') + esc(t.name) + BYE + '</h3>' +
+      '<div class="small muted" style="margin:-4px 0 8px">Bye in ' + esc(R.label) + ', and no game left to play.</div>' +
       (sq.length ? sq.map(pl => '<div class="plyrbtn away"><span class="mono muted" style="width:22px">' + (pl.number || '') + '</span>' +
         '<span class="nm">' + esc(personName(pl.personId)) + posPill(posOf(pl)) + (pl.captain ? ' <span class="pill warn">C</span>' : '') + '</span>' +
         '<span class="small muted">bye</span></div>').join('') : '<div class="empty">No players in this squad.</div>') + '</div>'; };
-  if (bye.length) html += '<div class="attfx">No match this round</div><div class="attgrid">' + bye.map(byeCard).join('') + '</div>';
+  if (bye.length) html += '<div class="attfx">Bye this round — tick them in here for their next game</div><div class="attgrid">' + bye.map(byeCard).join('') + '</div>';
   html += money$;
   $('attBody').innerHTML = html;
   $('attBody').querySelectorAll('[data-attgo]').forEach(b => b.onclick = () => {
@@ -5454,6 +5473,14 @@ function renderAttend() {
     renderAttend();
     liveTicker();
   });
+  if ($('attAllIn')) $('attAllIn').onchange = e => {
+    const on = e.target.checked, n0 = allIds.filter(([f, pid]) => isHere(f, pid)).length;
+    if (!on && !ask('Untick everyone (' + n0 + ' ticks) on ' + (singleDay() ? 'today\'s games' : R.label) + '?')) { e.target.checked = true; return; }
+    let n = 0;
+    allFx.forEach(f0 => { const f = DB.fixtures.find(x => x.id === f0.id); if (f) n += attendAll(f, squadIds(f), on); });
+    renderAttend(); liveTicker();
+    toast(on ? 'Everyone ticked in (' + plural(n, 'tick') + ').' : plural(n, 'tick') + ' taken off.', 'ok');
+  };
   bindSwap($('attBody'));
   $('attBody').querySelectorAll('[data-addguest]').forEach(b => b.onclick = () => askGuest(...b.dataset.addguest.split('|')));
   $('attBody').querySelectorAll('[data-gofin]').forEach(a => a.onclick = e => { e.preventDefault(); go('finance'); });
@@ -23798,11 +23825,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "17 Dec 05:08 · ae0b8ed". Nothing
+   the answer, and BUILD came out as the literal "17 Dec 05:22 · aff12df". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '17 Dec 05:08 · ae0b8ed';
+const BUILD_RAW = '17 Dec 05:22 · aff12df';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
