@@ -5396,9 +5396,27 @@ function renderAttend() {
   html += R.fx.map(f => '<div class="attfx" id="attfx-' + f.id + '">' + (f.stage !== 'regular' ? '<span class="pill' + (/^SV/.test(f.stage) ? ' silverp' : ' goldp') + '">' + esc(stageLabel(f.stage)) + '</span>' : '') +
     '<b>' + crest(f.homeId, 'sm') + esc(teamName(f.homeId)) + ' <span class="muted">v</span> ' + crest(f.awayId, 'sm') + esc(teamName(f.awayId)) + '</b>' + st(f) + '</div>' +
     '<div class="attgrid">' + card(f, f.homeId) + card(f, f.awayId) + '</div>' + extras(f)).join('');
-  if (bye.length) html += '<div class="attfx">No match this round</div><div class="attgrid">' +
-    bye.map(t => '<div class="card bye"><h3>' + crest(t.id, 'md') +
-      esc(t.name) + '</h3><div class="empty">Not playing in ' + esc(R.label) + '.</div></div>').join('') + '</div>';
+  /* A side with a bye is still listed with its whole squad (Gus): the page
+     is the list of everybody registered, not only the eight on court. Where
+     the side plays later the same day (a one-day competition, or a later
+     kick-off that night), its sheet is that game's, so a tick here is a tick
+     there and carries on through the day like any other (seriesMirror). With
+     no game that day the squad is listed to read, not ticked: there is no
+     match to be in. */
+  const byeGame = t => R.date ? DB.fixtures.filter(f => f.date === R.date && f.status !== 'final' && !isOff(f) &&
+    (f.homeId === t.id || f.awayId === t.id)).sort((a, b) => attWhen(a).localeCompare(attWhen(b)))[0] : null;
+  const byeCard = t => { const f = byeGame(t);
+    if (f) return card(f, t.id).replace('</h3>', '</h3><div class="small muted" style="margin:-4px 0 8px">Not playing in ' + esc(R.label) +
+      ' · next: ' + esc(f.stage === 'regular' ? rdName(f.round) : stageLabel(f.stage)) + ' v ' + esc(teamName(f.homeId === t.id ? f.awayId : f.homeId)) +
+      (f.time ? ' at ' + esc(f.time) : '') + ' — ticks here count for that game</div>');
+    const sq = (t.players || []).slice().sort((x, y) => (x.number || 99) - (y.number || 99) ||
+      personName(x.personId).localeCompare(personName(y.personId)));
+    return '<div class="card bye"><h3>' + crest(t.id, 'md') + esc(t.name) + '</h3>' +
+      '<div class="small muted" style="margin:-4px 0 8px">Not playing in ' + esc(R.label) + '.</div>' +
+      (sq.length ? sq.map(pl => '<div class="plyrbtn away"><span class="mono muted" style="width:22px">' + (pl.number || '') + '</span>' +
+        '<span class="nm">' + esc(personName(pl.personId)) + posPill(posOf(pl)) + (pl.captain ? ' <span class="pill warn">C</span>' : '') + '</span>' +
+        '<span class="small muted">bye</span></div>').join('') : '<div class="empty">No players in this squad.</div>') + '</div>'; };
+  if (bye.length) html += '<div class="attfx">No match this round</div><div class="attgrid">' + bye.map(byeCard).join('') + '</div>';
   html += money$;
   $('attBody').innerHTML = html;
   $('attBody').querySelectorAll('[data-attgo]').forEach(b => b.onclick = () => {
@@ -11029,7 +11047,10 @@ function packCourts(list, courts) {
    Each night stands on its own: its games are packed onto its own clock,
    its rounds are its own, and the night is numbered as the round so the
    fixture list and the sheet read a night at a time. */
-const RACHAO_WEEKS = 53;
+/* Six months of nights, not a year (Gus): a King of the Court is drawn again
+   long before twelve months are up, and a year of dates was a long list of
+   nights nobody would reach. 27 covers a weekly court for six months. */
+const RACHAO_WEEKS = 27;
 /* THE RACHÃO DRAW LAYS OUT NIGHTS, NOT GAMES.
 
    It used to draw a full round robin onto every night for a year — a
@@ -11047,7 +11068,7 @@ function drawRachao(keepHistory) {
   const first = toMins($('fxTime').value || '19:00');
   const every = Math.max(1, $('fxGap').value === '' ? 7 : +$('fxGap').value || 7);
   const limit = (() => { const d = new Date(startDate + 'T00:00:00');
-    d.setFullYear(d.getFullYear() + 1); return isoOf(d); })();
+    d.setMonth(d.getMonth() + 6); return isoOf(d); })();
   const nights = [];
   let date = startDate;
   while (date < limit && nights.length < RACHAO_WEEKS) { nights.push(date); date = addDays(date, every); }
@@ -23754,11 +23775,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "16 Dec 21:51 · b4a1073". Nothing
+   the answer, and BUILD came out as the literal "17 Dec 04:34 · 148b7be". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '16 Dec 21:51 · b4a1073';
+const BUILD_RAW = '17 Dec 04:34 · 148b7be';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
