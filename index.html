@@ -6225,6 +6225,9 @@ const posPillOf = pid => posPill(posOf(squadEntry(pid)));
 const posText = pid => { const c = posOf(squadEntry(pid)); return c ? ' (' + c + ')' : ''; };
 const posOptions = cur => '<option value="">— not set —</option>' +
   POSITIONS.map(([c, n]) => '<option value="' + c + '"' + (c === cur ? ' selected' : '') + '>' + c + ' — ' + n + '</option>').join('');
+/* the position a registration asked for: the form sends pos (GK DF MF LW RW
+   FW) since it offered all six; a form from before sent only gk */
+const regPos = s => !s ? '' : POSITIONS.some(x => x[0] === s.pos) ? s.pos : s.gk ? 'GK' : '';
 function setPos(pl, c) {
   if (c) pl.pos = c; else delete pl.pos;
   pl.gk = c === 'GK';
@@ -9024,12 +9027,14 @@ function editReg(id) {
   modal('Edit registration', '<div class="grid g2">' + f('First name', 'firstName') + f('Last name', 'lastName') +
     f('Mobile', 'phone') + f('Email', 'email') + f('Team', 'teamName') + f('Date of birth', 'dob', 'date') +
     f('Emergency name', 'emergencyName') + f('Emergency phone', 'emergencyPhone') + f('Relationship', 'emergencyRel') +
+    '<div class="field"><label>Position</label><select id="e_pos">' + posOptions(regPos(s)) + '</select></div>' +
     '</div>', [{ label: 'Cancel' }, { label: 'Save', cls: 'accent', fn: () => {
       const r = DB.regs.find(x => x.id === id);
       if (!r) { toast('That record was changed in the other window — open it again.', 'bad'); return; }
       const s = r.sub;
       ['firstName', 'lastName', 'phone', 'email', 'teamName', 'dob', 'emergencyName', 'emergencyPhone', 'emergencyRel']
         .forEach(k => s[k] = $('e_' + k).value.trim());
+      s.pos = $('e_pos').value; s.gk = s.pos === 'GK';
       const m = matchExisting(s);
       r.matchedPersonId = m ? m.person.id : null; r.matchWhy = m ? m.why : '';
       save(); render();
@@ -9047,8 +9052,7 @@ function approveReg(id) {
       <option value="__new">${benchedByName(s.teamName) ? 'bring back "' + esc(benchedByName(s.teamName).name) + '" (set aside)' : '+ create team "' + esc(s.teamName || 'New team') + '"'}</option></select></div>
     <div class="grid g2">
       <div class="field"><label>Shirt number</label><input type="number" id="apNum" min="1" max="99" value="${esc(s.number || '')}"></div>
-      <div class="field"><label>Role</label><select id="apRole">
-        <option value="">Outfield</option><option value="gk"${s.gk ? ' selected' : ''}>Goalkeeper</option></select></div>
+      <div class="field"><label>Position</label><select id="apRole">${posOptions(regPos(s))}</select></div>
     </div>
     <label class="row small" style="gap:6px"><input type="checkbox" id="apCap" ${s.captain ? 'checked' : ''}> team captain</label>
     <div class="small" id="apWarn" style="margin-top:8px;color:var(--warn)"></div>
@@ -9100,8 +9104,9 @@ function approveReg(id) {
         const t = team(tid);
         const cap = $('apCap').checked;
         if (cap) t.players.forEach(pl => pl.captain = false);
-        t.players.push({ personId: p.id, number: $('apNum').value ? +$('apNum').value : null,
-          captain: cap, gk: $('apRole').value === 'gk' });
+        const ent = { personId: p.id, number: $('apNum').value ? +$('apNum').value : null, captain: cap };
+        setPos(ent, $('apRole').value);                 // the position asked for on the form, or put right here
+        t.players.push(ent);
         logMove(p.id, was, tid);
       }
       r.status = 'approved'; r.personId = p.id;
@@ -10362,7 +10367,13 @@ function renderPlayerList(data) {
     else if (c.g) return false;                                   // guests only when asked for
     if (tk === 'none' && (c.now || isAside(c.pid))) return false;
     if (tk === 'aside' && !isAside(c.pid)) return false;
-    if (tk && tk !== 'none' && tk !== 'guest' && tk !== 'aside' && c.teams.indexOf(tk) < 0 && !(c.now && c.now.id === tk)) return false;
+    /* a team today lists its squad today, nobody else (Gus): a player moved
+       across sides used to show under every team they had ever played for.
+       Only a former team, which has no squad, is read from the history. */
+    if (tk && tk !== 'none' && tk !== 'guest' && tk !== 'aside') {
+      const tt = team(tk);
+      if (tt ? !(tt.players || []).some(x => x.personId === c.pid) : c.teams.indexOf(tk) < 0) return false;
+    }
     return !q || c.n.toLowerCase().indexOf(q) >= 0;
   });
   const tn = c => c.now ? c.now.name.toLowerCase() : '';
@@ -17392,14 +17403,14 @@ function exportExcel() {
   const sheets = [];
 
   sheets.push({ name: 'Players', rows: [
-    ['First name', 'Last name', 'Mobile', 'Email', 'Date of birth', 'Team', 'Shirt no.', 'Captain', 'Goalkeeper',
+    ['First name', 'Last name', 'Mobile', 'Email', 'Date of birth', 'Team', 'Shirt no.', 'Captain', 'Position',
      'Emergency contact', 'Emergency phone', 'Relationship', 'Medical notes', 'T&C accepted', 'Waiver accepted',
      'Signed', 'Signature on file', 'Seasons', 'First registered', 'Returning', 'Season emails']
   ].concat(DB.people.map(p => {
     const t = personTeam(p.id);
     const pl = t ? t.players.find(x => x.personId === p.id) : null;
     return [p.firstName || '', p.lastName || '', p.phone || '', p.email || '', p.dob || '', t ? t.name : '',
-      pl && pl.number ? pl.number : '', pl && pl.captain ? 'Yes' : 'No', pl && pl.gk ? 'Yes' : 'No',
+      pl && pl.number ? pl.number : '', pl && pl.captain ? 'Yes' : 'No', posName(posOf(pl)),
       p.emergencyName || '', p.emergencyPhone || '', p.emergencyRel || '', p.medical || '',
       p.acceptTerms ? 'Yes' : 'No', p.acceptWaiver ? 'Yes' : 'No', (p.signedAt || '').slice(0, 10),
       p.signature && p.signature.strokes && p.signature.strokes.length ? 'Yes' : 'No',
@@ -17837,7 +17848,7 @@ code{display:block;background:var(--wash);border:1px solid var(--line);border-ra
         <div><label class="f">Are you the team captain? *</label>
           <select id="captain"><option value="">Select…</option><option value="no">No</option><option value="yes">Yes — I am the captain</option></select></div>
         <div><label class="f">Position</label><select id="pos">
-          <option value="">Outfield</option><option value="gk">Goalkeeper</option></select></div>
+          <option value="">Not sure yet</option>${POSITIONS.map(([c, n]) => '<option value="' + c + '">' + n + '</option>').join('')}</select></div>
       </div>
     </div>
 
@@ -17894,6 +17905,7 @@ code{display:block;background:var(--wash);border:1px solid var(--line);border-ra
 (function(){
 'use strict';
 var CFG = ${J};
+var POSN = ${JSON.stringify(Object.fromEntries(POSITIONS))};
 var $ = function(id){ return document.getElementById(id); };
 $('hdTitle').textContent = CFG.title;
 $('hdIntro').textContent = CFG.intro;
@@ -18186,7 +18198,7 @@ function collect(){
     firstName: $('firstName').value.trim(), lastName: $('lastName').value.trim(),
     phone: $('phone').value.trim(), email: $('email').value.trim(), dob: $('dob').value,
     number: $('number').value ? +$('number').value : null,
-    teamName: teamName, captain: $('captain').value === 'yes', gk: $('pos').value === 'gk',
+    teamName: teamName, captain: $('captain').value === 'yes', pos: $('pos').value, gk: $('pos').value === 'GK',
     emergencyName: $('emergencyName').value.trim(), emergencyPhone: $('emergencyPhone').value.trim(),
     emergencyRel: $('emergencyRel').value.trim(), medical: $('medical').value.trim(),
     acceptTerms: true, acceptWaiver: true,
@@ -18242,7 +18254,7 @@ function summaryLines(d, ref){
     'Ref: ' + ref,
     'Name: ' + d.firstName + ' ' + d.lastName,
     'Team: ' + d.teamName + (d.captain ? ' (captain)' : ''),
-    'Position: ' + (d.gk ? 'Goalkeeper' : 'Outfield') + (d.number ? ', shirt ' + d.number : ''),
+    'Position: ' + (POSN[d.pos] || (d.gk ? 'Goalkeeper' : 'Not given')) + (d.number ? ', shirt ' + d.number : ''),
     'Mobile: ' + d.phone,
     'Email: ' + d.email,
     d.dob ? 'DOB: ' + d.dob : null,
@@ -18290,7 +18302,7 @@ function receipt(d, ref){
     ['Reference', ref],
     ['Name', d.firstName + ' ' + d.lastName],
     ['Team', d.teamName + (d.captain ? ' — team captain' : '')],
-    ['Position', (d.gk ? 'Goalkeeper' : 'Outfield') + (d.number ? ', shirt ' + d.number : '')],
+    ['Position', (POSN[d.pos] || (d.gk ? 'Goalkeeper' : 'Not given')) + (d.number ? ', shirt ' + d.number : '')],
     ['Mobile', d.phone],
     ['Email', d.email],
     ['Emergency contact', d.emergencyName + ' · ' + d.emergencyPhone +
@@ -18521,7 +18533,7 @@ function appsScriptSource(to, key, title) {
     '    "",',
     '    "Name:         " + name,',
     '    "Team:         " + (d.teamName || "-") + (d.captain ? "  (team captain)" : ""),',
-    '    "Position:     " + (d.gk ? "Goalkeeper" : "Outfield"),',
+    '    "Position:     " + ({ GK: "Goalkeeper", DF: "Defender", MF: "Midfielder", LW: "Left wing", RW: "Right wing", FW: "Forward" }[d.pos] || (d.gk ? "Goalkeeper" : "Not given")),',
     '    "Mobile:       " + (d.phone || "-"),',
     '    "Email:        " + (d.email || "-"),',
     '    "Emergency:    " + (d.emergencyName || "-") + "  " + (d.emergencyPhone || ""),',
@@ -23865,11 +23877,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "17 Dec 05:39 · 39ff313". Nothing
+   the answer, and BUILD came out as the literal "18 Dec 01:36 · b4fe480". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '17 Dec 05:39 · 39ff313';
+const BUILD_RAW = '18 Dec 01:36 · b4fe480';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
