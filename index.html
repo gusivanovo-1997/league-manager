@@ -3954,8 +3954,25 @@ function inLeague(id, fn) {
 const fixTeams = l => {
   if (!Array.isArray(l.teams)) l.teams = [];
   l.teams.forEach(t => { if (t && !Array.isArray(t.players)) t.players = []; });
-  return renumberNights(l);
+  return renumberNights(drawsStand(l));
 };
+/* KING OF THE COURT COUNTS THE SCORE (Gus). A game level at the whistle is
+   a draw: no extra time, no shoot-out, nobody wins it. It used to be pushed
+   into a shoot-out to have a winner, and Edit result would not save a level
+   score without one, so a 1-1 typed in afterwards carried a 1-0 shoot-out
+   and counted as a win nobody played for — Blue 6 on the night where the
+   scores say 5. A shoot-out already on a level game is set aside, not
+   thrown away (f.pensOff), and nothing reads it. */
+function drawsStand(l) {
+  if (!l || !l.season || l.season.format !== 'rachao' || !Array.isArray(l.fixtures)) return l;
+  l.fixtures.forEach(f => {
+    if (!f || f.stage !== 'regular' || (+f.homeGoals || 0) !== (+f.awayGoals || 0)) return;
+    if (f.homePens == null && f.awayPens == null && !(f.pens || []).length && !f.aet) return;
+    f.pensOff = { h: f.homePens, a: f.awayPens, kicks: f.pens || [] };
+    delete f.homePens; delete f.awayPens; delete f.pens; f.aet = false; delete f.ntH; delete f.ntA;
+  });
+  return l;
+}
 /* A RACHÃO'S NIGHTS, NUMBERED IN THE ORDER THEY WERE PLAYED. Since the
    draw stopped laying out games, a night's games are made one at a time by
    the hat — and the first game of every night was stamped round 1, because
@@ -4550,14 +4567,7 @@ function standings(only) {
     const h = rows[f.homeId], a = rows[f.awayId];
     const hg = f.homeGoals | 0, ag = f.awayGoals | 0;
     h.P++; a.P++; h.GF += hg; h.GA += ag; a.GF += ag; a.GA += hg;
-    /* King of the Court has no draws: a game level at the whistle is settled
-       by the shoot-out, and the night counts it as a win (winnerOf). The
-       team's Won / Drawn read it as a draw, so Blue Bib's 1-1 won 1-0 on
-       penalties was six games won on the titles and five on the team. */
-    const sw = isSeries() && hg === ag ? winnerOf(f) : null;
-    if (sw) { const W = sw === f.homeId ? h : a, L = W === h ? a : h;
-      W.W++; L.L++; W.Pts += DB.season.pointsWin; L.Pts += DB.season.pointsLoss; }
-    else if (hg > ag) { h.W++; a.L++; h.Pts += DB.season.pointsWin; a.Pts += DB.season.pointsLoss; }
+    if (hg > ag) { h.W++; a.L++; h.Pts += DB.season.pointsWin; a.Pts += DB.season.pointsLoss; }
     else if (hg < ag) { a.W++; h.L++; a.Pts += DB.season.pointsWin; h.Pts += DB.season.pointsLoss; }
     else { h.D++; a.D++; h.Pts += DB.season.pointsDraw; a.Pts += DB.season.pointsDraw; }
   });
@@ -13353,7 +13363,7 @@ const PERIODS = ['H1', 'BRK', 'H2'];
 /* Extra time exists only in a knockout match (gold or silver semi or final,
    3rd place): two halves of DB.season.etMin minutes, after which a level
    match goes to the penalty shoot-out. */
-const isKO = f => !!f && (f.stage !== 'regular' || isCup() || isSeries() ||
+const isKO = f => !!f && (f.stage !== 'regular' || isCup() ||
   (isWorld() && (f.round || 0) > WC_GRD));                      // a group match may be drawn; a tie may not
 const koNeedWinner = () => isSeries()
   ? 'The night is decided on games won, so this one needs a winner — extra time, or the shoot-out on the match screen.'
@@ -15929,6 +15939,7 @@ function worldAdvance() {
 }
 function winnerOf(f) {
   if (!f || f.status !== 'final') return null;
+  if (isSeries() && f.stage === 'regular' && +f.homeGoals === +f.awayGoals) return null;   // a draw: see drawsStand
   if (f.homeGoals > f.awayGoals) return f.homeId;
   if (f.awayGoals > f.homeGoals) return f.awayId;
   if (f.homePens != null && f.awayPens != null && f.homePens !== f.awayPens)
@@ -16884,9 +16895,6 @@ $('btnHonourNew').onclick = endHonourEdit;
    runner-up, no third, and a title that belongs to a Thursday rather than
    to a season. What it has instead is this — who has played whom, and how
    often. */
-// a level score settled on penalties says so wherever the night is listed, or 1-1 reads as a draw that was counted as a win
-const penNote = f => f && f.status === 'final' && +f.homeGoals === +f.awayGoals && f.homePens != null && f.awayPens != null &&
-  f.homePens !== f.awayPens ? ' <span style="white-space:nowrap;opacity:.65;font-size:.8em;font-weight:400">(' + f.homePens + '&ndash;' + f.awayPens + ' pens)</span>' : '';
 function paintMeetings(el) {
   const done = DB.fixtures.filter(f => f.status === 'final' && !isOff(f) && f.homeId && f.awayId)
     .sort((a, b) => String((b.date || '') + (b.time || '')).localeCompare(String((a.date || '') + (a.time || ''))));
@@ -16991,7 +16999,7 @@ function paintSeriesHonours(el) {
       (games.length ? '<table class="shng hontbl">' + games.map(f => { const s = shownScore(f);
           return '<tr><td class="muted">' + esc(f.time || '') + '</td>' +
             '<td class="rr">' + side(f, f.homeId, true) + '</td>' +
-            '<td class="sc">' + s.h + '&ndash;' + s.a + penNote(f) + '</td>' +
+            '<td class="sc">' + s.h + '&ndash;' + s.a + '</td>' +
             '<td>' + side(f, f.awayId) + '</td></tr>'; }).join('') + '</table>'
         : '<div class="small muted" style="margin-top:7px">These games are no longer on the schedule. ' +
             'The night stands as it was played.</div>') + verdict + fix + '</div>';
@@ -20446,7 +20454,7 @@ function publicPageHtml() {
         '</span>' + tag + '</div>' +
         (games.length ? '<table class="shng">' + games.map(f => { const sc = shownScore(f);
             return '<tr><td class="rr">' + side(f, f.homeId, true) + '</td>' +
-              '<td class="sc">' + sc.h + '&ndash;' + sc.a + penNote(f) + '</td>' +
+              '<td class="sc">' + sc.h + '&ndash;' + sc.a + '</td>' +
               '<td>' + side(f, f.awayId) + '</td></tr>'; }).join('') + '</table>'
           : '<div class="note">These games are no longer on the schedule. The night stands as it was played.</div>') +
         verdict + '</div>';
@@ -23951,11 +23959,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "18 Dec 03:42 · 049b5d7". Nothing
+   the answer, and BUILD came out as the literal "18 Dec 03:47 · d446117". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '18 Dec 03:42 · 049b5d7';
+const BUILD_RAW = '18 Dec 03:47 · d446117';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
