@@ -7996,6 +7996,13 @@ function nightBoard() {
     const n = by[f.date] = by[f.date] || { date: f.date, of: 0, played: 0, w: {}, gd: {}, ids: {},
       fx: [], games: {}, lastPlay: {} };
     if (isOff(f)) return;
+    /* A night that has been FINISHED is what was played on it. A game of it
+       reset as unplayed afterwards (or reopened to be corrected) used to
+       stay in the count, so the closed night read "2 of 3", kept the title
+       it was finished with and showed a game the Honours tab no longer
+       listed — and being shut, it could never be finished again. Played
+       again and confirmed, the game counts once more. */
+    if (f.status !== 'final' && nightShut(f.date)) return;
     n.of++;
     n.fx.push(f.id);                    // which games this night was counted from: see nightCut
     n.ids[f.homeId] = n.ids[f.awayId] = 1;
@@ -8301,6 +8308,25 @@ const nightGone = (rec, live, here) => {
   if (!rec.fx.every(id => away[id])) return false;
   return !nightCut(rec, { of: 0, fx: [] }, here);
 };
+/* A GAME DELETED BY HAND leaves its night's record too. The record holds
+   on to games that went missing so that a schedule tidied up weeks later
+   cannot take wins off anybody — but a manager deleting one match from the
+   Draw tab, after a question naming it, is correcting the night, and the
+   Honours tab kept counting the deleted game's win (and the title it gave)
+   under a list of results that no longer had it. So the record lets go of
+   that one id and is counted again from what is left; a night with nothing
+   left on it leaves the record. */
+function releaseNight(f) {
+  if (!f || !isSeries() || !Array.isArray(DB.titles)) return;
+  const rec = DB.titles.find(r => r && r.date === f.date && (r.fx || []).indexOf(f.id) >= 0);
+  if (!rec) return;
+  rec.fx = rec.fx.filter(id => id !== f.id);
+  if (rec.of != null) rec.of = Math.max(0, rec.of - 1);
+  if (!rec.fx.length) {
+    safetyCopy('a night whose last game was deleted leaving the record');
+    DB.titles = DB.titles.filter(r => r !== rec);
+  }
+}
 /* THE RECORD. A night that has been played is written down — the date, who
    took it, and how many games each side won on it — and it stays written
    whatever happens to the schedule afterwards. Redrawing the year, or
@@ -12517,7 +12543,7 @@ function editFixture(id) {
            (lost.length ? '\n\nIt has ' + lost.join(', ') +
              '. All of that goes with it — the table, scorers, matches played and the attendance money drop it.'
              : '\n\nThat night is a match shorter. Add a match, on the Draw tab, puts one back.'))) return false;
-       DB.fixtures = DB.fixtures.filter(x => x.id !== id); save(); render();
+       DB.fixtures = DB.fixtures.filter(x => x.id !== id); releaseNight(fx); save(); render();
      } },
      ...(wipeable(f) ? [{ label: 'Reset as unplayed', cls: 'bad', fn: () => resetMatch(f) ? undefined : false }] : []),
      { label: 'Cancel' },
@@ -16934,6 +16960,19 @@ function paintSeriesHonours(el) {
           '<span class="swy">share the night</span><span class="swp">+1 each</span></div>'
       : '<div class="swon none"><span class="swt"><b>No winner</b></span>' +
           '<span class="swy">nothing was won on this night</span></div>';
+    /* A record that no longer matches the results listed under it: a game
+       of it deleted, or reset, before a deleted game let go of its night
+       (releaseNight). The record held on to it on purpose, so it is not
+       changed behind anybody's back — a manager is shown the difference and
+       recounts it with one button. */
+    const w2 = {}; games.forEach(f => { const x = winnerOf(f); if (x) w2[x] = (w2[x] || 0) + 1; });
+    const sameW = (a, b) => Object.keys(Object.assign({}, a, b)).every(id => (a[id] || 0) === (b[id] || 0));
+    const sum = o => Object.values(o).reduce((s, v) => s + (+v || 0), 0);
+    const stuck = !live && !sameW(n.w || {}, w2);
+    const fix = stuck && isMgr() ? '<div class="small" style="margin-top:8px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px">' +
+        'This night is on record with ' + plural(sum(n.w || {}), 'win') + ', and the results above have ' + plural(sum(w2), 'win') +
+        ' — a game of it was deleted or reset after it was finished. ' +
+        '<button class="btn sm" data-recount="' + esc(n.date) + '">Recount this night from its results</button></div>' : '';
     return '<div class="shn' + (!live && won.length ? ' took' : '') + '">' +
       '<div class="shnhd"><span class="ndate">' + esc(fmtDate(n.date)) + '</span>' +
       '<span class="nwins">' + (held.length ? held : DB.teams).map(t => '<span class="nw' +
@@ -16945,7 +16984,7 @@ function paintSeriesHonours(el) {
             '<td class="sc">' + s.h + '&ndash;' + s.a + '</td>' +
             '<td>' + side(f, f.awayId) + '</td></tr>'; }).join('') + '</table>'
         : '<div class="small muted" style="margin-top:7px">These games are no longer on the schedule. ' +
-            'The night stands as it was played.</div>') + verdict + '</div>';
+            'The night stands as it was played.</div>') + verdict + fix + '</div>';
   };
   const roll = T.roll.slice().reverse();                      // the latest night first
   const open = T.board.filter(x => !x.done && x.played);      // and tonight, still being played, above it
@@ -16959,6 +16998,31 @@ function paintSeriesHonours(el) {
       'the last game played down to the first, with who took it underneath.</div>' +
     (roll.length || open.length ? open.map(n => line(n, true)).join('') + roll.map(n => line(n, false)).join('')
       : '<div class="empty">No night has been played yet.</div>');
+  el.querySelectorAll('[data-recount]').forEach(btn => btn.onclick = () => recountNight(btn.dataset.recount));
+}
+/* Write a finished night down again from the results on the schedule now:
+   who won most of the games confirmed on that date. With none left, the
+   night leaves the record. Step back undoes it. */
+function recountNight(date) {
+  if (!requireMgr('Recounting a night')) return;
+  const x = nightBoard().find(n => n.date === date);
+  const fin = (DB.fixtures || []).filter(f => f && f.date === date && f.stage === 'regular' && f.status === 'final' && !isOff(f));
+  const who = x && x.played && (x.top || []).length ? nameList(x.top) : null;
+  if (!ask('Recount ' + fmtDate(date) + ' from its results?\n\n' + plural(fin.length, 'game') + ' confirmed on it' +
+      (fin.length ? (who ? ', and ' + who + (x.top.length > 1 ? ' share' : ' takes') + ' the night.' : ' — nobody takes the night.')
+        : ' — the night comes off the record.'))) return;
+  if (!brace('recounting ' + fmtDate(date))) return;
+  const rec = (DB.titles || []).find(r => r && r.date === date);
+  if (!fin.length || !x) DB.titles = (DB.titles || []).filter(r => r !== rec);
+  else {
+    const now = { date: date, won: (x.top || []).slice(), w: Object.assign({}, x.w), ids: Object.keys(x.ids || {}),
+      of: fin.length, fx: fin.map(f => f.id) };
+    if (rec) { Object.keys(rec).forEach(k => delete rec[k]); Object.assign(rec, now); }
+    else DB.titles = (DB.titles || []).concat(now);
+  }
+  if (save() === false) return;
+  render();
+  toast(fmtDate(date) + ' recounted — ' + (fin.length ? (who ? who + ' took it' : 'no winner') : 'taken off the record') + '.', 'ok');
 }
 function renderHonours() {
   const h2h = $('h2hCard'), hnAdd = $('hnAddCard'), ser = $('serHonCard');
@@ -23877,11 +23941,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "18 Dec 01:36 · b4fe480". Nothing
+   the answer, and BUILD came out as the literal "18 Dec 03:36 · 438ba9e". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '18 Dec 01:36 · b4fe480';
+const BUILD_RAW = '18 Dec 03:36 · 438ba9e';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
