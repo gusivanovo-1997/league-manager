@@ -236,6 +236,11 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   background:var(--chip);color:var(--dim)}
 .pill.ok{color:var(--ok);border-color:rgba(94,232,138,.4)}
 .pill.warn{color:var(--warn);border-color:rgba(255,210,77,.4)}
+.impsheet{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.impsheet>div{flex:1 0 100%}
+.impcol{display:flex;flex-direction:column;gap:3px;padding:6px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:8px;min-width:120px;max-width:180px;flex:1 1 140px}
+.impcol span{display:flex;flex-direction:column;font-size:12px;line-height:1.25;overflow:hidden}.impcol i{color:var(--muted);font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.impcol select{font-size:13px;padding:4px 6px;min-height:0;height:auto}
+.imptbl{width:100%;font-size:13px}.imptbl td,.imptbl th{padding:4px 6px;text-align:left;vertical-align:top}.imptbl tr.off td{opacity:.4}
 .pill.bad{color:var(--bad);border-color:rgba(255,107,107,.4)}
 .pill.acc{color:var(--accent);border-color:rgba(77,163,255,.4)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:-1px;border:1px solid rgba(0,0,0,.35)}
@@ -2934,6 +2939,7 @@ tspan.gstar{fill:var(--gold)}
           <input type="color" id="newTeamColour2" value="#6b3300" style="width:46px;padding:2px;height:32px" aria-label="Second colour">
           <i class="tsph" id="newTeamBall" style="width:26px;height:26px"></i></span>
         <button class="btn accent" id="btnAddTeam">Add team</button>
+        <button class="btn" id="btnImpTeams" data-tip="Read players and their teams from a spreadsheet, CSV or text list">Import players</button>
         <div class="spacer"></div>
         <span class="muted small">Five on court including the keeper, by default. Squad max is set in Settings.</span>
       </div>
@@ -2966,6 +2972,7 @@ tspan.gstar{fill:var(--gold)}
           </select></label>
         <div class="spacer"></div>
         <span class="muted small" id="plCount"></span>
+        <button class="btn sm" id="btnImpPlayers" data-tip="Read players and their teams from a spreadsheet, CSV or text list">Import players</button>
       </div>
     </div>
     <div id="plList"></div>
@@ -9483,6 +9490,7 @@ function paintNewBall() {
 }
 $('newTeamColour').oninput = paintNewBall;
 $('newTeamColour2').oninput = paintNewBall;
+$('btnImpTeams').onclick = $('btnImpPlayers').onclick = () => importPlayers();
 $('btnAddTeam').onclick = () => {
   if (!requireMgr('Adding a team')) return;
   const n = $('newTeamName').value.trim();
@@ -9832,6 +9840,485 @@ function renderTeams() {
   bindPitch($('teamList'));
   countUpAll('#teamList td.num');
 }
+/* ══════════════ IMPORT PLAYERS ══════════════
+   Lists of players arrive in every shape (Gus): a club's spreadsheet, a
+   registration export, a CSV, a list pasted out of WhatsApp. Import players
+   (Teams, beside Add team, and the Players tab) reads any of them, works out
+   which column is the name, the email, the position and the team, shows what
+   it found, and only then writes anything.
+   Everybody is matched against the players already here — email first, then
+   mobile, then the name (accents, capitals and "Surname, First" ignored) —
+   and a match keeps the same person, so their goals, matches, cards and
+   titles carry on adding up. Only somebody nobody matches is made new.
+   An .xlsx is a zip of XML: it is opened here with the browser's own
+   DecompressionStream, the same one the registration forms use, so nothing
+   is fetched and it works offline. */
+const IMP_FIELDS = [['', '— ignore —'], ['name', 'Full name'], ['first', 'First name'], ['last', 'Last name'],
+  ['email', 'Email'], ['phone', 'Mobile'], ['team', 'Team'], ['pos', 'Position'], ['number', 'Shirt number'],
+  ['dob', 'Date of birth'], ['captain', 'Captain']];
+const impFold = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const impKey = s => impFold(s).replace(/[^a-z0-9]+/g, '');
+// headers people actually write, by the field they mean; the first list a header falls into wins
+const IMP_HEADS = [
+  ['skip', /emergenc|parent|guardian|next ?of ?kin|kin\b|relationship|doctor|medical|allerg|signature|timestamp|submitted/],
+  ['email', /e-?mail|^mail$|email ?address|correo/],
+  ['phone', /phone|mobile|^mob$|cell|telefon|telemovel|whats ?app|contact ?(no|number)|celular/],
+  ['dob', /birth|^dob$|^d\.?o\.?b\.?$|birthday|born|nascimento/],
+  ['first', /first|given|fore ?name|^primeiro/],
+  ['last', /last ?name|surname|family|sobrenome|apellido/],
+  ['team', /team|club|squad|^side$|equipe|equipa|^time$|^group$/],
+  ['captain', /^capt|^c$|captain/],
+  ['number', /shirt|jersey|kit|^no\.?$|^num|^number$|^#$|numero|camisa/],
+  ['pos', /position|^pos\.?$|^role$|posi[cç]/],
+  ['name', /name|player|jogador|nome|participant|member|athlete/]];
+function impHead(h) {
+  const f = impFold(h);
+  if (!f || f.length > 40) return '';
+  const hit = IMP_HEADS.find(([, re]) => re.test(f));
+  return hit && hit[0] !== 'skip' ? hit[0] : hit ? 'skip' : '';
+}
+// a position in any of the words people use for it
+function impPos(s) {
+  const f = impFold(s).replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!f) return '';
+  if (/^(gk|gr|gl|g|goal ?keeper|keeper|goalie|goleiro|guarda redes|portero|gol)$/.test(f) || /keeper|goalie|goleir/.test(f)) return 'GK';
+  if (/^(lw|lm|left( wing(er)?)?|ala esquerd[ao]|ala izquierd[ao])$/.test(f) || /left wing/.test(f)) return 'LW';
+  if (/^(rw|rm|right( wing(er)?)?|ala direit[ao]|ala derech[ao])$/.test(f) || /right wing/.test(f)) return 'RW';
+  if (/^(df|d|def|cb|lb|rb|fb|back|defen[cs]e|defender|centre back|center back|full back|fixo|zagueiro|defensa|beque)$/.test(f) || /defen|back\b|fixo|zague/.test(f)) return 'DF';
+  if (/^(fw|f|fwd|st|cf|ss|striker|forward|attack|attacker|pivot|pivo|atacante|delantero|avancado)$/.test(f) || /striker|forward|attack|pivo/.test(f)) return 'FW';
+  if (/^(mf|m|mid|cm|dm|am|cdm|cam|midfield|midfielder|meio|meia|medio|ala|wing|winger|universal)$/.test(f) || /midfield|winger/.test(f)) return 'MF';
+  return '';
+}
+const impYes = s => /^(y|yes|true|x|1|c|capt|captain|sim|si|✓|✔)$/i.test(String(s || '').trim());
+function impDob(v) {
+  const s = String(v || '').trim();
+  if (!s) return '';
+  if (/^\d{5}(\.\d+)?$/.test(s) && +s > 3000 && +s < 80000) {           // a spreadsheet date number
+    return new Date(Date.UTC(1899, 11, 30) + Math.floor(+s) * 86400000).toISOString().slice(0, 10);
+  }
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+  m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/);          // day first, as written here
+  if (m) { let y = +m[3]; if (y < 100) y += y > (new Date().getFullYear() % 100) ? 1900 : 2000;
+    if (+m[2] > 12 && +m[1] <= 12) [m[1], m[2]] = [m[2], m[1]];
+    return y + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'); }
+  return '';
+}
+
+/* ── reading the file ── */
+async function impUnzip(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  let eo = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 70000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eo = i; break; }
+  if (eo < 0) throw new Error('not a zip');
+  const n = dv.getUint16(eo + 10, true), out = {}, dec = new TextDecoder();
+  let p = dv.getUint32(eo + 16, true);
+  for (let k = 0; k < n; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const meth = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true),
+      nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true),
+      lo = dv.getUint32(p + 42, true), name = dec.decode(u8.subarray(p + 46, p + 46 + nl));
+    out[name] = { meth, csize, lo };
+    p += 46 + nl + xl + cl;
+  }
+  out.read = async name => {
+    const e = out[name];
+    if (!e) return null;
+    const s = e.lo + 30 + dv.getUint16(e.lo + 26, true) + dv.getUint16(e.lo + 28, true);
+    const raw = u8.subarray(s, s + e.csize);
+    if (e.meth === 0) return dec.decode(raw);
+    const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return await new Response(stream).text();
+  };
+  return out;
+}
+const impXml = s => new DOMParser().parseFromString(s, 'application/xml');
+const impTags = (el, t) => Array.from(el.getElementsByTagNameNS('*', t));
+async function impXlsx(buf) {
+  const z = await impUnzip(buf);
+  const wb = await z.read('xl/workbook.xml');
+  if (!wb) {                                    // an OpenDocument sheet (.ods): one content.xml
+    const c = await z.read('content.xml');
+    if (!c) throw new Error('no sheets');
+    return impTags(impXml(c), 'table').map(tb => ({ name: tb.getAttribute('table:name') || '', rows: impTags(tb, 'table-row').flatMap(r => {
+      const row = [];
+      impTags(r, 'table-cell').forEach(c => { const rep = Math.min(+(c.getAttribute('table:number-columns-repeated') || 1), 50);
+        const v = impTags(c, 'p').map(p => p.textContent).join(' ');
+        for (let i = 0; i < rep; i++) row.push(v); });
+      const rr = Math.min(+(r.getAttribute('table:number-rows-repeated') || 1), 1);
+      return Array(rr).fill(row);
+    }) }));
+  }
+  const ss = [], sst = await z.read('xl/sharedStrings.xml');
+  if (sst) impTags(impXml(sst), 'si').forEach(si => ss.push(impTags(si, 't').map(t => t.textContent).join('')));
+  const rels = {}, rx = await z.read('xl/_rels/workbook.xml.rels');
+  if (rx) impTags(impXml(rx), 'Relationship').forEach(r => rels[r.getAttribute('Id')] = r.getAttribute('Target'));
+  const colN = ref => { let n = 0; for (const ch of ref.replace(/\d+/g, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+  const out = [];
+  for (const sh of impTags(impXml(wb), 'sheet')) {
+    const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+    let tgt = rels[rid] || '';
+    tgt = tgt.startsWith('/') ? tgt.slice(1) : 'xl/' + tgt.replace(/^\.\//, '');
+    const x = await z.read(tgt);
+    if (!x) continue;
+    const rows = [];
+    impTags(impXml(x), 'row').forEach(r => {
+      const row = [];
+      impTags(r, 'c').forEach((c, i) => {
+        const ref = c.getAttribute('r'), t = c.getAttribute('t'), v = impTags(c, 'v')[0];
+        let val = t === 'inlineStr' ? impTags(c, 't').map(e => e.textContent).join('') : v ? v.textContent : '';
+        if (t === 's') val = ss[+val] || '';
+        if (t === 'b') val = val === '1' ? 'TRUE' : 'FALSE';
+        row[ref ? colN(ref) : i] = val;
+      });
+      for (let i = 0; i < row.length; i++) if (row[i] == null) row[i] = '';
+      rows[(+r.getAttribute('r') || rows.length + 1) - 1] = row;
+    });
+    out.push({ name: sh.getAttribute('name') || '', rows: Array.from(rows, r => r || []) });
+  }
+  return out;
+}
+// text: tabs, commas, semicolons or bars, whichever splits the lines most evenly; quotes respected
+function impText(txt, name) {
+  txt = String(txt || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const lines = txt.split('\n').filter(l => l.trim());
+  const split = (line, d) => {
+    const out = []; let cur = '', q = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (q) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; }
+      else if (ch === '"' && !cur.trim()) q = true;
+      else if (ch === d) { out.push(cur.trim()); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur.trim());
+    return out;
+  };
+  let best = null, bestScore = 0;
+  ['\t', ',', ';', '|'].forEach(d => {
+    const counts = lines.slice(0, 40).map(l => split(l, d).length);
+    const multi = counts.filter(c => c > 1);
+    if (!multi.length) return;
+    const mode = multi.sort((a, b) => multi.filter(x => x === a).length - multi.filter(x => x === b).length).pop();
+    const score = counts.filter(c => c === mode).length / counts.length * (d === ',' ? 0.9 : 1);
+    if (score > bestScore && score >= 0.5) { best = d; bestScore = score; }
+  });
+  // "John Smith, GK" in a pasted list is still a comma list; one name per line is a list of one column
+  return [{ name: name || '', rows: lines.map(l => best ? split(l, best) : [l.trim()]) }];
+}
+function impHtml(html, name) {
+  const d = new DOMParser().parseFromString(html, 'text/html');
+  const tbs = Array.from(d.querySelectorAll('table'));
+  if (!tbs.length) return impText(d.body ? d.body.innerText || d.body.textContent : html, name);
+  return tbs.map((tb, i) => ({ name: tbs.length > 1 ? '' : name, rows: Array.from(tb.rows).map(r => Array.from(r.cells).map(c => c.textContent.trim())) }));
+}
+async function impRead(file) {
+  const buf = await file.arrayBuffer(), u8 = new Uint8Array(buf.slice(0, 8));
+  const base = file.name.replace(/\.[^.]+$/, '');
+  if (u8[0] === 0x50 && u8[1] === 0x4b) return impXlsx(buf);              // PK: .xlsx / .ods
+  if (u8[0] === 0xd0 && u8[1] === 0xcf) throw new Error('old-xls');          // the 1997 Excel format
+  let txt = new TextDecoder('utf-8').decode(buf);
+  if (txt.includes('\uFFFD')) txt = new TextDecoder('windows-1252').decode(buf);
+  if (/^\s*</.test(txt) && /<table/i.test(txt)) return impHtml(txt, base);  // an "Excel" file that is really a web page
+  return impText(txt, base);
+}
+
+/* ── working out what is in it ── */
+// a sheet name that names nothing (Sheet1, Plan1, Form responses) is not a team
+const impPlainSheet = n => !n || /^(sheet|plan|folha|hoja|feuil|tabelle|page)\s*\d*$|respons|registr|players?$|jogadores|list|export|data|form|^all/i.test(impFold(n));
+function impGuessCols(rows) {
+  const width = Math.max(0, ...rows.map(r => r.length)), map = {};
+  const sample = rows.slice(0, 60);
+  for (let c = 0; c < width; c++) {
+    const vals = sample.map(r => String(r[c] || '').trim()).filter(Boolean);
+    if (!vals.length) continue;
+    const share = fn => vals.filter(fn).length / vals.length;
+    if (share(v => /@/.test(v)) > .6) map[c] = 'email';
+    else if (share(v => v.replace(/\D/g, '').length >= 8 && !/[a-z]/i.test(v)) > .6) map[c] = 'phone';
+    else if (share(v => impPos(v)) > .6) map[c] = 'pos';
+    else if (share(v => /^#?\d{1,2}$/.test(v)) > .7) map[c] = 'number';
+    else if (share(v => DB.teams.some(t => impKey(t.name) === impKey(v))) > .5) map[c] = 'team';
+  }
+  // the name: the first column of mostly letters nobody has claimed
+  for (let c = 0; c < width; c++) {
+    if (map[c]) continue;
+    const vals = sample.map(r => String(r[c] || '').trim()).filter(Boolean);
+    if (vals.length && vals.filter(v => /[a-z]/i.test(v) && !/@/.test(v)).length / vals.length > .6) { map[c] = 'name'; break; }
+  }
+  return map;
+}
+function impMapSheet(sh) {
+  const rows = sh.rows;
+  let head = -1, best = 0, map = {};
+  rows.slice(0, 15).forEach((r, i) => {
+    const m = {}; let n = 0, named = false;
+    r.forEach((v, c) => { const f = impHead(v); if (f && f !== 'skip' && !Object.values(m).includes(f)) { m[c] = f; n++; }
+      if (f === 'name' || f === 'first' || f === 'last') named = true; });
+    // a header names the player somewhere, or names two things at least
+    if ((named || n >= 2) && n > best) { best = n; head = i; map = m; }
+  });
+  if (head < 0) map = impGuessCols(rows);
+  return { head, map };
+}
+// a row standing on its own between players is a team's heading ("Rovers", "Team: Rovers", "ROVERS:")
+function impHeading(r, map) {
+  const cells = r.map(v => String(v || '').trim()).filter(Boolean);
+  if (cells.length !== 1) return '';
+  const v = cells[0], m = v.match(/^(?:team|equipa|equipe|time)\s*[:\-–]\s*(.+)$/i);
+  if (m) return m[1].trim();
+  if (/:$/.test(v)) return v.replace(/:$/, '').trim();
+  if (DB.teams.some(t => impKey(t.name) === impKey(v)) || benchedByName(v)) return v;
+  // with columns known, a single cell that sits outside the name column is a heading
+  const c = r.findIndex(x => String(x || '').trim());
+  if (Object.keys(map).length > 1 && map[c] !== 'name' && map[c] !== 'first') return v;
+  return '';
+}
+// "7. John Smith (GK) c" → number 7, John Smith, GK, captain
+function impTidyName(raw, row) {
+  let s = String(raw || '').replace(/\s+/g, ' ').trim();
+  let m = s.match(/^#?(\d{1,2})[.)\-:\s]+(?=\D)/);
+  if (m) { if (row.number == null) row.number = +m[1]; s = s.slice(m[0].length).trim(); }
+  const em = s.match(/[\w.+-]+@[\w-]+\.[\w.-]+/);
+  if (em) { if (!row.email) row.email = em[0]; s = s.replace(em[0], '').trim(); }
+  const ph = s.match(/\+?\d[\d\s-]{7,}\d/);
+  if (ph) { if (!row.phone) row.phone = ph[0]; s = s.replace(ph[0], '').trim(); }
+  if (/\((c|capt|captain)\)|\s(c)$/i.test(s)) { row.captain = true; s = s.replace(/\((c|capt|captain)\)|\s(c)$/i, '').trim(); }
+  m = s.match(/\s*(?:\(([^)]+)\)|[-–—|\/]\s*([^-–—|\/]+))$/);
+  if (m) { const p = impPos(m[1] || m[2]); if (p) { if (!row.pos) row.pos = p; s = s.slice(0, m.index).trim(); } }
+  s = s.replace(/[,;\-–—]+$/, '').trim();
+  // "Smith, John" is a surname first
+  if (/^[^,]+,\s*[^,]+$/.test(s)) { const [a, b] = s.split(','); s = b.trim() + ' ' + a.trim(); }
+  return s;
+}
+const impNameKey = s => impFold(s).replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
+function impFindPerson(r) {
+  const e = normEmail(r.email), ph = normPhone(r.phone), k = impNameKey(r.first + ' ' + r.last);
+  const kk = k.split(' ');
+  const swapped = kk.length > 1 ? kk.slice(1).join(' ') + ' ' + kk[0] : '';
+  let by = null, why = '';
+  if (e) { by = DB.people.find(p => normEmail(p.email) === e); why = 'email'; }
+  if (!by && ph && ph.length >= 8) { by = DB.people.find(p => normPhone(p.phone) === ph); why = 'mobile'; }
+  if (!by && k) {
+    const hits = DB.people.filter(p => { const n = impNameKey(fullName(p)); return n === k || (swapped && n === swapped); });
+    // two people with the same name: the one not a guest, or the one in a team
+    by = hits.find(p => !p.guest && personTeam(p.id)) || hits.find(p => !p.guest) || hits[0] || null; why = 'name';
+  }
+  return by ? { p: by, why } : null;
+}
+function impTeamFor(name) {
+  const k = impKey(name);
+  if (!k) return null;
+  const t = DB.teams.find(x => impKey(x.name) === k);
+  if (t) return { id: t.id, name: t.name, how: 'have' };
+  const b = benchedByName(name);
+  return b ? { id: b.id, name: b.name, how: 'aside' } : { id: null, name: String(name).trim(), how: 'new' };
+}
+// every sheet into player rows, under the column choices given (or worked out)
+function impPlan(sheets, maps) {
+  const rows = [], seen = {};
+  sheets.forEach((sh, si) => {
+    const { head, map } = maps[si];
+    const fields = Object.values(map);
+    const sheetTeam = !fields.includes('team') && sheets.filter(s => s.rows.length).length > 1 && !impPlainSheet(sh.name) ? sh.name : '';
+    let section = '';
+    sh.rows.forEach((r, ri) => {
+      if (ri <= head || !r.some(v => String(v || '').trim())) return;
+      const hd = impHeading(r, map);
+      if (hd) { section = hd; return; }
+      const row = { first: '', last: '', email: '', phone: '', team: '', pos: '', number: null, dob: '', captain: false };
+      let name = '';
+      Object.keys(map).forEach(c => {
+        const f = map[c], v = String(r[c] == null ? '' : r[c]).trim();
+        if (!v || !f) return;
+        if (f === 'name') name = name ? name + ' ' + v : v;
+        else if (f === 'first') row.first = v; else if (f === 'last') row.last = v;
+        else if (f === 'email') row.email = (v.match(/[\w.+-]+@[\w-]+\.[\w.-]+/) || [''])[0];
+        else if (f === 'phone') row.phone = v;
+        else if (f === 'team') row.team = v;
+        else if (f === 'pos') row.pos = impPos(v);
+        else if (f === 'number') { const n = parseInt(String(v).replace(/^#/, ''), 10); if (n >= 0 && n < 1000) row.number = n; }
+        else if (f === 'dob') row.dob = impDob(v);
+        else if (f === 'captain') row.captain = impYes(v);
+      });
+      if (name) {
+        name = impTidyName(name, row);
+        if (!row.first && !row.last) { const w = name.split(' '); row.first = w[0]; row.last = w.slice(1).join(' '); }
+      } else { row.first = impTidyName(row.first, row); row.last = row.last.trim(); }
+      const full = (row.first + ' ' + row.last).trim();
+      // headers again, totals, notes: nothing that is not a person
+      if (!full || !/[a-z]/i.test(full) || impHead(full) || /^(total|subtotal|sum|notes?)\b/i.test(full) || full.length > 60) return;
+      row.team = row.team || section || sheetTeam;
+      const key = normEmail(row.email) || impNameKey(full);
+      if (seen[key]) { const o = seen[key]; ['email', 'phone', 'team', 'pos', 'dob'].forEach(f => { if (!o[f] && row[f]) o[f] = row[f]; });
+        if (o.number == null) o.number = row.number; return; }
+      row.sheet = si; row.line = ri + 1; row.on = true;
+      seen[key] = row; rows.push(row);
+    });
+  });
+  rows.forEach(r => { r.match = impFindPerson(r); r.t = r.team ? impTeamFor(r.team) : null; });
+  return rows;
+}
+
+/* ── the dialog ── */
+let IMP = null;
+function importPlayers() {
+  if (!requireMgr('Importing players')) return;
+  IMP = null;
+  modal('Import players', `
+    <p class="small" style="margin-top:0">Any spreadsheet (.xlsx, .csv, .ods), text file or a list pasted below. The columns are
+      worked out for you — name, email, mobile, team, position, shirt number — and you see everything before anything is changed.</p>
+    <div class="row" style="gap:8px;margin-bottom:10px">
+      <button class="btn accent" id="impPick">Choose a file…</button>
+      <input type="file" id="impFile" accept=".xlsx,.xlsm,.xls,.ods,.csv,.tsv,.txt,.htm,.html,text/*" hidden>
+      <span class="muted small" id="impFileName"></span>
+    </div>
+    <div class="field"><label>…or paste a list <span class="muted">(one player a line; a line on its own like "Rovers:" starts a team)</span></label>
+      <textarea id="impPaste" rows="4" placeholder="Rovers:&#10;John Smith, GK, john@mail.com&#10;Ana Souza – Forward"></textarea></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn sm" id="impPasteGo">Read the list</button></div>
+    <div id="impOut"></div>`, [{ label: 'Cancel' }, { label: 'Import', cls: 'accent', fn: () => impApply() }]);
+  impButton();
+  $('impPick').onclick = () => $('impFile').click();
+  $('impFile').onchange = async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    $('impFileName').textContent = f.name;
+    try { impStart(await impRead(f)); }
+    catch (err) {
+      $('impOut').innerHTML = '<div class="empty">' + (err.message === 'old-xls'
+        ? 'This is the old Excel format (.xls, from before 2007), which cannot be opened here. Open it in Excel or Google Sheets and save it as .xlsx or .csv, then choose that.'
+        : 'That file could not be read as a spreadsheet or a list. Try saving it as .xlsx or .csv.') + '</div>';
+      impButton();
+    }
+  };
+  $('impPasteGo').onclick = () => { const t = $('impPaste').value; if (t.trim()) impStart(impText(t, '')); };
+}
+function impButton() {
+  const b = Array.from($('modalFoot').querySelectorAll('button')).pop();
+  const n = IMP ? IMP.rows.filter(r => r.on).length : 0;
+  b.disabled = !n; b.textContent = n ? 'Import ' + n + ' player' + (n === 1 ? '' : 's') : 'Import';
+}
+function impStart(sheets) {
+  sheets = sheets.filter(s => s.rows.some(r => r.some(v => String(v || '').trim())));
+  if (!sheets.length) { $('impOut').innerHTML = '<div class="empty">There is nothing in it to read.</div>'; IMP = null; return impButton(); }
+  IMP = { sheets, maps: sheets.map(impMapSheet), move: true, replace: false, dflt: '' };
+  impPaint();
+}
+function impPaint() {
+  const S = IMP, rows = S.rows = impPlan(S.sheets, S.maps);
+  const opt = cur => IMP_FIELDS.map(([k, n]) => '<option value="' + k + '"' + (k === (cur || '') ? ' selected' : '') + '>' + n + '</option>').join('');
+  const cols = S.sheets.map((sh, si) => {
+    const { head, map } = S.maps[si], width = Math.max(0, ...sh.rows.slice(0, 60).map(r => r.length));
+    const first = sh.rows.slice(head + 1).find(r => r.some(v => String(v || '').trim())) || [];
+    let h = '';
+    for (let c = 0; c < width; c++) {
+      const label = head >= 0 && String(sh.rows[head][c] || '').trim() ? String(sh.rows[head][c]).trim() : 'Column ' + String.fromCharCode(65 + c % 26);
+      const eg = String(first[c] || '').trim();
+      if (head < 0 && !sh.rows.some(r => String(r[c] || '').trim())) continue;
+      h += '<label class="impcol"><span><b>' + esc(label.slice(0, 30)) + '</b>' + (eg ? '<i>' + esc(eg.slice(0, 26)) + '</i>' : '') + '</span>' +
+        '<select data-impc="' + si + ':' + c + '">' + opt(map[c]) + '</select></label>';
+    }
+    return '<div class="impsheet">' + (S.sheets.length > 1 || sh.name ? '<div class="small muted">' + esc(sh.name || 'Sheet ' + (si + 1)) + '</div>' : '') + h + '</div>';
+  }).join('');
+  const have = rows.filter(r => r.match).length, teams = {};
+  rows.forEach(r => { if (r.t) teams[impKey(r.t.name)] = r.t; });
+  const tl = Object.values(teams);
+  const newT = tl.filter(t => t.how === 'new');
+  const noTeam = rows.filter(r => !r.t).length;
+  const dflt = '<option value="">Not in a team — players\u2019 database</option>' +
+    DB.teams.slice().sort((a, b) => a.name.localeCompare(b.name)).map(t => '<option value="' + t.id + '"' + (S.dflt === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('');
+  const squad = tl.filter(t => t.how !== 'new').map(t => {
+    const tm = team(t.id); if (!tm) return '';
+    const add = rows.filter(r => r.on && r.t && r.t.id === t.id && !(r.match && tm.players.some(x => x.personId === r.match.p.id))).length;
+    return tm.players.length + add > DB.season.squadMax ? esc(t.name) + ' will have ' + (tm.players.length + add) : '';
+  }).filter(Boolean);
+  const status = r => {
+    if (!r.match) return '<span class="pill ok">New</span>';
+    const p = r.match.p, now = personTeam(p.id);
+    const mv = r.t && now && now.id !== r.t.id ? ' <span class="pill warn">' + (S.move ? 'moves from ' : 'stays in ') + esc(now.name) + '</span>' : '';
+    return '<span class="pill" title="matched by ' + r.match.why + '">In the tool' + (r.match.why !== 'name' ? ' · ' + r.match.why : '') + '</span>' + mv;
+  };
+  $('impOut').innerHTML =
+    '<h4 style="margin:12px 0 6px">What each column is</h4><div class="small muted" style="margin-bottom:6px">Worked out from your file — change any that are wrong.</div>' + cols +
+    '<h4 style="margin:14px 0 6px">' + rows.length + ' player' + (rows.length === 1 ? '' : 's') + ' found</h4>' +
+    '<div class="small" style="margin-bottom:8px">' + have + ' already in the tool (their goals, matches and cards carry on) · ' + (rows.length - have) + ' new' +
+    (tl.length ? ' · teams: ' + tl.map(t => esc(t.name) + (t.how === 'new' ? ' <span class="pill ok">new</span>' : t.how === 'aside' ? ' <span class="pill">brought back</span>' : '')).join(', ') : '') + '</div>' +
+    (squad.length ? '<div class="small" style="color:var(--warn,#e0a030);margin-bottom:6px">Over the squad limit of ' + DB.season.squadMax + ': ' + squad.join(', ') + '. They are added all the same.</div>' : '') +
+    (noTeam ? '<div class="row small" style="gap:6px;margin-bottom:6px"><span>' + noTeam + ' with no team go to</span><select id="impDflt" style="max-width:260px">' + dflt + '</select></div>' : '') +
+    '<label class="row small" style="gap:6px"><input type="checkbox" id="impMove"' + (S.move ? ' checked' : '') + '> a player already in another team moves to the team in the file</label>' +
+    '<label class="row small" style="gap:6px;margin-bottom:8px"><input type="checkbox" id="impRepl"' + (S.replace ? ' checked' : '') + '> replace an email or mobile already on file <span class="muted">(otherwise only blanks are filled)</span></label>' +
+    '<div class="tbl-wrap" style="max-height:44vh;overflow:auto"><table class="imptbl"><thead><tr><th><input type="checkbox" id="impAll"' + (rows.every(r => r.on) ? ' checked' : '') + '></th><th>Name</th><th>Team</th><th>Pos</th><th>#</th><th>Email</th><th>Mobile</th><th></th></tr></thead><tbody>' +
+    rows.map((r, i) => '<tr class="' + (r.on ? '' : 'off') + '"><td><input type="checkbox" data-impr="' + i + '"' + (r.on ? ' checked' : '') + '></td>' +
+      '<td>' + esc((r.first + ' ' + r.last).trim()) + (r.captain ? ' <span class="muted">(C)</span>' : '') + (r.match && impNameKey(fullName(r.match.p)) !== impNameKey(r.first + ' ' + r.last) ? '<div class="muted small">= ' + esc(fullName(r.match.p)) + '</div>' : '') + '</td>' +
+      '<td>' + (r.t ? esc(r.t.name) : S.dflt && team(S.dflt) ? '<span class="muted">' + esc(team(S.dflt).name) + '</span>' : '<span class="muted">—</span>') + '</td>' +
+      '<td>' + (r.pos || '') + '</td><td>' + (r.number != null ? r.number : '') + '</td>' +
+      '<td>' + esc(r.email) + '</td><td>' + esc(r.phone) + '</td><td>' + status(r) + '</td></tr>').join('') +
+    '</tbody></table></div>' +
+    (newT.length ? '<div class="small muted" style="margin-top:6px">New teams are made with colours of their own; change them on the Teams tab.</div>' : '');
+  $('impOut').querySelectorAll('[data-impc]').forEach(s => s.onchange = () => {
+    const [si, c] = s.dataset.impc.split(':').map(Number), m = IMP.maps[si].map;
+    if (s.value) Object.keys(m).forEach(k => { if (m[k] === s.value && s.value !== 'name') delete m[k]; });
+    if (s.value) m[c] = s.value; else delete m[c];
+    const keep = {}; IMP.rows.forEach(r => keep[(r.first + ' ' + r.last).trim()] = r.on);
+    impPaint();
+    IMP.rows.forEach(r => { const k = (r.first + ' ' + r.last).trim(); if (k in keep) r.on = keep[k]; });
+  });
+  $('impOut').querySelectorAll('[data-impr]').forEach(b => b.onchange = () => { IMP.rows[+b.dataset.impr].on = b.checked; b.closest('tr').classList.toggle('off', !b.checked); impButton(); });
+  $('impAll').onchange = e => { IMP.rows.forEach(r => r.on = e.target.checked); impPaint(); };
+  $('impMove').onchange = e => { IMP.move = e.target.checked; impPaint(); };
+  $('impRepl').onchange = e => { IMP.replace = e.target.checked; };
+  if ($('impDflt')) $('impDflt').onchange = e => { IMP.dflt = e.target.value; impPaint(); };
+  impButton();
+}
+function impApply() {
+  if (!IMP || !IMP.rows.some(r => r.on)) { toast('Choose a file or paste a list first.', 'bad'); return false; }
+  if (!requireMgr('Importing players')) return false;
+  if (!brace('importing players')) return false;
+  const made = {}, n = { add: 0, upd: 0, moved: 0, teams: 0 };
+  const teamOf = r => {
+    if (!r.t) return IMP.dflt && team(IMP.dflt) ? team(IMP.dflt) : null;
+    const k = impKey(r.t.name);
+    if (made[k]) return made[k];
+    let t = DB.teams.find(x => impKey(x.name) === k);
+    if (!t && r.t.how === 'aside') t = unbenchTeam(r.t.id, true);
+    if (!t) { t = { id: uid(), name: r.t.name, colour: randColour(), players: [] }; t.colour2 = t.colour; DB.teams.push(t); n.teams++; }
+    return made[k] = t;
+  };
+  IMP.rows.filter(r => r.on).forEach(r => {
+    const m = impFindPerson(r);                     // again: the other window may have changed things meanwhile
+    let p = m ? m.p : null;
+    if (!p) {
+      p = { id: uid(), firstName: r.first, lastName: r.last, phone: r.phone, email: r.email, dob: r.dob, seasons: [DB.season.name],
+        createdAt: new Date().toISOString(), acceptTerms: false, acceptWaiver: false, signature: null, imported: todayISO() };
+      DB.people.push(p); n.add++;
+    } else {
+      n.upd++;
+      ['email', 'phone', 'dob'].forEach(f => { if (r[f] && (!p[f] || (IMP.replace && f !== 'dob'))) p[f] = r[f]; });
+      if (p.guest) p.guest = false;                 // a guest who turned up on a list is a player now
+      if (!(p.seasons || []).includes(DB.season.name)) p.seasons = (p.seasons || []).concat([DB.season.name]);
+      delete p.aside;
+    }
+    const t = teamOf(r), now = personTeam(p.id);
+    let entry = now ? now.players.find(x => x.personId === p.id) : null;
+    if (t && (!now || (now.id !== t.id && IMP.move))) {
+      if (now) { now.players = now.players.filter(x => x.personId !== p.id); n.moved++; }
+      const keep = entry || {};
+      entry = { personId: p.id, number: keep.number != null ? keep.number : null, captain: false };
+      if (keep.pos) setPos(entry, keep.pos);
+      t.players.push(entry);
+      logMove(p.id, now ? now.id : null, t.id);
+    }
+    if (entry) {
+      if (r.pos) setPos(entry, r.pos);
+      if (r.number != null) entry.number = r.number;
+      if (r.captain) { const tm = personTeam(p.id); if (tm) tm.players.forEach(x => x.captain = x.personId === p.id); }
+    }
+  });
+  save(); render();
+  toast(n.add + ' new player' + (n.add === 1 ? '' : 's') + ', ' + n.upd + ' already here updated' +
+    (n.moved ? ', ' + n.moved + ' moved team' : '') + (n.teams ? ', ' + n.teams + ' new team' + (n.teams === 1 ? '' : 's') : '') + '.', 'ok');
+  IMP = null;
+}
+
 function addPlayerToTeam(tid) {
   if (!requireMgr('Adding a player')) return;
   const free = DB.people.filter(p => !p.guest && !personTeam(p.id) && !isAside(p.id)).sort((a, b) => fullName(a).localeCompare(fullName(b)));
@@ -10413,6 +10900,7 @@ function renderPlayers() {
   const data = careers();
   if (plSel && !data.by[plSel]) plSel = null;
   $('plFilters').style.display = plSel ? 'none' : '';
+  $('btnImpPlayers').hidden = !isMgr();
   if (plSel) { $('plAsideCard').hidden = true; return renderPlayer(data, data.by[plSel]); }
   // the team filter: today's teams, then the ones only the history remembers
   const keep = $('plTeam').value, now = DB.teams.slice().sort((a, b) => a.name.localeCompare(b.name));
@@ -24125,11 +24613,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "20 Dec 04:12 · 19b1397". Nothing
+   the answer, and BUILD came out as the literal "20 Dec 10:09 · 8caa1f9". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '20 Dec 04:12 · 19b1397';
+const BUILD_RAW = '20 Dec 10:09 · 8caa1f9';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
