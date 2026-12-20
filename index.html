@@ -9951,6 +9951,8 @@ const IMP_HEADS = [
 function impHead(h) {
   const f = impFold(h);
   if (!f || f.length > 40) return '';
+  // "Surname, First name", "First and last name": the whole name in one column
+  if (/first|given/.test(f) && /last|surname|family|sobrenome/.test(f)) return 'name';
   const hit = IMP_HEADS.find(([, re]) => re.test(f));
   return hit && hit[0] !== 'skip' ? hit[0] : hit ? 'skip' : '';
 }
@@ -10220,7 +10222,11 @@ function impPlan(sheets, maps) {
       if (name) {
         name = impTidyName(name, row);
         if (!row.first && !row.last) { const w = name.split(' '); row.first = w[0]; row.last = w.slice(1).join(' '); }
-      } else { row.first = impTidyName(row.first, row); row.last = row.last.trim(); }
+      } else {
+        row.first = impTidyName(row.first, row); row.last = row.last.trim();
+        // a "first name" column holding the whole name, with no surname column beside it
+        if (!row.last && / /.test(row.first)) { const w = row.first.split(' '); row.first = w[0]; row.last = w.slice(1).join(' '); }
+      }
       const full = (row.first + ' ' + row.last).trim();
       // headers again, totals, notes: nothing that is not a person
       if (!full || !/[a-z]/i.test(full) || impHead(full) || /^(total|subtotal|sum|notes?)\b/i.test(full) || full.length > 60) return;
@@ -24720,11 +24726,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "20 Dec 10:14 · 4185dcf". Nothing
+   the answer, and BUILD came out as the literal "20 Dec 10:18 · 0e0026a". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '20 Dec 10:14 · 4185dcf';
+const BUILD_RAW = '20 Dec 10:18 · 0e0026a';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
