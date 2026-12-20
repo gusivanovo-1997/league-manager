@@ -18481,6 +18481,10 @@ const FORMMAP = [['suTitle', 'title'], ['suIntro', 'intro'], ['stRegEndpoint', '
    shown in both places so the answer is never a tab away. */
 function deliveryNote() {
   const to = (DB.form.email || '').trim(), ep = (DB.form.endpoint || '').trim();
+  // the script carries the address it was copied with; a changed address reaches it only by copying it again
+  if (ep && to && DB.form.scriptTo && DB.form.scriptTo !== to) return ['warn', '<b>Your web app still emails registrations to ' +
+    esc(DB.form.scriptTo) + '</b>, not ' + esc(to) + '. Press <b>Make delivery automatic…</b>, copy the script into your Apps Script ' +
+    'project again and deploy a <b>new version</b> (the /exec address stays the same).'];
   if (ep && to) return ['ok', '<b>Automatic.</b> The player opens the link, presses Submit, and the ' +
     'registration goes straight to your web app, which emails it to <b>' + esc(to) + '</b> with the ' +
     'signed file attached. Nothing is left on their computer and there is nothing for them to send. ' +
@@ -18509,6 +18513,10 @@ function renderSignup() {
   $('suHashes').checked = DB.form.hashes !== false;
   if (!$('suCur').value) $('suCur').value = 'AUD';
   ['suFee', 'suCur', 'suPay'].forEach(id => { $(id).disabled = !realOwner(); });
+  /* The PayPal link is not even shown to anybody but the owner (Gus: managers
+     must not see his PayPal details) — the field goes, and its value with it. */
+  $('suPay').closest('.field').style.display = realOwner() ? '' : 'none';   // .field sets its own display, so [hidden] alone does not hide it
+  if (!realOwner()) { $('suPay').value = ''; delete $('suPay').dataset.db; }
   paintPayNote();
   paintComps();
   paintDelivery();
@@ -18615,8 +18623,8 @@ function paintPayNote() {
   const el = $('suPayNote');
   if (!el) return;
   if (!realOwner()) {
-    el.innerHTML = '🔒 <b>Set by the owner of the tool.</b> ' + (regFee() ? 'Players are asked for ' + esc(moneyIn(regFee(), regCur())) +
-      (payOwned() && payLink(DB.form.pay).url ? ', paid by PayPal to the owner.' : '.') : 'No fee is asked on this form.') +
+    el.innerHTML = '🔒 <b>Set by the owner of the tool.</b> ' + (regFee() ? 'Players are asked for ' + esc(moneyIn(regFee(), regCur())) + '.'
+      : 'No fee is asked on this form.') +
       ' You can still mark who has paid in the People database.';
     return;
   }
@@ -18753,7 +18761,10 @@ $('btnPreviewForm').onclick = () => {
   if (!formGuard()) return;
   const w = window.open('', '_blank');
   if (!w) return toast('Pop-up blocked — allow pop-ups to preview.', 'bad');
-  w.document.write(buildForm(formConfig()));
+  const cfg = formConfig();
+  // a manager's preview carries no PayPal address: the fee is shown, the button is not
+  if (!realOwner()) [cfg].concat(cfg.comps || []).forEach(c => { if (c && c.pay) { c.pay = ''; c.payTo = ''; } });
+  w.document.write(buildForm(cfg));
   w.document.close();
 };
 
@@ -19738,6 +19749,7 @@ $('btnCopyScript').onclick = () => {
   const to = ($('stRegEmail').value || '').trim();
   if (!validEmail(to)) return toast('Put the admin email address in first.', 'bad');
   const src = appsScriptSource(to, formKey(), DB.form.title || (DB.season.name + ' player registration'));
+  DB.form.scriptTo = to; save(); paintDelivery();
   modal('Automatic delivery — Google Apps Script', `
     <div class="small muted" style="line-height:1.75;margin-bottom:10px">
       This makes the send fully automatic: the player presses Submit, and the registration is emailed
@@ -25002,11 +25014,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "20 Dec 11:33 · cc19477". Nothing
+   the answer, and BUILD came out as the literal "20 Dec 12:27 · cdb3edd". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '20 Dec 11:33 · cc19477';
+const BUILD_RAW = '20 Dec 12:27 · cdb3edd';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
