@@ -3736,6 +3736,14 @@ tspan.gstar{fill:var(--gold)}
         <button class="btn" id="agRecord">Record a signed agreement…</button>
       </div>
       <div class="tbl-wrap" style="margin-top:14px"><table id="agTbl"></table></div>
+      <div class="sufee" id="agLockBox" style="margin-top:14px">
+        <label class="chk" style="font-weight:600"><input type="checkbox" id="agLockOn"> Lock managers who have not paid</label>
+        <div class="grid g3" style="margin-top:8px">
+          <div class="field"><label>When a payment is overdue</label><select id="agLockMode"><option value="remind">remind them each time they sign in</option><option value="block">pause their access until it is paid</option></select></div>
+          <div class="field"><label>Days of grace after it falls due</label><input id="agLockGrace" type="number" min="0" max="90" step="1" value="7"></div>
+        </div>
+        <div class="small muted" id="agLockNote" style="line-height:1.7"></div>
+      </div>
     </div>
 
     <div class="card" id="cardData">
@@ -22736,7 +22744,9 @@ function staffDoc() {
   const out = (ROOT.staff || []).filter(s => s && !s.owner && rolesOf(s)[lg] && s.id !== boss)
     .map(s => ({ id: s.id, name: s.name || '', nameAt: +s.nameAt || 0,
       pin: String(s.pin || ''), pinAt: +s.pinAt || 0, role: rolesOf(s)[lg],
-      ...(s.coAt ? { co: s.co ? 1 : 0, coAt: +s.coAt } : {}) }));
+      ...(s.coAt ? { co: s.co ? 1 : 0, coAt: +s.coAt } : {}),
+      // the owner's hold on an unpaid manager (agApplyHolds) — absent until the lock has ever been used on them
+      ...(s.holdAt ? { hold: s.hold || '', holdAt: +s.holdAt, holdInfo: s.holdInfo || null } : {}) }));
   const own = (ROOT.staff || []).find(s => s && s.owner);
   const L = activeLeague();
   /* and this machine's owner goes up for a league that is this machine's,
@@ -22891,6 +22901,12 @@ function staffPut(rec) {
   if (newer(rec, s)) takePin(s, rec);
   // owner credentials move forward by when they were given or taken, like a PIN
   if (+rec.coAt > (+s.coAt || 0)) { s.co = !!rec.co; s.coAt = +rec.coAt; }
+  // and so does a hold for an unpaid manager; one arriving for the person signed in here shuts the door now
+  if (+rec.holdAt > (+s.holdAt || 0)) {
+    s.hold = rec.hold === 'block' ? 'block' : rec.hold === 'remind' ? 'remind' : '';
+    s.holdAt = +rec.holdAt; s.holdInfo = rec.holdInfo || null;
+    if (me && me.id === s.id && holdBlocks(s)) setTimeout(() => { if (me && me.id === s.id) { lock(); holdGateMsg(s); } }, 0);
+  }
   s.roles = s.roles || {};
   s.roles[lg] = rec.role || 'ref';
 }
@@ -24986,11 +25002,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "20 Dec 11:14 · 598cddb". Nothing
+   the answer, and BUILD came out as the literal "20 Dec 11:33 · cc19477". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '20 Dec 11:14 · 598cddb';
+const BUILD_RAW = '20 Dec 11:33 · cc19477';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25340,7 +25356,15 @@ async function pullQuiet() {
   if (me) { role = roleIn(activeLeague()) || role; paintLeagueBar(); paintAccess(); buildNav(); }
   syncLoop();
 }
+function holdGateMsg(s) {
+  const h = s.holdInfo || {};
+  $('gateMsg').className = '';
+  $('gateMsg').textContent = 'Access paused. ' + holdWords(s) + ' Pay it' + (h.pay ? ' by PayPal' : '') +
+    (h.mail ? ' or write to ' + h.mail : '') + ', and the owner will turn it back on.';
+}
 function unlock(person) {
+  // a manager the owner has paused for an unpaid agreement (agApplyHolds) does not get in
+  if (holdBlocks(person)) { me = null; holdGateMsg(person); $('gatePin').value = ''; return; }
   me = person;
   const mine = myLeagues();
   if (!mine.length) {
@@ -25379,6 +25403,8 @@ function unlock(person) {
   go(lastView());                         // back where this tab was, or Home if it is new
   syncSwitch();
   if (!isMgr()) toast('Referee access — you can run matches and log goals and cards.');
+  if (realOwner()) agApplyHolds();          // a payment that fell overdue since last time takes effect now
+  else setTimeout(() => holdRemind(me), 400);
 }
 /* Moving between leagues is a change of context, not of data: the open
    match belongs to the league it was started in, so it is let go. */
@@ -25951,6 +25977,17 @@ function agPayUrl(a) {
   // a one-off or per-competition price goes on the PayPal.Me link; a subscription link is used as it is
   return payLink(a.payRaw, a.bill === 'month' || a.bill === 'year' ? 0 : +a.amt || 0, a.cur).url;
 }
+/* Which manager an agreement is for — the person the lock would hold. Anyone
+   on the machine but the owner; a name no longer here reads as gone. */
+function agWhoCell(a) {
+  const ppl = (ROOT.staff || []).filter(s => s && !s.owner), L = agLock(), s0 = ppl.find(s => s.id === a.staffId);
+  const opts = '<option value="">— not tied —</option>' + ppl.map(s => '<option value="' + esc(s.id) + '"' + (s.id === a.staffId ? ' selected' : '') + '>' +
+    esc(s.name || 'unnamed') + '</option>').join('') + (a.staffId && !s0 ? '<option value="' + esc(a.staffId) + '" selected>(no longer here)</option>' : '');
+  const late = a.staffId && agHeld(a);
+  const st = !late ? '' : L.on ? (s0 && s0.hold ? '<span class="pill bad">' + (s0.hold === 'block' ? 'paused' : 'reminded') + '</span>' : '')
+    : '<span class="muted">would be ' + (L.mode === 'block' ? 'paused' : 'reminded') + ' — lock off</span>';
+  return '<select class="sm" data-agwho="' + esc(a.id) + '" style="min-width:140px;max-width:180px">' + opts + '</select>' + (st ? '<div style="margin-top:4px">' + st + '</div>' : '');
+}
 function paintAgree() {
   const card = $('cardAgree');
   if (!card) return;
@@ -25963,8 +26000,10 @@ function paintAgree() {
   if (!$('agTerms').value) $('agTerms').value = me.terms || AG_TERMS;
   if (!$('agStart').value) $('agStart').value = todayISO();
   paintAgPayNote();
+  agApplyHolds();
+  paintAgLock();
   const list = (ROOT.agreements || []).slice().sort((x, y) => (y.made || '').localeCompare(x.made || ''));
-  $('agTbl').innerHTML = list.length ? '<tr><th>Client</th><th>Price</th><th>Starts</th><th>Signed</th><th>Payments</th><th></th></tr>' +
+  $('agTbl').innerHTML = list.length ? '<tr><th>Client</th><th>Price</th><th>Starts</th><th>Signed</th><th>Manager</th><th>Payments</th><th></th></tr>' +
     list.map(a => {
       const pd = a.paid || [];
       return '<tr><td><b>' + esc(a.org || a.cli || '—') + '</b>' + (a.org && a.cli ? '<div class="small muted">' + esc(a.cli) + '</div>' : '') +
@@ -25973,6 +26012,7 @@ function paintAgree() {
         '<td class="small">' + esc(a.start ? fmtDate(a.start) : '—') + '</td>' +
         '<td>' + (a.signed ? '<span class="pill ok" data-tip="' + esc('Signed by ' + a.signed.name + (a.signed.title ? ', ' + a.signed.title : '')) + '">signed ' + esc(fmtDate(String(a.signed.at || '').slice(0, 10))) + '</span>'
           : '<span class="pill warn">sent ' + esc(fmtDate(a.made)) + '</span>') + '</td>' +
+        '<td class="small">' + agWhoCell(a) + '</td>' +
         '<td class="small">' + (agDue(a) ? '<span class="pill bad">payment due</span> ' : '') + (pd.length ? pd.length + ' · last ' + esc(fmtDate(pd[pd.length - 1])) + ' <button class="btn sm" data-agundo="' + a.id + '" data-tip="Take the last payment off">↶</button>' : '<span class="muted">none yet</span>') +
           ' <button class="btn sm ok" data-agpaid="' + a.id + '">+ Payment received</button></td>' +
         '<td style="white-space:nowrap">' + (a.signed ? '<button class="btn sm" data-agsee="' + a.id + '">Signature</button> ' : '') +
@@ -25988,6 +26028,12 @@ function paintAgree() {
     if (!ask('Take the payment of ' + fmtDate(a.paid[a.paid.length - 1]) + ' off?')) return;
     a.paid = a.paid.slice(0, -1); save(); paintAgree();
   });
+  $('agTbl').querySelectorAll('[data-agwho]').forEach(sel => sel.onchange = () => {
+    const a = find(sel.dataset.agwho); if (!a) return;
+    const was = a.staffId;
+    if (sel.value) a.staffId = sel.value; else delete a.staffId;
+    save(); agApplyHolds(was); paintAgree();
+  });
   $('agTbl').querySelectorAll('[data-agget]').forEach(b => b.onclick = () => { const a = find(b.dataset.agget); if (a) agDownload(a); });
   $('agTbl').querySelectorAll('[data-agsee]').forEach(b => b.onclick = () => {
     const a = find(b.dataset.agsee); if (!a || !a.signed) return;
@@ -26000,20 +26046,103 @@ function paintAgree() {
     const a = find(b.dataset.agdel); if (!a) return;
     if (!ask('Remove the agreement with ' + (a.org || a.cli) + ' from this list? It does not cancel anything in PayPal.')) return;
     if (!brace('removing an agreement')) return;
-    ROOT.agreements = ROOT.agreements.filter(x => x !== a); save(); paintAgree();
+    ROOT.agreements = ROOT.agreements.filter(x => x !== a); save(); agApplyHolds(a.staffId); paintAgree();
   });
 }
 /* A monthly or yearly plan is due when its last payment (or the start, with
    none yet) is a month or a year behind — a nudge to look in PayPal and
    press + Payment received, or to chase the client. */
-function agDue(a) {
-  if (a.bill !== 'month' && a.bill !== 'year') return !(a.paid || []).length && !!a.signed;
-  const last = (a.paid || []).slice(-1)[0];
-  if (!last) return !!a.signed || (a.start && a.start <= todayISO());
+function agDue(a) { const d = agDueOn(a); return !!d && d <= todayISO(); }
+/* The day a payment fell (or falls) due, or '' when nothing is owed: the
+   grace of the lock below is counted from it. A one-off or per-competition
+   price is owed from the day it is signed until a payment is recorded; a
+   monthly or yearly one from its start, then a month or a year after each
+   payment. */
+function agDueOn(a) {
+  const pd = a.paid || [], last = pd[pd.length - 1], signedOn = a.signed ? String(a.signed.at || '').slice(0, 10) : '';
+  if (a.bill !== 'month' && a.bill !== 'year') return !pd.length && a.signed ? signedOn || a.made || todayISO() : '';
+  if (!last) return a.signed ? (a.start && signedOn && a.start < signedOn ? a.start : signedOn || a.start || a.made || todayISO()) : a.start || '';
   const d = new Date(last + 'T12:00:00');
   a.bill === 'month' ? d.setMonth(d.getMonth() + 1) : d.setFullYear(d.getFullYear() + 1);
-  return d.toISOString().slice(0, 10) <= todayISO();
+  return d.toISOString().slice(0, 10);
 }
+/* THE LOCK FOR MANAGERS WHO HAVE NOT PAID (Gus). Built to sit idle: Gus has
+   organisers still trying the tool for free, so it is OFF until he ticks it,
+   and while it is off nothing is written onto anybody — no record changes,
+   nothing travels, and each agreement only says what WOULD happen.
+
+   An agreement is tied to the manager it is for (a.staffId). With the lock
+   on, a payment overdue past the grace days puts a hold on that person's
+   staff record: 'remind' (signed in, then told) or 'block' (the sign-in is
+   refused, saying who to pay). It is worked out here, on the owner's own
+   machine — agreements never leave it — and the HOLD is what travels, in
+   staffDoc, stamped holdAt and taken by the later stamp, as a co-owner's
+   tick is. So it reaches the manager on their own tablet, and a payment
+   recorded (or the lock turned off) lifts it the same way. The owner is
+   never held. Like every role in this file it is a lock in the tool, not a
+   safe: somebody who edits their own storage can get round it. */
+function agLock() { return Object.assign({ on: false, mode: 'remind', grace: 7 }, ROOT.agreeLock || {}); }
+function agHeld(a) {
+  const L = agLock(), d = agDueOn(a);
+  if (!d) return '';
+  const t = new Date(d + 'T12:00:00'); t.setDate(t.getDate() + (+L.grace || 0));
+  return t.toISOString().slice(0, 10) <= todayISO() ? d : '';
+}
+function agApplyHolds(freed) {
+  if (!realOwner()) return false;
+  const L = agLock(), me0 = agMe(); let n = 0;
+  (ROOT.staff || []).forEach(s => {
+    if (!s || s.owner) return;
+    /* Only somebody an agreement HERE is tied to, or one just untied from
+       one (freed). The owner's other computer holds no agreements, and
+       signing in there must not lift every hold this one put on. */
+    if (!(ROOT.agreements || []).some(a => a.staffId === s.id) && !(freed && freed === s.id)) return;
+    const late = (ROOT.agreements || []).filter(a => a.staffId === s.id && agHeld(a));
+    const want = L.on && late.length ? (L.mode === 'block' ? 'block' : 'remind') : '';
+    const a = late[0], info = want ? { biz: a.biz || me0.biz || 'Outfielder Co.', mail: a.bizMail || me0.mail || '', pay: a.pay || '',
+      since: late.map(agDueOn).sort()[0], amt: moneyIn(+a.amt || 0, a.cur) } : null;
+    if ((s.hold || '') === want && JSON.stringify(s.holdInfo || null) === JSON.stringify(info)) return;
+    s.hold = want; s.holdInfo = info; s.holdAt = Date.now(); n++;
+  });
+  if (n) save();
+  return n > 0;
+}
+/* What a held manager is told: who to pay, how much, since when. */
+function holdWords(s) {
+  const h = s.holdInfo || {};
+  return 'Your payment to ' + (h.biz || 'the owner of the tool') + (h.amt ? ' (' + h.amt + ')' : '') +
+    (h.since ? ' has been due since ' + fmtDate(h.since) : ' is overdue') + '.';
+}
+function holdBlocks(s) { return !!(s && !s.owner && s.hold === 'block'); }
+function holdRemind(s) {
+  if (!s || s.owner || s.hold !== 'remind') return;
+  const h = s.holdInfo || {};
+  modal('Payment due', '<div style="line-height:1.7">' + esc(holdWords(s)) + ' Please pay it to keep using the tool.' +
+    (h.mail ? '<div class="small muted" style="margin-top:6px">Questions: ' + esc(h.mail) + '</div>' : '') + '</div>',
+    (h.pay ? [{ label: 'Pay with PayPal', cls: 'accent', fn: () => { window.open(h.pay, '_blank', 'noopener'); } }] : []).concat([{ label: 'Later' }]));
+}
+function paintAgLock() {
+  const L = agLock();
+  $('agLockOn').checked = !!L.on; $('agLockMode').value = L.mode; fill('agLockGrace', String(+L.grace || 0));
+  const list = ROOT.agreements || [], linked = list.filter(a => a.staffId), late = linked.filter(agHeld);
+  $('agLockNote').innerHTML = (L.on ? '<b>On.</b> ' : '<b>Off — nothing is applied to anybody.</b> Leave it off while organisers are trying the tool for free. ') +
+    'It only ever touches a manager an agreement above is tied to (the <i>Manager</i> picker in each row), and only once their payment is ' +
+    (+L.grace || 0) + ' day' + (+L.grace === 1 ? '' : 's') + ' overdue. ' +
+    (linked.length ? late.length + ' of the ' + linked.length + ' tied to a manager ' + (late.length === 1 ? 'is' : 'are') + ' overdue' +
+      (late.length && !L.on ? ' — they would be ' + (L.mode === 'block' ? 'paused' : 'reminded') + ' if it were on' : '') + '.'
+      : 'No agreement is tied to a manager yet.') + ' You are never locked.';
+}
+function agSetLock(k, v) {
+  if (!realOwner()) return toast('Client agreements are the owner’s.', 'bad');
+  const L = agLock();
+  if (k === 'on' && v && !ask('Turn the lock on?\n\nManagers tied to an agreement whose payment is overdue past the grace days will be ' +
+      (L.mode === 'block' ? 'PAUSED — they cannot sign in until it is paid.' : 'reminded each time they sign in.'))) { paintAgLock(); return; }
+  L[k] = v; ROOT.agreeLock = L;
+  save(); agApplyHolds(); paintAgree();
+}
+$('agLockOn').onchange = () => agSetLock('on', $('agLockOn').checked);
+$('agLockMode').onchange = () => agSetLock('mode', $('agLockMode').value === 'block' ? 'block' : 'remind');
+$('agLockGrace').onchange = () => agSetLock('grace', Math.max(0, Math.min(90, Math.round(+$('agLockGrace').value || 0))));
 function paintAgPayNote() {
   const a = agFromForm(), url = agPayUrl(a), to = payLink(a.payRaw).to, rec = a.bill === 'month' || a.bill === 'year';
   $('agPayNote').innerHTML = url ? 'The page’s <b>Pay with PayPal</b> button opens <a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url.replace(/^https:\/\//, '')) + '</a>.' +
