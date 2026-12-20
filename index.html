@@ -236,6 +236,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   background:var(--chip);color:var(--dim)}
 .pill.ok{color:var(--ok);border-color:rgba(94,232,138,.4)}
 .pill.warn{color:var(--warn);border-color:rgba(255,210,77,.4)}
+.pteam{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.pteam select{min-width:130px;max-width:180px;padding:4px 6px;font-size:13px}
 .impsheet{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.impsheet>div{flex:1 0 100%}
 .impcol{display:flex;flex-direction:column;gap:3px;padding:6px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:8px;min-width:120px;max-width:180px;flex:1 1 140px}
 .impcol span{display:flex;flex-direction:column;font-size:12px;line-height:1.25;overflow:hidden}.impcol i{color:var(--muted);font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2924,6 +2925,10 @@ tspan.gstar{fill:var(--gold)}
         <div class="spacer"></div>
         <button class="btn sm" id="btnPeopleCsv">Export CSV</button>
       </div>
+      <div class="row small" id="peopleBulk" hidden style="margin-bottom:10px;gap:8px">
+        <b id="peopleSelN"></b><span>Put them in</span><select id="peopleTo" style="max-width:220px"></select>
+        <button class="btn sm accent" id="peopleMove">Move</button><button class="btn sm" id="peopleClear">Clear the ticks</button>
+      </div>
       <div class="tbl-wrap"><table id="peopleTbl"></table></div>
     </div>
   </section>
@@ -5339,8 +5344,9 @@ const payDue = () => { const seen = {}, out = {};
       return seen[k] ? false : (seen[k] = 1); }); });
   return out; };
 // a side's paying players in one game: its squad, and the guests it brought
-const paidHere = (f, tid, due) => { const t = team(tid), sq = new Set((t ? t.players : []).map(p => p.personId)), d = due[f.id] || [];
-  return { in: d.filter(pid => sq.has(pid)).length, g: d.filter(pid => !sq.has(pid) && f.guestOf && f.guestOf[pid] === tid).length }; };
+// by the side each played for THAT game (sideOf), so moving a player later does not carry last month's takings across
+const paidHere = (f, tid, due) => { const d = (due[f.id] || []).filter(pid => sideOf(f, pid) === tid), gu = pid => !!(f.guestOf && f.guestOf[pid]);
+  return { in: d.filter(pid => !gu(pid)).length, g: d.filter(gu).length }; };
 function attendRounds() {
   const due = payDue();
   const g = {};
@@ -9337,22 +9343,93 @@ function renderPeople() {
     return (fullName(p) + ' ' + p.email + ' ' + p.phone + ' ' + (t ? t.name : '')).toLowerCase().includes(q);
   }).sort((a, b) => fullName(a).localeCompare(fullName(b)));
   $('peopleCount').textContent = list.length + ' of ' + all;
+  const mgr = isMgr(), teams = DB.teams.slice().sort((a, b) => a.name.localeCompare(b.name));
+  const dests = cur => '<option value=""' + (cur === '' ? ' selected' : '') + '>Not in a team</option>' +
+    teams.map(t => '<option value="' + t.id + '"' + (cur === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') +
+    '<option value="aside"' + (cur === 'aside' ? ' selected' : '') + '>Set aside</option>';
+  PEOPLE_SEL.forEach(id => { if (!person(id)) PEOPLE_SEL.delete(id); });
   $('peopleTbl').innerHTML =
-    '<tr><th>Name</th><th>Mobile</th><th>Email</th><th>Team</th><th>Emergency contact</th><th>Seasons</th><th>Signed</th><th></th></tr>' +
+    '<tr>' + (mgr ? '<th><input type="checkbox" id="peopleAll" aria-label="Tick everybody shown"' + (list.length && list.every(p => PEOPLE_SEL.has(p.id)) ? ' checked' : '') + '></th>' : '') + '<th>Name</th><th>Mobile</th><th>Email</th><th>Team</th><th>Emergency contact</th><th>Seasons</th><th>Signed</th><th></th></tr>' +
     (list.length ? list.map(p => {
       const t = personTeam(p.id);
-      return '<tr><td><b>' + plLink(p.id, esc(fullName(p))) + '</b>' + ((p.seasons || []).length > 1 ? ' <span class="pill acc">returning</span>' : '') + availPill(p.id) + '</td>' +
+      return '<tr>' + (mgr ? '<td><input type="checkbox" data-psel="' + p.id + '"' + (PEOPLE_SEL.has(p.id) ? ' checked' : '') + '></td>' : '') + '<td><b>' + plLink(p.id, esc(fullName(p))) + '</b>' + ((p.seasons || []).length > 1 ? ' <span class="pill acc">returning</span>' : '') + availPill(p.id) + '</td>' +
         '<td class="mono small">' + esc(p.phone || '—') + '</td><td class="small">' + esc(p.email || '—') + '</td>' +
-        '<td>' + (t ? crest(t.id, 'sm') + esc(t.name) : '<span class="muted">—</span>') + '</td>' +
+        '<td>' + (mgr ? '<span class="pteam">' + (t ? crest(t.id, 'sm') : '') + '<select data-pto="' + p.id + '" aria-label="Team for ' + esc(fullName(p)) + '">' + dests(t ? t.id : isAside(p.id) ? 'aside' : '') + '</select></span>'
+          : t ? crest(t.id, 'sm') + esc(t.name) : '<span class="muted">—</span>') + '</td>' +
         '<td class="small">' + esc(p.emergencyName || '—') + (p.emergencyPhone ? ' · ' + esc(p.emergencyPhone) : '') + '</td>' +
         '<td class="small muted">' + esc((p.seasons || []).join(', ') || '—') + '</td>' +
         '<td>' + (p.signature && p.signature.strokes && p.signature.strokes.length ? '<span class="pill ok">yes</span>' : '<span class="pill bad">no</span>') + '</td>' +
         '<td style="white-space:nowrap"><button class="btn sm" data-person="' + p.id + '">View</button> ' + (injOn() ? '<button class="btn sm injb" data-inj="' + p.id + '" aria-label="Injury" data-tip="Injury">' + INJ_ICON + '</button> ' : '') +
           '<button class="btn sm" data-pers-edit="' + p.id + '">Edit</button></td></tr>';
-    }).join('') : '<tr><td colspan="8" class="empty">No people yet.</td></tr>');
+    }).join('') : '<tr><td colspan="9" class="empty">No people yet.</td></tr>');
+  $('peopleTbl').querySelectorAll('[data-pto]').forEach(sel => sel.onchange = () => {
+    const pid = sel.dataset.pto, n = allocPlayers([pid], sel.value);
+    if (n) toast(personName(pid) + (sel.value === 'aside' ? ' is set aside.' : sel.value ? ' — now with ' + teamName(sel.value) + '.' : ' is out of the teams.'), 'ok');
+  });
+  const bulk = () => {
+    $('peopleBulk').hidden = !mgr || !PEOPLE_SEL.size;
+    $('peopleSelN').textContent = PEOPLE_SEL.size + ' ticked';
+    $('peopleTo').innerHTML = dests($('peopleTo').value || (teams[0] ? teams[0].id : ''));
+  };
+  $('peopleTbl').querySelectorAll('[data-psel]').forEach(c => c.onchange = () => { c.checked ? PEOPLE_SEL.add(c.dataset.psel) : PEOPLE_SEL.delete(c.dataset.psel); bulk(); });
+  if ($('peopleAll')) $('peopleAll').onchange = e => { list.forEach(p => e.target.checked ? PEOPLE_SEL.add(p.id) : PEOPLE_SEL.delete(p.id)); renderPeople(); };
+  bulk();
   $('peopleTbl').querySelectorAll('[data-person]').forEach(b => b.onclick = () => viewPerson(b.dataset.person));
   $('peopleTbl').querySelectorAll('[data-pers-edit]').forEach(b => b.onclick = () => editPerson(b.dataset.persEdit));
 }
+/* ALLOCATING FROM THE DATABASE (Gus): every player's team is a drop-down
+   here, and ticked players move together — into any team of this
+   competition, out of the teams, or set aside. Every way goes through the
+   same steps as a move on the Teams tab: the squad entry travels (number
+   and position kept, the captain's band and the spot on the pitch left
+   behind), the move is written on the player's record with the time
+   (logMove), and nothing already played changes: every goal, card and
+   special play carries the side it was logged for, and a match remembers
+   the side a player turned out for by the time of the move (teamAt). */
+const PEOPLE_SEL = new Set();
+function allocPlayers(ids, dest) {
+  if (!requireMgr('Moving players')) return 0;
+  if (dest && dest !== 'aside' && !team(dest)) { toast('That team is no longer in this competition.', 'bad'); return 0; }
+  let n = 0;
+  ids.forEach(pid => {
+    const p = person(pid);
+    if (!p) return;
+    const t0 = personTeam(pid);
+    if (dest === 'aside' ? isAside(pid) : t0 ? t0.id === dest : !dest && !isAside(pid)) return;
+    if (n === 0 && !brace('moving players')) return;
+    let entry = null;
+    DB.teams.forEach(t => {
+      const e = t.players.find(x => x.personId === pid);
+      if (!e) return;
+      entry = entry || e;
+      t.players = t.players.filter(x => x.personId !== pid);
+      if (dest === 'aside' || !dest) logMove(pid, t.id, null);
+    });
+    if (dest === 'aside') p.aside = { at: todayISO(), season: DB.season.name || '', from: t0 ? t0.id : null, fn: t0 ? t0.name : '' };
+    else delete p.aside;
+    if (dest && dest !== 'aside') {
+      const e = entry || { personId: pid };
+      e.captain = false; unplace(e);
+      team(dest).players.push(e);
+      logMove(pid, t0 ? t0.id : null, dest);
+      if (!(p.seasons || []).includes(DB.season.name)) p.seasons = (p.seasons || []).concat([DB.season.name]);
+    }
+    n++;
+  });
+  if (!n) { renderPeople(); return 0; }
+  if (save() === false) return 0;
+  render();
+  if (currentView === 'live') drawLive();
+  return n;
+}
+$('peopleMove').onclick = () => {
+  const ids = [...PEOPLE_SEL], dest = $('peopleTo').value;
+  const n = allocPlayers(ids, dest);
+  if (n) { PEOPLE_SEL.clear(); renderPeople();
+    toast(plural(n, 'player') + (dest === 'aside' ? ' set aside.' : dest ? ' now with ' + teamName(dest) + '.' : ' out of the teams.'), 'ok'); }
+  else toast('They are already there.', 'ok');
+};
+$('peopleClear').onclick = () => { PEOPLE_SEL.clear(); renderPeople(); };
 $('peopleSearch').oninput = renderPeople;
 $('peopleFilter').onchange = renderPeople;
 
@@ -10391,12 +10468,21 @@ function sideOf(f, pid) {
   if (f.guestOf && f.guestOf[pid]) return f.guestOf[pid];
   const e = (f.events || []).find(x => !x.adj && x.personId === pid && x.teamId);
   if (e) return e.teamId;
-  const t = teamAt(pid, f.date);
+  const t = teamAt(pid, f.date, matchMs(f));
   return t && (t === f.homeId || t === f.awayId) ? t : null;
 }
-function teamAt(pid, date) {
+/* When a match was played, to the minute, where that is known: the kick-off
+   stamp, else the first confirm if it fell on the match's own day (a result
+   typed in days later says nothing about the evening). A player moved twice
+   in one week — or on the night itself, King of the Court — was read by the
+   DAY of the move, so a game played for one side on Monday and a move to
+   another side later that Monday put the game on the new side, or on nobody. */
+const matchMs = f => +f.kickAt > 0 ? +f.kickAt : (+f.ftAt > 0 && f.date && isoOf(new Date(+f.ftAt)) === f.date ? +f.ftAt : 0);
+function teamAt(pid, date, ms) {
   const p = person(pid);
-  const mv = date ? ((p && p.moves) || []).filter(m => m.d > date).sort((a, b) => a.d.localeCompare(b.d))[0] : null;
+  // a move is after the match by its own clock (at) when both are known, else by its day
+  const after = m => ms && +m.at > 0 ? +m.at > ms : m.d > date;
+  const mv = date ? ((p && p.moves) || []).filter(after).sort((a, b) => (+a.at || Date.parse(a.d)) - (+b.at || Date.parse(b.d)))[0] : null;
   return mv ? mv.from : ((personTeam(pid) || {}).id || null);
 }
 /* ── PLAYERS SET ASIDE ───────────────────────────────────────────────────
@@ -10465,7 +10551,18 @@ function renderAside() {
 function logMove(pid, from, to) {
   const p = person(pid);
   if (!p || (from || null) === (to || null)) return;
-  p.moves = (p.moves || []).concat([{ d: todayISO(), from: from || null, fn: from ? teamName(from) : '', to: to || null, tn: to ? teamName(to) : '' }]);
+  p.moves = (p.moves || []).concat([{ d: todayISO(), at: Date.now(), from: from || null, fn: from ? teamName(from) : '', to: to || null, tn: to ? teamName(to) : '' }]);
+  /* A tick is a person, not a side: one carried onto a game still to come
+     for the side they have just left (a King of the Court night, a one-day
+     competition) would have them counted in a game they no longer play,
+     and charged in it. It comes off every game nobody has started that has
+     the old side in it and not the new one. Games played keep their ticks. */
+  if (from) (DB.fixtures || []).forEach(f => {
+    if (!f || f.status === 'final' || isOff(f) || underWay(f) || !isHere(f, pid)) return;
+    if ((f.homeId !== from && f.awayId !== from) || (to && (f.homeId === to || f.awayId === to))) return;
+    if (f.guestOf && f.guestOf[pid]) return;
+    f.attended = attendedIn(f).filter(q => q !== pid); f.edAt = Date.now();
+  });
 }
 
 const SEASON_TOTALS = ['P', 'G', 'A', 'H', 'Y', 'R', 'M', 'RM', 'C', 'S'];
@@ -10492,10 +10589,20 @@ function seasonSnapshot(given) {
      not touched by this — it is still charged on the ticks alone. */
   const squadOf = tid => (((DB.teams.find(t => t.id === tid) || {}).players) || [])
     .map(p => p.personId).filter(Boolean);
+  /* A confirmed match nobody ticked is read from the squads, as they were
+     THEN: a player since moved away still played it for the old side, and
+     one moved in since did not. Somebody added with no team before is read
+     as now (squads built after the games were typed in keep their games). */
+  const sideThen = (f, pid) => { const t = teamAt(pid, f.date, matchMs(f)); return t || (personTeam(pid) || {}).id || null; };
+  const squadThen = (f, tid) => {
+    const ids = new Set(squadOf(tid));
+    DB.people.forEach(p => { if ((p.moves || []).length) { if (sideThen(f, p.id) === tid) ids.add(p.id); else if (ids.has(p.id)) ids.delete(p.id); } });
+    return [...ids];
+  };
   // a match still to come is nobody's game yet, ticks or not (a rachão night carries them on ahead)
   const playedBy = f => f.status !== 'final' && f.status !== 'live' ? [] : attendedIn(f).length ? attendedIn(f).map(pid => [pid, sideOf(f, pid)])
-    : f.status === 'final' ? squadOf(f.homeId).map(p => [p, f.homeId])
-        .concat(squadOf(f.awayId).map(p => [p, f.awayId])) : [];
+    : f.status === 'final' ? squadThen(f, f.homeId).map(p => [p, f.homeId])
+        .concat(squadThen(f, f.awayId).map(p => [p, f.awayId])) : [];
   // in the order they were played, so a player's teams read in the order they joined them
   fx.slice().sort((a, b) => when(a).localeCompare(when(b))).forEach(f =>
     playedBy(f).forEach(([pid, tid]) => { const r = row(pid); r.P++; addTeam(r, tid); }));
@@ -24613,11 +24720,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "20 Dec 10:09 · 8caa1f9". Nothing
+   the answer, and BUILD came out as the literal "20 Dec 10:14 · 4185dcf". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '20 Dec 10:09 · 8caa1f9';
+const BUILD_RAW = '20 Dec 10:14 · 4185dcf';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
