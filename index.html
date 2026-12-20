@@ -2922,6 +2922,8 @@ tspan.gstar{fill:var(--gold)}
           <option value="returning">Returning (prior season)</option>
           <option value="unassigned">Not in a team</option>
           <option value="aside">Set aside</option>
+          <option value="feeno" data-feeopt>Registration fee not paid</option>
+          <option value="feeyes" data-feeopt>Registration fee paid</option>
         </select>
         <div class="spacer"></div>
         <button class="btn sm" id="btnImpPeople" data-tip="Read players from a spreadsheet, CSV or text list — anybody already here is matched, not added twice">Import players</button>
@@ -2931,6 +2933,7 @@ tspan.gstar{fill:var(--gold)}
         <b id="peopleSelN"></b><span>Put them in</span><select id="peopleTo" style="max-width:220px"></select>
         <button class="btn sm accent" id="peopleMove">Move</button><button class="btn sm" id="peopleClear">Clear the ticks</button>
       </div>
+      <div class="note" id="peopleFees" hidden style="margin-bottom:10px"></div>
       <div class="tbl-wrap"><table id="peopleTbl"></table></div>
     </div>
   </section>
@@ -3500,6 +3503,15 @@ tspan.gstar{fill:var(--gold)}
           they are registering for. Their teams, terms, waiver and age limit follow that choice, and the
           submission lands in that competition's inbox — whichever league you have open when you import it.</div>
       </div>
+      <div class="sufee">
+        <label class="small" style="display:block;margin-bottom:6px"><b>Registration fee</b> — paid once by each player, straight to your PayPal</label>
+        <div class="grid g3">
+          <div class="field"><label>Fee per player</label><input id="suFee" type="number" min="0" step="0.01" placeholder="0 — no fee"></div>
+          <div class="field"><label>Currency</label><select id="suCur"><option>AUD</option><option>USD</option><option>NZD</option><option>CAD</option><option>GBP</option><option>EUR</option></select></div>
+          <div class="field"><label>Your PayPal link</label><input id="suPay" placeholder="paypal.me/yourname"></div>
+        </div>
+        <div class="small muted" id="suPayNote" style="margin:-4px 0 12px"></div>
+      </div>
       <label class="row small" style="gap:6px;margin-bottom:10px"><input type="checkbox" id="suHashes" checked> embed a privacy-safe fingerprint list so the form greets returning players</label>
       <div class="row">
         <button class="btn accent" id="btnPutForm">Put the form on the link</button>
@@ -3692,6 +3704,40 @@ tspan.gstar{fill:var(--gold)}
         </div>
       </details>
     </div>
+    <div class="card" id="cardAgree" hidden>
+      <h3>Client agreements</h3>
+      <div class="small muted" style="margin:-4px 0 12px;line-height:1.7">For an organiser who runs their own competition with
+        the tool and pays you for it. Fill this in and download the agreement page: send it to the client, they read it,
+        sign it on screen, pay you by PayPal from the same page and email you the signed copy. Paste the code from that
+        email under <b>Record a signed agreement</b> and it is ticked off here. Payments are marked by hand.</div>
+      <div class="grid g3">
+        <div class="field"><label>Your business name</label><input id="agBiz" placeholder="Outfielder Co."></div>
+        <div class="field"><label>Your email</label><input id="agMe" type="email" placeholder="you@yourbusiness.com"></div>
+        <div class="field"><label>Your PayPal link</label><input id="agPay" placeholder="paypal.me/yourname, or a PayPal subscription link"></div>
+        <div class="field"><label>Client's name</label><input id="agCli" placeholder="Who signs"></div>
+        <div class="field"><label>Client's club or company</label><input id="agOrg" placeholder="Northside Futsal Club"></div>
+        <div class="field"><label>Client's email</label><input id="agCliMail" type="email"></div>
+        <div class="field"><label>Price</label><input id="agAmt" type="number" min="0" step="0.01" placeholder="99"></div>
+        <div class="field"><label>Currency</label><select id="agCur"><option>AUD</option><option>USD</option><option>NZD</option><option>CAD</option><option>GBP</option><option>EUR</option></select></div>
+        <div class="field"><label>Billed</label><select id="agBill"><option value="comp">per competition</option><option value="month">per month</option><option value="year">per year</option><option value="once">one payment</option></select></div>
+        <div class="field"><label>Starts</label><input id="agStart" type="date"></div>
+        <div class="field" style="grid-column:span 2"><label>What they get</label><input id="agWhat" placeholder="The Outfielder Leagues tool for one competition: draw, live scoring, results, stats and the players' page"></div>
+      </div>
+      <div class="small muted" id="agPayNote" style="margin:-4px 0 10px"></div>
+      <details style="margin-bottom:12px"><summary class="small">Terms of the agreement <span class="muted">— a plain-language draft; have a lawyer read it before you rely on it</span></summary>
+        <textarea id="agTerms" style="min-height:260px;margin-top:8px"></textarea>
+        <div class="row" style="margin-top:6px"><button class="btn sm" id="agTermsReset">Put the draft back</button>
+          <span class="small muted">{client}, {business}, {price}, {billing} and {start} are filled in for each agreement.</span></div>
+      </details>
+      <div class="row">
+        <button class="btn accent" id="agMake">Download the agreement page</button>
+        <button class="btn" id="agPreview">Preview in new tab</button>
+        <div class="spacer"></div>
+        <button class="btn" id="agRecord">Record a signed agreement…</button>
+      </div>
+      <div class="tbl-wrap" style="margin-top:14px"><table id="agTbl"></table></div>
+    </div>
+
     <div class="card" id="cardData">
       <h3>Data</h3>
       <div class="small muted" style="margin-bottom:11px;line-height:1.75">
@@ -9094,6 +9140,9 @@ function renderRegs() {
             'Team: <b>' + esc(s.teamName || '—') + '</b>' + (s.captain ? ' <span class="pill warn">captain</span>' : '') + '<br>' +
             'Emergency: ' + esc(s.emergencyName || '—') + ' ' + esc(s.emergencyPhone || '') +
             (s.emergencyRel ? ' (' + esc(s.emergencyRel) + ')' : '') + '<br>' +
+            (s.fee || s.paidSay || s.payRef ? 'Registration fee' + (s.fee ? ' ' + esc(moneyIn(s.fee, s.cur || regCur())) : '') + ': ' +
+              (s.paidSay ? '<span class="pill warn">says paid' + (s.payRef ? ' · ref ' + esc(s.payRef) : '') + '</span> <span class="muted">— check your PayPal</span>'
+                : '<span class="pill bad">not paid yet</span>') + '<br>' : '') +
             'T&amp;C ' + (s.acceptTerms ? '<span class="pill ok">accepted</span>' : '<span class="pill bad">NOT accepted</span>') +
             ' · Waiver ' + (s.acceptWaiver ? '<span class="pill ok">accepted</span>' : '<span class="pill bad">NOT accepted</span>') +
             ' · ' + (s.signature && s.signature.strokes && s.signature.strokes.length ? '<span class="pill ok">signed</span>' : '<span class="pill bad">unsigned</span>') +
@@ -9154,6 +9203,12 @@ function approveReg(id) {
       <div class="field"><label>Position</label><select id="apRole">${posOptions(regPos(s))}</select></div>
     </div>
     <label class="row small" style="gap:6px"><input type="checkbox" id="apCap" ${s.captain ? 'checked' : ''}> team captain</label>
+    ${regFee() > 0 || s.fee || s.paidSay ? '<label class="row small" style="gap:6px;margin-top:8px"><input type="checkbox" id="apPaid"' +
+      (r.matchedPersonId && feePaid(person(r.matchedPersonId)) ? ' checked' : '') + '> registration fee received' +
+      (regFee() || s.fee ? ' (' + esc(moneyIn(regFee() || s.fee, regCur())) + ')' : '') + '</label>' +
+      '<div class="small muted" style="margin:2px 0 0 22px">' + (s.paidSay ? 'The player says they have paid' +
+        (s.payRef ? ' — receipt <b>' + esc(s.payRef) + '</b>' : '') + '. Tick it once you have seen it in your PayPal.'
+        : 'The player has not said they paid. You can mark it later in the People database.') + '</div>' : ''}
     <div class="small" id="apWarn" style="margin-top:8px;color:var(--warn)"></div>
     ${r.matchedPersonId ? '<div class="small" style="margin-top:10px;color:var(--accent)">Matched to existing record for ' +
       esc(personName(r.matchedPersonId)) + ' (' + esc(r.matchWhy) + '). Their details will be updated, not duplicated.</div>' : ''}`,
@@ -9207,6 +9262,14 @@ function approveReg(id) {
         setPos(ent, $('apRole').value);                 // the position asked for on the form, or put right here
         t.players.push(ent);
         logMove(p.id, was, tid);
+      }
+      // the player's own word on the fee is kept beside the record; received is the manager's tick
+      if (s.paidSay) p.feeSay = { k: feeKey(true), ref: s.payRef || '', at: (s.submittedAt || '').slice(0, 10) };
+      if ($('apPaid')) {
+        const k = feeKey(true);
+        p.fees = Object.assign({}, p.fees || {});
+        if ($('apPaid').checked) p.fees[k] = p.fees[k] || { at: todayISO(), amt: regFee() || +s.fee || 0, cur: regCur(), ref: s.payRef || '' };
+        else delete p.fees[k];
       }
       r.status = 'approved'; r.personId = p.id;
       save(); render(); toast('Approved — ' + fullName(p) + (tid ? ' added to ' + teamName(tid) : ''), 'ok');
@@ -9341,18 +9404,20 @@ function renderPeople() {
     if (filt === 'unassigned' && (t || isAside(p.id))) return false;
     if (filt === 'aside' && !isAside(p.id)) return false;
     if (filt === 'returning' && (p.seasons || []).length < 2) return false;
+    if (filt === 'feeno' && (feePaid(p) || !t)) return false;
+    if (filt === 'feeyes' && !feePaid(p)) return false;
     if (!q) return true;
     return (fullName(p) + ' ' + p.email + ' ' + p.phone + ' ' + (t ? t.name : '')).toLowerCase().includes(q);
   }).sort((a, b) => fullName(a).localeCompare(fullName(b)));
   $('peopleCount').textContent = list.length + ' of ' + all;
   $('btnImpPeople').hidden = !isMgr();
-  const mgr = isMgr(), teams = DB.teams.slice().sort((a, b) => a.name.localeCompare(b.name));
+  const mgr = isMgr(), fees = mgr && feeOn(), teams = DB.teams.slice().sort((a, b) => a.name.localeCompare(b.name));
   const dests = cur => '<option value=""' + (cur === '' ? ' selected' : '') + '>Not in a team</option>' +
     teams.map(t => '<option value="' + t.id + '"' + (cur === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') +
     '<option value="aside"' + (cur === 'aside' ? ' selected' : '') + '>Set aside</option>';
   PEOPLE_SEL.forEach(id => { if (!person(id)) PEOPLE_SEL.delete(id); });
   $('peopleTbl').innerHTML =
-    '<tr>' + (mgr ? '<th><input type="checkbox" id="peopleAll" aria-label="Tick everybody shown"' + (list.length && list.every(p => PEOPLE_SEL.has(p.id)) ? ' checked' : '') + '></th>' : '') + '<th>Name</th><th>Mobile</th><th>Email</th><th>Team</th><th>Emergency contact</th><th>Seasons</th><th>Signed</th><th></th></tr>' +
+    '<tr>' + (mgr ? '<th><input type="checkbox" id="peopleAll" aria-label="Tick everybody shown"' + (list.length && list.every(p => PEOPLE_SEL.has(p.id)) ? ' checked' : '') + '></th>' : '') + '<th>Name</th><th>Mobile</th><th>Email</th><th>Team</th><th>Emergency contact</th><th>Seasons</th><th>Signed</th>' + (fees ? '<th>Rego fee</th>' : '') + '<th></th></tr>' +
     (list.length ? list.map(p => {
       const t = personTeam(p.id);
       return '<tr>' + (mgr ? '<td><input type="checkbox" data-psel="' + p.id + '"' + (PEOPLE_SEL.has(p.id) ? ' checked' : '') + '></td>' : '') + '<td><b>' + plLink(p.id, esc(fullName(p))) + '</b>' + ((p.seasons || []).length > 1 ? ' <span class="pill acc">returning</span>' : '') + availPill(p.id) + '</td>' +
@@ -9362,9 +9427,19 @@ function renderPeople() {
         '<td class="small">' + esc(p.emergencyName || '—') + (p.emergencyPhone ? ' · ' + esc(p.emergencyPhone) : '') + '</td>' +
         '<td class="small muted">' + esc((p.seasons || []).join(', ') || '—') + '</td>' +
         '<td>' + (p.signature && p.signature.strokes && p.signature.strokes.length ? '<span class="pill ok">yes</span>' : '<span class="pill bad">no</span>') + '</td>' +
+        (fees ? '<td style="white-space:nowrap">' + feeCell(p, t) + '</td>' : '') +
         '<td style="white-space:nowrap"><button class="btn sm" data-person="' + p.id + '">View</button> ' + (injOn() ? '<button class="btn sm injb" data-inj="' + p.id + '" aria-label="Injury" data-tip="Injury">' + INJ_ICON + '</button> ' : '') +
           '<button class="btn sm" data-pers-edit="' + p.id + '">Edit</button></td></tr>';
-    }).join('') : '<tr><td colspan="9" class="empty">No people yet.</td></tr>');
+    }).join('') : '<tr><td colspan="10" class="empty">No people yet.</td></tr>');
+  paintFeeSum(fees);
+  $('peopleTbl').querySelectorAll('[data-fee]').forEach(b => b.onclick = () => {
+    const p = person(b.dataset.fee);
+    if (!p) return;
+    if (feePaid(p)) {
+      if (!ask('Take the registration fee off ' + fullName(p) + '? It goes back to not paid.')) return;
+      if (setFeePaid(p.id, false)) { renderPeople(); toast(fullName(p) + ' — not paid.'); }
+    } else if (setFeePaid(p.id, true)) { renderPeople(); toast(fullName(p) + ' — registration fee received.', 'ok'); }
+  });
   $('peopleTbl').querySelectorAll('[data-pto]').forEach(sel => sel.onchange = () => {
     const pid = sel.dataset.pto, n = allocPlayers([pid], sel.value);
     if (n) toast(personName(pid) + (sel.value === 'aside' ? ' is set aside.' : sel.value ? ' — now with ' + teamName(sel.value) + '.' : ' is out of the teams.'), 'ok');
@@ -9379,6 +9454,35 @@ function renderPeople() {
   bulk();
   $('peopleTbl').querySelectorAll('[data-person]').forEach(b => b.onclick = () => viewPerson(b.dataset.person));
   $('peopleTbl').querySelectorAll('[data-pers-edit]').forEach(b => b.onclick = () => editPerson(b.dataset.persEdit));
+}
+/* The registration fee, by hand (Gus: the club collects it, the tool keeps
+   count). One button per player: received, with the day it was marked, or
+   not paid — and the player's own "I have paid" from the form beside it. */
+function feeCell(p, t) {
+  const f = feePaid(p) ? p.fees[feeKey()] : null, say = feeSaid(p);
+  if (f) return '<button class="btn sm ok" data-fee="' + p.id + '" data-tip="Marked received ' + esc(fmtDate(f.at)) +
+    (f.ref ? ' · ref ' + esc(f.ref) : '') + ' — tap to take it off">✓ Paid</button>';
+  return '<button class="btn sm" data-fee="' + p.id + '" data-tip="Tap once the fee is in your PayPal">Not paid</button>' +
+    (say ? ' <span class="pill warn" data-tip="' + esc('Said so on the form' + (say.ref ? ', ref ' + say.ref : '')) + '">says paid</span>'
+      : t ? '' : ' <span class="muted small">not in a team</span>');
+}
+function paintFeeSum(fees) {
+  const el = $('peopleFees');
+  document.querySelectorAll('#peopleFilter [data-feeopt]').forEach(o => { o.hidden = !fees; o.disabled = !fees; });
+  if (!fees && /^fee/.test($('peopleFilter').value)) { $('peopleFilter').value = 'all'; }
+  el.hidden = !fees;
+  if (!fees) return;
+  const ppl = DB.people.filter(p => !p.guest), inTeam = ppl.filter(p => personTeam(p.id));
+  const paid = ppl.filter(feePaid), paidIn = inTeam.filter(feePaid);
+  const took = paid.reduce((a, p) => a + (+p.fees[feeKey()].amt || 0), 0);
+  const owe = (inTeam.length - paidIn.length) * regFee(), cur = regCur();
+  const says = inTeam.filter(p => !feePaid(p) && feeSaid(p)).length;
+  el.className = 'note ' + (paidIn.length === inTeam.length && inTeam.length ? 'ok' : 'act');
+  el.innerHTML = '<b>Registration fee' + (regFee() ? ' ' + esc(moneyIn(regFee(), cur)) : '') + ':</b> ' +
+    paidIn.length + ' of ' + inTeam.length + ' players in a team paid · <b>' + esc(moneyIn(took, cur)) + '</b> received' +
+    (owe > 0 ? ' · <b>' + esc(moneyIn(owe, cur)) + '</b> still to come' : '') +
+    (says ? ' · ' + says + ' say they have paid — check your PayPal' : '') +
+    ' <span class="muted">Marked by hand: the tool cannot see your PayPal.</span>';
 }
 /* ALLOCATING FROM THE DATABASE (Gus): every player's team is a drop-down
    here, and ticked players move together — into any team of this
@@ -9548,14 +9652,15 @@ function editPerson(id) {
 $('btnPeopleCsv').onclick = () => {
   if (!requireMgr('Exporting the player list')) return;
   const rows = [['First name', 'Last name', 'Mobile', 'Email', 'DOB', 'Team', 'Captain', 'Emergency name',
-    'Emergency phone', 'Relationship', 'Medical', 'Seasons', 'T&C', 'Waiver', 'Signed', 'Signature on file']];
+    'Emergency phone', 'Relationship', 'Medical', 'Seasons', 'T&C', 'Waiver', 'Signed', 'Signature on file', 'Registration fee']];
   DB.people.filter(p => !p.guest).forEach(p => {
     const t = personTeam(p.id);
     const pl = t ? t.players.find(x => x.personId === p.id) : null;
     rows.push([p.firstName, p.lastName, p.phone, p.email, p.dob, t ? t.name : '', pl && pl.captain ? 'Yes' : 'No',
       p.emergencyName, p.emergencyPhone, p.emergencyRel, p.medical, (p.seasons || []).join(' | '),
       p.acceptTerms ? 'Yes' : 'No', p.acceptWaiver ? 'Yes' : 'No', (p.signedAt || '').slice(0, 10),
-      p.signature && p.signature.strokes && p.signature.strokes.length ? 'Yes' : 'No']);
+      p.signature && p.signature.strokes && p.signature.strokes.length ? 'Yes' : 'No',
+      feePaid(p) ? 'Paid ' + p.fees[feeKey()].at : feeSaid(p) ? 'Says paid' : '']);
   });
   const csv = rows.map(r => r.map(c => '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"').join(',')).join('\r\n');
   download('players-' + DB.season.name.replace(/\W+/g, '-') + '.csv', '﻿' + csv, 'text/csv;charset=utf-8');
@@ -12246,6 +12351,7 @@ $('btnNewSeason').onclick = () => {
       'hat-tricks, MVPs and cards from them, are kept in their history — Teams → Players. ' : '') +
     'The draw and the results are cleared so the new season can be drawn. Teams and squads stay as they are. Go ahead?')) return;
   archiveSeason();                              // the season just played becomes a row in every player's career
+  delete DB.season.feeKey;                      // a new season's registration fee starts everybody unpaid
   if (live.id) { clearInterval(liveTimer); live = { id: null, running: false, elapsed: 0, half: 1, period: 'H1', t0: 0 }; }
   DB.fixtures = [];
   DB.season.draw = uid(); delete DB.season.drawnAs;
@@ -18097,7 +18203,8 @@ function backupAll() {
   const staff = (ROOT.staff || []).map(x => mineAll || (me && x.id === me.id) || !isBoss(x) ? x
     : Object.assign({}, x, { pin: '', pinHash: x.pinHash || (x.pin ? pinHash(x.pin, x.id) : '') }));
   const access = mineAll ? ROOT.access : Object.assign({}, ROOT.access, { managerPin: '', refPin: '' });
-  const out = { version: 2, access, staff, leagues: ROOT.leagues, active: ROOT.active };
+  const out = { version: 2, access, staff, leagues: ROOT.leagues, active: ROOT.active,
+    agreements: ROOT.agreements || [], agreeMe: ROOT.agreeMe || {} };
   download('outfielder-all-competitions-' + todayISO() + '.json', JSON.stringify(out, null, 1), 'application/json');
 }
 $('btnBackup2').onclick = backup;
@@ -18359,7 +18466,8 @@ $('btnExcel2').onclick = exportExcel;
 
 /* ══════════════ SIGN-UP FORM BUILDER ══════════════ */
 const FORMMAP = [['suTitle', 'title'], ['suIntro', 'intro'], ['stRegEndpoint', 'endpoint'],
-  ['stRegEmail', 'email'], ['suTerms', 'terms'], ['suWaiver', 'waiver']];
+  ['stRegEmail', 'email'], ['suTerms', 'terms'], ['suWaiver', 'waiver'],
+  ['suFee', 'fee'], ['suPay', 'pay'], ['suCur', 'cur']];
 
 /* One sentence saying exactly what happens when a player presses Submit,
    shown in both places so the answer is never a tab away. */
@@ -18391,6 +18499,8 @@ function renderSignup() {
   // the default heading is a placeholder, not saved text, so it follows a renamed season
   $('suTitle').placeholder = DB.season.name + ' player registration';
   $('suHashes').checked = DB.form.hashes !== false;
+  if (!$('suCur').value) $('suCur').value = 'AUD';
+  paintPayNote();
   paintComps();
   paintDelivery();
   paintFormLink();
@@ -18417,12 +18527,74 @@ function paintComps() {
 }
 /* T&C and waiver are often pasted in from a document: keep them the moment
    they are typed, not only when the form is built */
-[['suTitle', 'title'], ['suIntro', 'intro'], ['suTerms', 'terms'], ['suWaiver', 'waiver']].forEach(([el, k]) => {
+[['suTitle', 'title'], ['suIntro', 'intro'], ['suTerms', 'terms'], ['suWaiver', 'waiver'],
+ ['suFee', 'fee'], ['suPay', 'pay'], ['suCur', 'cur']].forEach(([el, k]) => {
   $(el).addEventListener('change', () => {
     if (!isMgr()) return;
     DB.form[k] = $(el).value; $(el).dataset.db = $(el).value; save();
+    if (k === 'fee' || k === 'pay' || k === 'cur') { paintPayNote(); renderPeople(); }
   });
 });
+['suFee', 'suPay'].forEach(id => $(id).addEventListener('input', () => paintPayNote()));
+/* THE REGISTRATION FEE (Gus: a club that runs its own competition collects
+   from its players directly). Paid once per player per competition, straight
+   into the organiser's own PayPal: the form carries a PayPal.Me link with the
+   amount already filled in, the player ticks "I have paid" and may give the
+   receipt number, and that claim rides in the registration. Nothing here can
+   see PayPal, so a payment is marked received BY HAND, on Approve or in the
+   People database — the claim is shown beside it, never taken as proof. */
+const CUR_SYM = { GBP: '£', EUR: '€' };
+const moneyIn = (n, cur) => (CUR_SYM[cur] || '$') + (Math.round(n * 100) % 100 ? (+n).toFixed(2) : String(Math.round(n))) + (cur ? ' ' + cur : '');
+/* "paypal.me/name", "@name", "name" or a whole address all come out as a
+   PayPal.Me link with the amount on the end (paypal.me/name/50AUD), which
+   opens PayPal with the payment ready to send. Any other web address — a
+   PayPal button or subscription link made in PayPal Business — is used as it
+   is. An email address cannot be opened as a link: it is kept to show. */
+function payLink(raw, amt, cur) {
+  let v = String(raw || '').trim();
+  if (!v) return { url: '', to: '' };
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return { url: '', to: v };
+  v = v.replace(/^@/, '');
+  if (/^[\w-]+$/.test(v)) v = 'paypal.me/' + v;
+  if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
+  const m = v.match(/^https?:\/\/(?:www\.)?paypal\.me\/([\w-]+)\/?(?:[\d.]+[a-z]{0,3})?\/?$/i);
+  if (m) return { url: 'https://paypal.me/' + m[1] + (amt > 0 ? '/' + (Math.round(amt * 100) / 100) + (cur || '') : ''), to: '' };
+  return { url: v, to: '' };
+}
+const regFee = () => Math.max(0, +((DB.form || {}).fee) || 0);
+const regCur = () => (DB.form || {}).cur || 'AUD';
+// one key per competition's season: a new season starts everybody unpaid
+function feeKey(make) {
+  if (!DB.season.feeKey && make) DB.season.feeKey = uid();
+  return DB.season.feeKey || '';
+}
+const feePaid = p => { const k = feeKey(); return !!(k && p && p.fees && p.fees[k]); };
+const feeSaid = p => { const k = feeKey(); return k && p && p.feeSay && p.feeSay.k === k ? p.feeSay : null; };
+function setFeePaid(pid, on, ref) {
+  if (!requireMgr('Recording a payment')) return false;
+  const p = person(pid);
+  if (!p) return false;
+  const k = feeKey(true);
+  p.fees = Object.assign({}, p.fees || {});
+  if (on) p.fees[k] = { at: todayISO(), amt: regFee(), cur: regCur(), ref: ref || ((feeSaid(p) || {}).ref) || '' };
+  else delete p.fees[k];
+  save();
+  return true;
+}
+// anyone paid under this season's key counts, so the column stays once a fee is taken off
+const feeOn = () => regFee() > 0 || (!!feeKey() && DB.people.some(p => feePaid(p)));
+function paintPayNote() {
+  const el = $('suPayNote');
+  if (!el) return;
+  const fee = Math.max(0, +$('suFee').value || 0), cur = $('suCur').value || 'AUD', L = payLink($('suPay').value, fee, cur);
+  el.innerHTML = L.url ? 'The form shows a <b>Pay' + (fee ? ' ' + esc(moneyIn(fee, cur)) : '') + ' with PayPal</b> button that opens ' +
+      '<a href="' + esc(L.url) + '" target="_blank" rel="noopener">' + esc(L.url.replace(/^https:\/\//, '')) + '</a>. ' +
+      'Players tick "I have paid"; you mark it received in the People database once it is in your PayPal.'
+    : L.to ? 'An email address cannot be opened as a link — the form will ask players to send the fee by PayPal to <b>' + esc(L.to) +
+      '</b>. Your PayPal.Me link (paypal.me/yourname, made free at paypal.me) gives them a button instead.'
+    : fee ? 'No PayPal link: the form shows the fee and asks players to pay as you tell them.'
+    : 'Leave the fee at 0 and the form asks for no payment.';
+}
 $('suHashes').addEventListener('change', () => { if (isMgr()) { DB.form.hashes = $('suHashes').checked; save(); } });
 function grabForm() {
   FORMMAP.forEach(([el, key]) => DB.form[key] = $(el).value);
@@ -18454,7 +18626,10 @@ function formConfig() {
     teams: DB.teams.map(t => t.name),
     terms: DB.form.terms || 'Terms and Conditions have not been supplied yet.',
     waiver: DB.form.waiver || 'The waiver text has not been supplied yet.',
-    known: hashes ? DB.people.map(p => fp(normEmail(p.email)) + ':' + fp(normPhone(p.phone))) : []
+    known: hashes ? DB.people.map(p => fp(normEmail(p.email)) + ':' + fp(normPhone(p.phone))) : [],
+    // the fee and the PayPal link are each competition's own
+    fee: regFee(), cur: regCur(), sym: CUR_SYM[regCur()] || '$',
+    pay: payLink(DB.form.pay, regFee(), regCur()).url, payTo: payLink(DB.form.pay).to
   })));
   return Object.assign({
     title: DB.form.title || (comps.length > 1 ? 'Player registration' : DB.season.name + ' player registration'),
@@ -18463,7 +18638,8 @@ function formConfig() {
     email: (DB.form.email || '').trim(),
     lg: comps[0].id, lgName: comps[0].name, comps
   }, { season: comps[0].season, year: comps[0].year, venue: comps[0].venue, minAge: comps[0].minAge,
-    terms: comps[0].terms, waiver: comps[0].waiver, teams: comps[0].teams, known: comps[0].known });
+    terms: comps[0].terms, waiver: comps[0].waiver, teams: comps[0].teams, known: comps[0].known,
+    fee: comps[0].fee, cur: comps[0].cur, sym: comps[0].sym, pay: comps[0].pay, payTo: comps[0].payTo });
 }
 /* A malformed address here would hand every player a broken email draft, and
    they would never know — so refuse to build the form until it is a single
@@ -18627,6 +18803,9 @@ input.err,select.err{border-color:var(--bad);background:#fdf5f3}
 .btn.accent:hover{background:#a84608;border-color:#a84608}
 .btn.ok{background:var(--okbg);border-color:var(--okline);color:var(--ok);font-weight:600}
 .btn.big{padding:14px 24px;font-size:15px;font-weight:600;border-radius:9px}
+.btn.paypal{display:inline-block;background:#ffc439;border-color:#e8ad00;color:#111;font-weight:700;text-decoration:none;margin-bottom:10px}
+.btn.paypal:hover{background:#f2b600;border-color:#d9a200}
+.feeamt{font-size:24px;font-weight:700;color:var(--ink)}
 #sigWrap{position:relative;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 #sigPad{display:block;width:100%;height:170px;touch-action:none;cursor:crosshair}
 #sigHint{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;color:#a9a098;
@@ -18727,6 +18906,16 @@ code{display:block;background:var(--wash);border:1px solid var(--line);border-ra
         <textarea id="medical" rows="2" maxlength="600" placeholder="Leave blank if none"></textarea></div>
     </div>
 
+    <div class="card" id="feeCard" style="display:none"><h2>Registration fee</h2>
+      <div class="feeamt" id="feeAmt"></div>
+      <div class="small muted" id="feeHow" style="margin:4px 0 10px"></div>
+      <a class="btn paypal" id="payBtn" target="_blank" rel="noopener" style="display:none">Pay with PayPal</a>
+      <label class="chk"><input type="checkbox" id="paidSay">
+        <span>I have paid the registration fee.</span></label>
+      <div style="margin-top:8px"><label class="f">PayPal receipt or transaction ID (optional)</label>
+        <input id="payRef" maxlength="60" placeholder="Helps the organiser find your payment"></div>
+    </div>
+
     <div class="card"><h2>Signature</h2>
       <div class="small muted" style="margin-bottom:8px">Sign below with your finger, stylus or mouse.</div>
       <div id="sigWrap"><canvas id="sigPad"></canvas><div class="sigline"></div><div id="sigHint">Sign here</div></div>
@@ -18797,11 +18986,12 @@ $('subNote').textContent = CFG.endpoint ? 'Your registration is sent to the orga
 var COMPS = CFG.comps || [];
 function useComp(i){
   var c = COMPS[i]; if(!c) return;
-  ['id','name','season','year','venue','minAge','teams','terms','waiver','known'].forEach(function(k){
+  ['id','name','season','year','venue','minAge','teams','terms','waiver','known','fee','cur','sym','pay','payTo'].forEach(function(k){
     if(c[k] !== undefined) CFG[k === 'id' ? 'lg' : k === 'name' ? 'lgName' : k] = c[k]; });
   $('terms').textContent = CFG.terms;
   $('waiver').textContent = CFG.waiver;
   paintTeams();
+  paintFee();
   var nm = CFG.lgName || CFG.season;
   $('compName').textContent = nm;
   $('compNote').textContent = [CFG.season === nm ? '' : CFG.season, CFG.venue,
@@ -18817,7 +19007,27 @@ if(COMPS.length > 1){
     return '<option value="' + i + '">' + String(c.name || '').replace(/[<>&]/g,'') + '</option>'; }).join('');
   csel.onchange = function(){ useComp(+csel.value); };
 }
+/* The registration fee, paid once, straight to the organiser's PayPal. The
+   button opens PayPal in a new tab with the amount filled in; the player
+   comes back, ticks that they have paid and may give the receipt number.
+   It is a claim, and is sent as one: the organiser marks it received. */
+function feeHas(){ return (+CFG.fee || 0) > 0 || !!CFG.pay || !!CFG.payTo; }
+function feeMoney(){ var n = +CFG.fee || 0;
+  return (CFG.sym || '$') + (Math.round(n*100) % 100 ? n.toFixed(2) : String(Math.round(n))) + (CFG.cur ? ' ' + CFG.cur : ''); }
+function paintFee(){
+  var on = feeHas();
+  $('feeCard').style.display = on ? '' : 'none';
+  if(!on) return;
+  var fee = +CFG.fee || 0;
+  $('feeAmt').textContent = fee > 0 ? feeMoney() : 'Pay the organiser';
+  $('payBtn').style.display = CFG.pay ? '' : 'none';
+  if(CFG.pay){ $('payBtn').href = CFG.pay; $('payBtn').textContent = 'Pay ' + (fee > 0 ? feeMoney() + ' ' : '') + 'with PayPal'; }
+  $('feeHow').textContent = CFG.pay ? 'Paid once, for the whole competition. The button opens PayPal in a new tab with the amount filled in — pay, come back to this page and finish the form.'
+    : CFG.payTo ? 'Paid once, for the whole competition. Send it by PayPal to ' + CFG.payTo + ', then tick the box below.'
+    : 'Paid once, for the whole competition, as the organiser asks.';
+}
 if(COMPS.length) useComp(0); else $('compCard').style.display = 'none';
+paintFee();
 
 /* ── returning-player greeting (fingerprints only, no personal data stored) ── */
 function fp(s){ var h=5381,str=String(s||''); for(var i=0;i<str.length;i++){h=((h*33)^str.charCodeAt(i))>>>0;} return h.toString(36); }
@@ -19067,6 +19277,8 @@ function collect(){
     emergencyName: $('emergencyName').value.trim(), emergencyPhone: $('emergencyPhone').value.trim(),
     emergencyRel: $('emergencyRel').value.trim(), medical: $('medical').value.trim(),
     acceptTerms: true, acceptWaiver: true,
+    fee: feeHas() ? (+CFG.fee || 0) : 0, cur: feeHas() ? CFG.cur || '' : '',
+    paidSay: feeHas() && $('paidSay').checked, payRef: feeHas() ? $('payRef').value.trim() : '',
     termsHash: fp(CFG.terms), waiverHash: fp(CFG.waiver),
     signature: { strokes: thinStrokes(strokes) },
     submittedAt: new Date().toISOString(),
@@ -19126,6 +19338,8 @@ function summaryLines(d, ref){
     'Emergency: ' + d.emergencyName + ' ' + d.emergencyPhone +
       (d.emergencyRel ? ' (' + d.emergencyRel + ')' : ''),
     d.medical ? 'Medical: ' + d.medical : null,
+    feeHas() ? 'Registration fee: ' + ((+CFG.fee || 0) > 0 ? feeMoney() + ' - ' : '') +
+      (d.paidSay ? 'says paid' + (d.payRef ? ' (ref ' + d.payRef + ')' : '') : 'not paid yet') : null,
     '',
     'T&C accepted, waiver accepted, signature captured.',
     'Submitted: ' + new Date(d.submittedAt).toLocaleString(),
@@ -19179,6 +19393,8 @@ function receipt(d, ref){
     ['Season', CFG.season]
   ];
   if(d.medical) rows.splice(7, 0, ['Medical notes', d.medical]);
+  if(feeHas()) rows.splice(rows.length - 2, 0, ['Registration fee', ((+CFG.fee || 0) > 0 ? feeMoney() + ' — ' : '') +
+    (d.paidSay ? 'you said you have paid' + (d.payRef ? ' (ref ' + d.payRef + ')' : '') : 'not paid yet — the organiser will be in touch')]);
   $('receipt').innerHTML = rows.map(function(r){
     return '<tr><td>' + r[0] + '</td><td>' + (r[2] ? r[1] : htmlEsc(r[1])) + '</td></tr>';
   }).join('');
@@ -19403,6 +19619,7 @@ function appsScriptSource(to, key, title) {
     '    "Email:        " + (d.email || "-"),',
     '    "Emergency:    " + (d.emergencyName || "-") + "  " + (d.emergencyPhone || ""),',
     '    "Medical:      " + (d.medical || "none stated"),',
+    '    "Rego fee:     " + (d.fee || d.paidSay ? (d.fee ? d.fee + " " + (d.cur || "") + " - " : "") + (d.paidSay ? "says paid" + (d.payRef ? " (ref " + d.payRef + ")" : "") : "not paid yet") : "none asked"),',
     '    "",',
     '    "Terms accepted:  " + (d.acceptTerms ? "yes" : "NO"),',
     '    "Waiver accepted: " + (d.acceptWaiver ? "yes" : "NO"),',
@@ -24742,11 +24959,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "20 Dec 10:32 · efd4e82". Nothing
+   the answer, and BUILD came out as the literal "20 Dec 10:54 · 765417b". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '20 Dec 10:32 · efd4e82';
+const BUILD_RAW = '20 Dec 10:54 · 765417b';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25387,6 +25604,7 @@ function paintAccess() {
   // the search is clutter of its own until there is enough to search
   $('stfFind').hidden = (ROOT.staff || []).length < 5 && mgrLeagues().length < 3;
   paintStaff();
+  paintAgree();
 }
 const ROLES = [['', 'no access'], ['ref', 'referee'], ['manager', 'manager']];
 const ROLEWORD = { ref: 'referee', manager: 'manager' };
@@ -25655,6 +25873,278 @@ syncLoop();
    first needed — inside Fixtures and inside Settings. Rather than copy them
    into their new rooms and have two of each to keep in step, the one copy
    is moved there as the page comes up. */
+/* ══════════════ CLIENT AGREEMENTS ══════════════
+   For an organiser who runs their own competition with the tool and pays the
+   owner for it (Gus). The owner fills in who, what and how much; the tool
+   writes a page of its own — the agreement, a signature pad, a Pay with
+   PayPal button and an email back with the signed copy in it as a code. The
+   code pasted here ticks the agreement signed. Nothing here can see PayPal,
+   so payments are marked by hand, one line per payment, which suits a
+   monthly plan as well as a one-off. It is the owner's business, not a
+   league's, so it lives on ROOT (kept by rootFrom, carried by Back up
+   everything) and never travels to a tablet. */
+const AG_BILL = { comp: 'per competition', month: 'per month', year: 'per year', once: 'one payment' };
+const AG_TERMS = `1. What {business} provides
+{business} gives {client} the use of the Outfielder Leagues tool to run their competition: teams and players, the draw, match-night live scoring, results, statistics, registration forms and the players' page, together with reasonable help by email to set it up and use it.
+
+2. Your competition, your players, your money
+{client} runs the competition and collects any fees from their own players directly. {business} takes no part in those payments and is not responsible for them, for refunds to players, or for anything that happens on or off the court.
+
+3. Price and payment
+The price is {price} {billing}, paid by PayPal to {business}. A competition is paid for before it starts; a monthly or yearly plan is paid in advance and may be taken automatically through a PayPal subscription, which {client} can cancel in PayPal at any time. {business} will give at least 30 days' notice of any change in price.
+
+4. Start and finish
+This agreement starts on {start}. Either side may end it by email with 30 days' notice. Money paid for a competition or a period already under way is not refunded, unless {business} ends the agreement without good reason.
+
+5. Your data
+The competition's information belongs to {client}. {business} keeps it private, uses it only to provide the service, and will hand over a copy on request. {client} is responsible for having their players' permission to record their details.
+
+6. The software
+The tool, its design and its code remain the property of {business}. {client} may use it for their own competitions while this agreement is in place, and may not copy, resell or pass it on.
+
+7. Looking after the service
+{business} will fix problems promptly, but does not promise the service will never be interrupted. As far as the law allows, {business}'s responsibility for any loss is limited to the fees {client} paid in the three months before it happened.
+
+8. The whole agreement
+This is the whole agreement between {business} and {client} about the service. Any change must be agreed in writing; email is enough.`;
+function agMe() { return ROOT.agreeMe || (ROOT.agreeMe = {}); }
+function agTermsFor(a) {
+  const price = moneyIn(+a.amt || 0, a.cur), start = a.start ? fmtDate(a.start) : 'the day it is signed';
+  return String(a.terms || AG_TERMS).replace(/\{client\}/g, a.org || a.cli || 'the client').replace(/\{business\}/g, a.biz || 'the provider')
+    .replace(/\{price\}/g, price).replace(/\{billing\}/g, a.bill === 'once' ? 'as one payment' : AG_BILL[a.bill] || '')
+    .replace(/\{start\}/g, start);
+}
+function agFromForm() {
+  const v = id => ($(id).value || '').trim();
+  return { biz: v('agBiz'), bizMail: v('agMe'), payRaw: v('agPay'), cli: v('agCli'), org: v('agOrg'), cliMail: v('agCliMail'),
+    amt: Math.max(0, +v('agAmt') || 0), cur: v('agCur') || 'AUD', bill: v('agBill') || 'comp', start: v('agStart'), what: v('agWhat'),
+    terms: $('agTerms').value.trim() && $('agTerms').value.trim() !== AG_TERMS.trim() ? $('agTerms').value : '' };
+}
+function agPayUrl(a) {
+  // a one-off or per-competition price goes on the PayPal.Me link; a subscription link is used as it is
+  return payLink(a.payRaw, a.bill === 'month' || a.bill === 'year' ? 0 : +a.amt || 0, a.cur).url;
+}
+function paintAgree() {
+  const card = $('cardAgree');
+  if (!card) return;
+  card.hidden = !isOwner();
+  if (card.hidden) return;
+  const me = agMe();
+  fill('agBiz', me.biz || ''); fill('agMe', me.mail || ''); fill('agPay', me.pay || '');
+  if (!$('agTerms').value) $('agTerms').value = me.terms || AG_TERMS;
+  if (!$('agStart').value) $('agStart').value = todayISO();
+  paintAgPayNote();
+  const list = (ROOT.agreements || []).slice().sort((x, y) => (y.made || '').localeCompare(x.made || ''));
+  $('agTbl').innerHTML = list.length ? '<tr><th>Client</th><th>Price</th><th>Starts</th><th>Signed</th><th>Payments</th><th></th></tr>' +
+    list.map(a => {
+      const pd = a.paid || [];
+      return '<tr><td><b>' + esc(a.org || a.cli || '—') + '</b>' + (a.org && a.cli ? '<div class="small muted">' + esc(a.cli) + '</div>' : '') +
+        (a.cliMail ? '<div class="small muted">' + esc(a.cliMail) + '</div>' : '') + '</td>' +
+        '<td>' + esc(moneyIn(+a.amt || 0, a.cur)) + ' <span class="muted small">' + esc(AG_BILL[a.bill] || '') + '</span></td>' +
+        '<td class="small">' + esc(a.start ? fmtDate(a.start) : '—') + '</td>' +
+        '<td>' + (a.signed ? '<span class="pill ok" data-tip="' + esc('Signed by ' + a.signed.name + (a.signed.title ? ', ' + a.signed.title : '')) + '">signed ' + esc(fmtDate(String(a.signed.at || '').slice(0, 10))) + '</span>'
+          : '<span class="pill warn">sent ' + esc(fmtDate(a.made)) + '</span>') + '</td>' +
+        '<td class="small">' + (pd.length ? pd.length + ' · last ' + esc(fmtDate(pd[pd.length - 1])) + ' <button class="btn sm" data-agundo="' + a.id + '" data-tip="Take the last payment off">↶</button>' : '<span class="muted">none yet</span>') +
+          ' <button class="btn sm ok" data-agpaid="' + a.id + '">+ Payment received</button></td>' +
+        '<td style="white-space:nowrap">' + (a.signed ? '<button class="btn sm" data-agsee="' + a.id + '">Signature</button> ' : '') +
+          '<button class="btn sm" data-agget="' + a.id + '">Download again</button> <button class="btn sm bad" data-agdel="' + a.id + '" aria-label="Remove">×</button></td></tr>';
+    }).join('') : '<tr><td class="empty">No agreements yet. The first one you download is listed here.</td></tr>';
+  const find = id => (ROOT.agreements || []).find(a => a.id === id);
+  $('agTbl').querySelectorAll('[data-agpaid]').forEach(b => b.onclick = () => {
+    const a = find(b.dataset.agpaid); if (!a) return;
+    a.paid = (a.paid || []).concat([todayISO()]); save(); paintAgree(); toast('Payment from ' + (a.org || a.cli) + ' recorded.', 'ok');
+  });
+  $('agTbl').querySelectorAll('[data-agundo]').forEach(b => b.onclick = () => {
+    const a = find(b.dataset.agundo); if (!a || !(a.paid || []).length) return;
+    if (!ask('Take the payment of ' + fmtDate(a.paid[a.paid.length - 1]) + ' off?')) return;
+    a.paid = a.paid.slice(0, -1); save(); paintAgree();
+  });
+  $('agTbl').querySelectorAll('[data-agget]').forEach(b => b.onclick = () => { const a = find(b.dataset.agget); if (a) agDownload(a); });
+  $('agTbl').querySelectorAll('[data-agsee]').forEach(b => b.onclick = () => {
+    const a = find(b.dataset.agsee); if (!a || !a.signed) return;
+    modal('Signed — ' + esc(a.org || a.cli), '<div class="small" style="line-height:1.8">' + esc(a.signed.name) + (a.signed.title ? ', ' + esc(a.signed.title) : '') +
+      (a.signed.org ? ' · ' + esc(a.signed.org) : '') + '<br>' + esc(a.signed.email || '') + '<br>Signed ' + esc(new Date(a.signed.at).toLocaleString()) + '</div>' +
+      '<canvas class="sig" id="agSig" style="width:100%;height:130px;margin-top:10px"></canvas>', [{ label: 'Close' }]);
+    setTimeout(() => { const c = $('agSig'); if (c) drawSig(c, { strokes: a.signed.strokes || [] }); }, 30);
+  });
+  $('agTbl').querySelectorAll('[data-agdel]').forEach(b => b.onclick = () => {
+    const a = find(b.dataset.agdel); if (!a) return;
+    if (!ask('Remove the agreement with ' + (a.org || a.cli) + ' from this list? It does not cancel anything in PayPal.')) return;
+    if (!brace('removing an agreement')) return;
+    ROOT.agreements = ROOT.agreements.filter(x => x !== a); save(); paintAgree();
+  });
+}
+function paintAgPayNote() {
+  const a = agFromForm(), url = agPayUrl(a), to = payLink(a.payRaw).to, rec = a.bill === 'month' || a.bill === 'year';
+  $('agPayNote').innerHTML = url ? 'The page’s <b>Pay with PayPal</b> button opens <a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url.replace(/^https:\/\//, '')) + '</a>.' +
+      (rec && /paypal\.me\//i.test(url) ? ' That is a one-off payment each time. For the money to come out <b>automatically every ' + (a.bill === 'month' ? 'month' : 'year') +
+        '</b>, make a subscription plan in PayPal Business (Pay &amp; get paid → Subscriptions) and paste its link here instead.' : '')
+    : to ? 'An email address cannot be opened as a link — the page will ask the client to pay by PayPal to <b>' + esc(to) + '</b>.'
+    : 'No PayPal link: the page has no pay button, and says payment details will follow.';
+}
+['agBiz', 'agMe', 'agPay', 'agAmt', 'agCur', 'agBill'].forEach(id => { $(id).addEventListener('input', paintAgPayNote); $(id).addEventListener('change', paintAgPayNote); });
+$('agTermsReset').onclick = () => { $('agTerms').value = AG_TERMS; };
+function agSaveMe(a) {
+  const me = agMe();
+  me.biz = a.biz; me.mail = a.bizMail; me.pay = a.payRaw;
+  if ($('agTerms').value.trim() !== AG_TERMS.trim()) me.terms = $('agTerms').value; else delete me.terms;
+}
+function agCheck(a) {
+  if (!isOwner()) { toast('Client agreements are the owner’s.', 'bad'); return false; }
+  if (!a.biz) { toast('Put your business name in.', 'bad'); return false; }
+  if (!a.bizMail || !validEmail(a.bizMail)) { toast('Put in the email the signed copy should come back to.', 'bad'); return false; }
+  if (!a.cli && !a.org) { toast('Who is the agreement with?', 'bad'); return false; }
+  if (!(a.amt > 0)) { toast('Put the price in.', 'bad'); return false; }
+  return true;
+}
+function agDownload(a) {
+  download('Agreement-' + String(a.org || a.cli || 'client').replace(/[^\w]+/g, '-') + '.html', agreementPage(a), 'text/html');
+}
+$('agMake').onclick = () => {
+  const a = agFromForm();
+  if (!agCheck(a)) return;
+  agSaveMe(a);
+  const rec = Object.assign({ id: uid(), made: todayISO(), signed: null, paid: [] }, a, { pay: agPayUrl(a), payTo: payLink(a.payRaw).to });
+  ROOT.agreements = (ROOT.agreements || []).concat([rec]);
+  save(); agDownload(rec); paintAgree();
+  toast('Downloaded. Send that file to ' + (a.cliMail || 'the client') + ' — it opens in any browser.', 'ok');
+};
+$('agPreview').onclick = () => {
+  const a = agFromForm();
+  if (!agCheck(a)) return;
+  const html = agreementPage(Object.assign({ id: 'preview', made: todayISO() }, a, { pay: agPayUrl(a), payTo: payLink(a.payRaw).to }));
+  const w = window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank');
+  if (!w) toast('The browser blocked the new tab.', 'bad');
+};
+$('agRecord').onclick = () => {
+  if (!isOwner()) return toast('Client agreements are the owner’s.', 'bad');
+  modal('Record a signed agreement', '<div class="small muted" style="margin-bottom:8px">Paste the code from the client’s email — it starts <span class="mono">OUTAGR1.</span></div>' +
+    '<textarea id="agCode" style="min-height:120px" placeholder="OUTAGR1.…"></textarea>', [{ label: 'Cancel' }, { label: 'Record', cls: 'accent', fn: () => {
+      const m = ($('agCode').value || '').match(/OUTAGR1\.([A-Za-z0-9+/=_-]+)/);
+      let d = null;
+      try { d = m && JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { d = null; }
+      if (!d || !d.id || !d.name) { toast('That is not a signed agreement code — copy the whole line.', 'bad'); return false; }
+      let a = (ROOT.agreements || []).find(x => x.id === d.id);
+      if (!a) {          // made on another computer, or removed here: it carries enough to stand on its own
+        a = { id: d.id, made: d.made || todayISO(), biz: d.biz || '', cli: d.cli || d.name, org: d.org || '', cliMail: d.email || '',
+          amt: +d.amt || 0, cur: d.cur || 'AUD', bill: d.bill || 'comp', start: d.start || '', what: d.what || '', paid: [] };
+        ROOT.agreements = (ROOT.agreements || []).concat([a]);
+      }
+      a.signed = { at: d.at, name: d.name, title: d.title || '', org: d.org || '', email: d.email || '', strokes: d.strokes || [] };
+      save(); paintAgree(); toast('Signed by ' + d.name + ' — recorded.', 'ok');
+    } }]);
+};
+/* The page the client opens. Ink on white, like the registration form and
+   the printed sheets, so it reads as coming from the same desk; it prints
+   as it looks, which is the copy they keep. */
+function agreementPage(a) {
+  const terms = agTermsFor(a), price = moneyIn(+a.amt || 0, a.cur), bill = AG_BILL[a.bill] || '';
+  const payload = { id: a.id, made: a.made, biz: a.biz, cli: a.cli, org: a.org, amt: +a.amt || 0, cur: a.cur, bill: a.bill, start: a.start, what: a.what };
+  const CFG = JSON.stringify({ p: payload, pay: a.pay || '', payTo: a.payTo || '', mail: a.bizMail, biz: a.biz, price, bill, cli: a.cli, org: a.org, email: a.cliMail })
+    .replace(/</g, '\\u003c');
+  const row = (k, v) => v ? '<tr><td>' + xmlEsc(k) + '</td><td>' + xmlEsc(v) + '</td></tr>' : '';
+  return `<!doctype html>
+<!-- Outfielder Leagues — © 2026 Outfielder Co. All rights reserved. outfielderco.com -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Service agreement — ${xmlEsc(a.biz)} and ${xmlEsc(a.org || a.cli)}</title>
+<style>
+:root{--ink:#1a1613;--ink2:#4a443e;--dim:#6b645d;--line:#d8d2c9;--rule:#e0b48c;--accent:#c0510a;--ok:#2f7a46;--okbg:#f1f7f2;--okline:#bcd9c6}
+*{box-sizing:border-box}body{margin:0;background:#f7f4f0;color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:780px;margin:0 auto;padding:24px 16px 60px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:20px 22px;margin-bottom:16px}
+h1{font-size:24px;margin:0 0 4px}h2{font:700 10.5px/1.1 Consolas,ui-monospace,monospace;letter-spacing:1.6px;text-transform:uppercase;color:var(--accent);margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid var(--rule)}
+.muted{color:var(--dim)}.small{font-size:13px}
+table{border-collapse:collapse;width:100%}td{padding:6px 0;border-bottom:1px solid #ece7e0;vertical-align:top}td:first-child{color:var(--dim);width:38%;padding-right:12px}
+.terms{white-space:pre-wrap;font-size:14px;color:var(--ink2)}
+label.f{display:block;font:700 10px/1.2 Consolas,ui-monospace,monospace;letter-spacing:1.3px;text-transform:uppercase;color:var(--dim);margin:0 0 5px}
+input{width:100%;font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:560px){.grid{grid-template-columns:1fr}}
+.chk{display:flex;gap:10px;align-items:flex-start;margin-top:14px}.chk input{width:18px;height:18px;margin-top:3px;accent-color:var(--accent)}
+.btn{display:inline-block;font:inherit;font-size:14px;padding:10px 18px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;text-decoration:none}
+.btn.accent{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.paypal{background:#ffc439;border-color:#e8ad00;color:#111;font-weight:700}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+#sigWrap{position:relative;border:1px solid var(--line);border-radius:8px;height:150px;background:#fff;touch-action:none}
+#sigPad{width:100%;height:100%;display:block}#sigHint{position:absolute;left:14px;bottom:10px;color:#b8b0a6;font-size:13px;pointer-events:none}
+.err{color:#b3261e;font-size:14px;margin-top:10px;display:none}
+.done{border-color:var(--okline);background:var(--okbg)}
+textarea{width:100%;min-height:80px;font:12px Consolas,monospace;border:1px solid var(--line);border-radius:8px;padding:8px}
+@media print{body{background:#fff}.btn,.noprint{display:none !important}.card{border-color:#ccc;break-inside:avoid}}
+</style></head><body><div class="wrap">
+<div class="card"><h2>Service agreement</h2>
+  <h1>${xmlEsc(a.biz)}</h1><div class="muted">and ${xmlEsc(a.org || a.cli)}</div>
+  <table style="margin-top:14px">${row('Provider', a.biz + (a.bizMail ? ' · ' + a.bizMail : ''))}${row('Client', [a.cli, a.org].filter(Boolean).join(', ') + (a.cliMail ? ' · ' + a.cliMail : ''))}
+  ${row('Service', a.what || 'The Outfielder Leagues tool for running a competition')}${row('Price', price + ' ' + (a.bill === 'once' ? '(one payment)' : bill))}
+  ${row('Starts', a.start ? fmtDate(a.start) : 'On signing')}${row('Paid by', 'PayPal')}</table></div>
+<div class="card"><h2>Terms</h2><div class="terms">${xmlEsc(terms)}</div></div>
+<div class="card" id="signCard"><h2>Sign</h2>
+  <div class="grid">
+    <div><label class="f">Your full name *</label><input id="sName" autocomplete="name"></div>
+    <div><label class="f">Your role</label><input id="sTitle" placeholder="President, organiser…"></div>
+    <div><label class="f">Club or company</label><input id="sOrg"></div>
+    <div><label class="f">Email *</label><input id="sMail" type="email" autocomplete="email"></div>
+  </div>
+  <div style="margin-top:14px"><label class="f">Signature *</label><div id="sigWrap"><canvas id="sigPad"></canvas><div id="sigHint">Sign here with your finger or mouse</div></div>
+    <div class="row noprint" style="margin-top:6px"><button class="btn" id="sigClear" type="button">Clear</button></div></div>
+  <label class="chk"><input type="checkbox" id="sOk"><span>I have read this agreement and I agree to it on behalf of the club or company named above.</span></label>
+  <div class="err" id="sErr"></div>
+  <div class="row"><button class="btn accent" id="sGo" type="button">Sign the agreement</button></div>
+</div>
+<div class="card done" id="doneCard" style="display:none"><h2>Signed</h2>
+  <div id="doneTxt"></div>
+  <div class="row"><a class="btn paypal" id="payBtn" target="_blank" rel="noopener" style="display:none"></a>
+    <a class="btn accent" id="mailBtn">Email the signed copy</a>
+    <button class="btn" type="button" onclick="window.print()">Print or save as PDF</button></div>
+  <div class="small muted noprint" id="payHow" style="margin-top:10px"></div>
+  <div class="noprint" style="margin-top:14px"><div class="small muted" style="margin-bottom:6px">If the email does not open, copy this code into an email to <b id="mailTo"></b>:</div>
+    <textarea id="code" readonly></textarea></div>
+</div>
+</div>
+<script>
+var CFG = ${CFG};
+function $(id){ return document.getElementById(id); }
+$('sOrg').value = CFG.org || ''; $('sName').value = CFG.cli || ''; $('sMail').value = CFG.email || '';
+var pad = $('sigPad'), ctx = pad.getContext('2d'), strokes = [], cur = null;
+function fit(){ var r = pad.getBoundingClientRect(), d = window.devicePixelRatio || 1; pad.width = r.width * d; pad.height = r.height * d;
+  ctx.setTransform(d,0,0,d,0,0); ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#101827'; draw(); }
+function draw(){ var r = pad.getBoundingClientRect(); ctx.clearRect(0,0,r.width,r.height);
+  strokes.forEach(function(s){ ctx.beginPath(); for(var i=0;i<s.length;i+=2){ var x=s[i]*r.width, y=s[i+1]*r.height; if(i) ctx.lineTo(x,y); else ctx.moveTo(x,y); } ctx.stroke(); }); }
+function at(e){ var r = pad.getBoundingClientRect(); return [Math.round((e.clientX-r.left)/r.width*1000)/1000, Math.round((e.clientY-r.top)/r.height*1000)/1000]; }
+pad.addEventListener('pointerdown', function(e){ cur = at(e); strokes.push(cur); pad.setPointerCapture(e.pointerId); $('sigHint').style.display='none'; });
+pad.addEventListener('pointermove', function(e){ if(!cur) return; var p = at(e); cur.push(p[0], p[1]); draw(); });
+['pointerup','pointercancel'].forEach(function(t){ pad.addEventListener(t, function(){ cur = null; }); });
+$('sigClear').onclick = function(){ strokes = []; draw(); $('sigHint').style.display=''; };
+window.addEventListener('resize', fit); fit();
+function thin(){ return strokes.map(function(s){ if(s.length <= 40) return s; var o = [], k = Math.ceil(s.length/2/20); for(var i=0;i<s.length;i+=2*k) o.push(s[i], s[i+1]); o.push(s[s.length-2], s[s.length-1]); return o; }); }
+function err(m){ $('sErr').textContent = m; $('sErr').style.display = m ? 'block' : 'none'; }
+$('sGo').onclick = function(){
+  var name = $('sName').value.trim(), mail = $('sMail').value.trim();
+  if(!name) return err('Please type your full name.');
+  if(!/^[^@ ]+@[^@ ]+[.][^@ ]+$/.test(mail)) return err('Please give an email address.');
+  if(!strokes.length) return err('Please sign in the box.');
+  if(!$('sOk').checked) return err('Please tick that you agree.');
+  err('');
+  var d = Object.assign({}, CFG.p, { name: name, title: $('sTitle').value.trim(), org: $('sOrg').value.trim() || CFG.org || '', email: mail,
+    at: new Date().toISOString(), strokes: thin() });
+  var code = 'OUTAGR1.' + btoa(unescape(encodeURIComponent(JSON.stringify(d))));
+  ['sName','sTitle','sOrg','sMail','sOk'].forEach(function(id){ $(id).disabled = true; });
+  $('sGo').style.display = 'none'; $('sigClear').style.display = 'none'; pad.style.pointerEvents = 'none';
+  $('doneCard').style.display = '';
+  $('doneTxt').textContent = 'Signed by ' + name + (d.title ? ', ' + d.title : '') + (d.org ? ' for ' + d.org : '') + ' on ' + new Date(d.at).toLocaleString() +
+    '. Now send the signed copy to ' + CFG.biz + (CFG.pay || CFG.payTo ? ' and make the first payment.' : '.');
+  if(CFG.pay){ $('payBtn').href = CFG.pay; $('payBtn').textContent = 'Pay ' + CFG.price + ' with PayPal'; $('payBtn').style.display = '';
+    $('payHow').textContent = 'The button opens PayPal in a new tab' + (/paypal[.]me/i.test(CFG.pay) ? ' with the amount filled in.' : ' to set up the payment.'); }
+  else if(CFG.payTo) $('payHow').textContent = 'Pay ' + CFG.price + ' by PayPal to ' + CFG.payTo + '.';
+  else $('payHow').textContent = CFG.biz + ' will send the payment details.';
+  $('code').value = code; $('mailTo').textContent = CFG.mail;
+  var sub = 'Signed agreement - ' + (d.org || name), nl = String.fromCharCode(13, 10);
+  var body = 'Signed by ' + name + (d.title ? ', ' + d.title : '') + (d.org ? ' (' + d.org + ')' : '') + nl + 'Price: ' + CFG.price + ' ' + CFG.bill + nl + 'Signed: ' + d.at + nl + nl +
+    (code.length < 1500 ? '--- signed agreement code, do not edit ---' + nl + code : 'The signed agreement code is on the page - paste it here.');
+  $('mailBtn').href = 'mailto:' + encodeURIComponent(CFG.mail) + '?subject=' + encodeURIComponent(sub) + '&body=' + encodeURIComponent(body);
+  $('doneCard').scrollIntoView({ behavior: 'smooth' });
+};
+<\/script></body></html>`;
+}
 (function regroup() {
   const into = (viewName, ids) => {
     const host = document.querySelector('.view[data-view="' + viewName + '"]');
@@ -25663,7 +26153,7 @@ syncLoop();
   };
   into('draw', ['fxGenCard']);
   // sharing between tablets sits under the PINs, above the data (Gus)
-  into('access', ['cardStaff', 'cardTablets', 'cardData', 'cardReset']);
+  into('access', ['cardStaff', 'cardTablets', 'cardAgree', 'cardData', 'cardReset']);
 })();
 showGate();
 const backIn = recentRole();
