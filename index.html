@@ -3504,7 +3504,7 @@ tspan.gstar{fill:var(--gold)}
           submission lands in that competition's inbox — whichever league you have open when you import it.</div>
       </div>
       <div class="sufee">
-        <label class="small" style="display:block;margin-bottom:6px"><b>Registration fee</b> — paid once by each player, straight to your PayPal</label>
+        <label class="small" style="display:block;margin-bottom:6px"><b>Registration fee</b> — paid once by each player, by PayPal to the owner of the tool (only the owner can set it)</label>
         <div class="grid g3">
           <div class="field"><label>Fee per player</label><input id="suFee" type="number" min="0" step="0.01" placeholder="0 — no fee"></div>
           <div class="field"><label>Currency</label><select id="suCur"><option>AUD</option><option>USD</option><option>NZD</option><option>CAD</option><option>GBP</option><option>EUR</option></select></div>
@@ -18500,6 +18500,7 @@ function renderSignup() {
   $('suTitle').placeholder = DB.season.name + ' player registration';
   $('suHashes').checked = DB.form.hashes !== false;
   if (!$('suCur').value) $('suCur').value = 'AUD';
+  ['suFee', 'suCur', 'suPay'].forEach(id => { $(id).disabled = !realOwner(); });
   paintPayNote();
   paintComps();
   paintDelivery();
@@ -18531,8 +18532,11 @@ function paintComps() {
  ['suFee', 'fee'], ['suPay', 'pay'], ['suCur', 'cur']].forEach(([el, k]) => {
   $(el).addEventListener('change', () => {
     if (!isMgr()) return;
-    DB.form[k] = $(el).value; $(el).dataset.db = $(el).value; save();
-    if (k === 'fee' || k === 'pay' || k === 'cur') { paintPayNote(); renderPeople(); }
+    if (PAY_KEYS.includes(k) && !realOwner()) { $(el).value = DB.form[k] || ''; return toast('The fee and the PayPal link are the owner’s to set.', 'bad'); }
+    DB.form[k] = $(el).value; $(el).dataset.db = $(el).value;
+    if (PAY_KEYS.includes(k)) DB.form.payBy = me.id;
+    save();
+    if (PAY_KEYS.includes(k)) { paintPayNote(); renderPeople(); }
   });
 });
 ['suFee', 'suPay'].forEach(id => $(id).addEventListener('input', () => paintPayNote()));
@@ -18561,7 +18565,23 @@ function payLink(raw, amt, cur) {
   if (m) return { url: 'https://paypal.me/' + m[1] + (amt > 0 ? '/' + (Math.round(amt * 100) / 100) + (cur || '') : ''), to: '' };
   return { url: v, to: '' };
 }
-const regFee = () => Math.max(0, +((DB.form || {}).fee) || 0);
+/* THE MONEY IS THE OWNER'S (Gus: a manager must not be able to put their
+   own PayPal on the form and have players pay them). Only the owner of the
+   tool — not a co-owner, not a manager — can set the fee, the currency or
+   the link; the fields are locked for everybody else, and what the owner
+   saves is stamped with who saved it (payBy). The form builder carries the
+   fee and the link only when that stamp is the owner's, so a value that
+   arrived any other way (an old tablet, a hand-edited backup) is not put in
+   front of players. A lock in the tool, not a safe: it keeps honest people
+   honest and makes a change by anybody else obvious. */
+const PAY_KEYS = ['fee', 'pay', 'cur'];
+function payOwned() {
+  const b = (DB.form || {}).payBy, L = activeLeague() || {};
+  if (!b) return false;
+  return (ROOT.staff || []).some(x => x.owner && (x.id === b || (x.aka || []).indexOf(b) >= 0)) ||
+    L.ownerId === b || (L.ownerRec || {}).id === b;
+}
+const regFee = () => payOwned() ? Math.max(0, +((DB.form || {}).fee) || 0) : 0;
 const regCur = () => (DB.form || {}).cur || 'AUD';
 // one key per competition's season: a new season starts everybody unpaid
 function feeKey(make) {
@@ -18586,6 +18606,12 @@ const feeOn = () => regFee() > 0 || (!!feeKey() && DB.people.some(p => feePaid(p
 function paintPayNote() {
   const el = $('suPayNote');
   if (!el) return;
+  if (!realOwner()) {
+    el.innerHTML = '🔒 <b>Set by the owner of the tool.</b> ' + (regFee() ? 'Players are asked for ' + esc(moneyIn(regFee(), regCur())) +
+      (payOwned() && payLink(DB.form.pay).url ? ', paid by PayPal to the owner.' : '.') : 'No fee is asked on this form.') +
+      ' You can still mark who has paid in the People database.';
+    return;
+  }
   const fee = Math.max(0, +$('suFee').value || 0), cur = $('suCur').value || 'AUD', L = payLink($('suPay').value, fee, cur);
   el.innerHTML = L.url ? 'The form shows a <b>Pay' + (fee ? ' ' + esc(moneyIn(fee, cur)) : '') + ' with PayPal</b> button that opens ' +
       '<a href="' + esc(L.url) + '" target="_blank" rel="noopener">' + esc(L.url.replace(/^https:\/\//, '')) + '</a>. ' +
@@ -18597,7 +18623,8 @@ function paintPayNote() {
 }
 $('suHashes').addEventListener('change', () => { if (isMgr()) { DB.form.hashes = $('suHashes').checked; save(); } });
 function grabForm() {
-  FORMMAP.forEach(([el, key]) => DB.form[key] = $(el).value);
+  FORMMAP.forEach(([el, key]) => { if (!PAY_KEYS.includes(key) || realOwner()) DB.form[key] = $(el).value; });
+  if (realOwner() && (DB.form.fee || DB.form.pay)) DB.form.payBy = me.id;
   // the default heading is not a choice: storing it would freeze the season's name into the form
   if (DB.form.title.trim() === DB.season.name + ' player registration') DB.form.title = '';
   DB.form.hashes = $('suHashes').checked;
@@ -18629,7 +18656,7 @@ function formConfig() {
     known: hashes ? DB.people.map(p => fp(normEmail(p.email)) + ':' + fp(normPhone(p.phone))) : [],
     // the fee and the PayPal link are each competition's own
     fee: regFee(), cur: regCur(), sym: CUR_SYM[regCur()] || '$',
-    pay: payLink(DB.form.pay, regFee(), regCur()).url, payTo: payLink(DB.form.pay).to
+    pay: payOwned() ? payLink(DB.form.pay, regFee(), regCur()).url : '', payTo: payOwned() ? payLink(DB.form.pay).to : ''
   })));
   return Object.assign({
     title: DB.form.title || (comps.length > 1 ? 'Player registration' : DB.season.name + ' player registration'),
@@ -24959,11 +24986,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "20 Dec 11:04 · ad7759d". Nothing
+   the answer, and BUILD came out as the literal "20 Dec 11:14 · 598cddb". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '20 Dec 11:04 · ad7759d';
+const BUILD_RAW = '20 Dec 11:14 · 598cddb';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25927,7 +25954,7 @@ function agPayUrl(a) {
 function paintAgree() {
   const card = $('cardAgree');
   if (!card) return;
-  card.hidden = !isOwner();
+  card.hidden = !realOwner();            // Gus's business, not a co-owner's
   if (card.hidden) return;
   const me = agMe();
   // Outfielder Co. and US dollars unless the owner has chosen otherwise (Gus)
@@ -25946,7 +25973,7 @@ function paintAgree() {
         '<td class="small">' + esc(a.start ? fmtDate(a.start) : '—') + '</td>' +
         '<td>' + (a.signed ? '<span class="pill ok" data-tip="' + esc('Signed by ' + a.signed.name + (a.signed.title ? ', ' + a.signed.title : '')) + '">signed ' + esc(fmtDate(String(a.signed.at || '').slice(0, 10))) + '</span>'
           : '<span class="pill warn">sent ' + esc(fmtDate(a.made)) + '</span>') + '</td>' +
-        '<td class="small">' + (pd.length ? pd.length + ' · last ' + esc(fmtDate(pd[pd.length - 1])) + ' <button class="btn sm" data-agundo="' + a.id + '" data-tip="Take the last payment off">↶</button>' : '<span class="muted">none yet</span>') +
+        '<td class="small">' + (agDue(a) ? '<span class="pill bad">payment due</span> ' : '') + (pd.length ? pd.length + ' · last ' + esc(fmtDate(pd[pd.length - 1])) + ' <button class="btn sm" data-agundo="' + a.id + '" data-tip="Take the last payment off">↶</button>' : '<span class="muted">none yet</span>') +
           ' <button class="btn sm ok" data-agpaid="' + a.id + '">+ Payment received</button></td>' +
         '<td style="white-space:nowrap">' + (a.signed ? '<button class="btn sm" data-agsee="' + a.id + '">Signature</button> ' : '') +
           '<button class="btn sm" data-agget="' + a.id + '">Download again</button> <button class="btn sm bad" data-agdel="' + a.id + '" aria-label="Remove">×</button></td></tr>';
@@ -25976,6 +26003,17 @@ function paintAgree() {
     ROOT.agreements = ROOT.agreements.filter(x => x !== a); save(); paintAgree();
   });
 }
+/* A monthly or yearly plan is due when its last payment (or the start, with
+   none yet) is a month or a year behind — a nudge to look in PayPal and
+   press + Payment received, or to chase the client. */
+function agDue(a) {
+  if (a.bill !== 'month' && a.bill !== 'year') return !(a.paid || []).length && !!a.signed;
+  const last = (a.paid || []).slice(-1)[0];
+  if (!last) return !!a.signed || (a.start && a.start <= todayISO());
+  const d = new Date(last + 'T12:00:00');
+  a.bill === 'month' ? d.setMonth(d.getMonth() + 1) : d.setFullYear(d.getFullYear() + 1);
+  return d.toISOString().slice(0, 10) <= todayISO();
+}
 function paintAgPayNote() {
   const a = agFromForm(), url = agPayUrl(a), to = payLink(a.payRaw).to, rec = a.bill === 'month' || a.bill === 'year';
   $('agPayNote').innerHTML = url ? 'The page’s <b>Pay with PayPal</b> button opens <a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url.replace(/^https:\/\//, '')) + '</a>.' +
@@ -25992,7 +26030,7 @@ function agSaveMe(a) {
   if ($('agTerms').value.trim() !== AG_TERMS.trim()) me.terms = $('agTerms').value; else delete me.terms;
 }
 function agCheck(a) {
-  if (!isOwner()) { toast('Client agreements are the owner’s.', 'bad'); return false; }
+  if (!realOwner()) { toast('Client agreements are the owner’s.', 'bad'); return false; }
   if (!a.biz) { toast('Put your business name in.', 'bad'); return false; }
   if (!a.bizMail || !validEmail(a.bizMail)) { toast('Put in the email the signed copy should come back to.', 'bad'); return false; }
   if (!a.cli && !a.org) { toast('Who is the agreement with?', 'bad'); return false; }
@@ -26019,7 +26057,7 @@ $('agPreview').onclick = () => {
   if (!w) toast('The browser blocked the new tab.', 'bad');
 };
 $('agRecord').onclick = () => {
-  if (!isOwner()) return toast('Client agreements are the owner’s.', 'bad');
+  if (!realOwner()) return toast('Client agreements are the owner’s.', 'bad');
   modal('Record a signed agreement', '<div class="small muted" style="margin-bottom:8px">Paste the code from the client’s email — it starts <span class="mono">OUTAGR1.</span></div>' +
     '<textarea id="agCode" style="min-height:120px" placeholder="OUTAGR1.…"></textarea>', [{ label: 'Cancel' }, { label: 'Record', cls: 'accent', fn: () => {
       const m = ($('agCode').value || '').match(/OUTAGR1\.([A-Za-z0-9+/=_-]+)/);
