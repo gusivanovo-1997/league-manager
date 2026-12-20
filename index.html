@@ -3718,7 +3718,7 @@ tspan.gstar{fill:var(--gold)}
         <div class="field"><label>Client's club or company</label><input id="agOrg" placeholder="Northside Futsal Club"></div>
         <div class="field"><label>Client's email</label><input id="agCliMail" type="email"></div>
         <div class="field"><label>Price</label><input id="agAmt" type="number" min="0" step="0.01" placeholder="99"></div>
-        <div class="field"><label>Currency</label><select id="agCur"><option>AUD</option><option>USD</option><option>NZD</option><option>CAD</option><option>GBP</option><option>EUR</option></select></div>
+        <div class="field"><label>Currency</label><select id="agCur"><option>USD</option><option>AUD</option><option>NZD</option><option>CAD</option><option>GBP</option><option>EUR</option></select></div>
         <div class="field"><label>Billed</label><select id="agBill"><option value="comp">per competition</option><option value="month">per month</option><option value="year">per year</option><option value="once">one payment</option></select></div>
         <div class="field"><label>Starts</label><input id="agStart" type="date"></div>
         <div class="field" style="grid-column:span 2"><label>What they get</label><input id="agWhat" placeholder="The Outfielder Leagues tool for one competition: draw, live scoring, results, stats and the players' page"></div>
@@ -24959,11 +24959,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "20 Dec 10:54 · 765417b". Nothing
+   the answer, and BUILD came out as the literal "20 Dec 11:04 · ad7759d". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '20 Dec 10:54 · 765417b';
+const BUILD_RAW = '20 Dec 11:04 · ad7759d';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25930,7 +25930,9 @@ function paintAgree() {
   card.hidden = !isOwner();
   if (card.hidden) return;
   const me = agMe();
-  fill('agBiz', me.biz || ''); fill('agMe', me.mail || ''); fill('agPay', me.pay || '');
+  // Outfielder Co. and US dollars unless the owner has chosen otherwise (Gus)
+  fill('agBiz', me.biz || 'Outfielder Co.'); fill('agMe', me.mail || ''); fill('agPay', me.pay || '');
+  fill('agCur', me.cur || 'USD');
   if (!$('agTerms').value) $('agTerms').value = me.terms || AG_TERMS;
   if (!$('agStart').value) $('agStart').value = todayISO();
   paintAgPayNote();
@@ -25986,7 +25988,7 @@ function paintAgPayNote() {
 $('agTermsReset').onclick = () => { $('agTerms').value = AG_TERMS; };
 function agSaveMe(a) {
   const me = agMe();
-  me.biz = a.biz; me.mail = a.bizMail; me.pay = a.payRaw;
+  me.biz = a.biz; me.mail = a.bizMail; me.pay = a.payRaw; me.cur = a.cur;
   if ($('agTerms').value.trim() !== AG_TERMS.trim()) me.terms = $('agTerms').value; else delete me.terms;
 }
 function agCheck(a) {
