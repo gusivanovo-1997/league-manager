@@ -724,8 +724,11 @@ td.num,th.num,.mono{font-variant-numeric:tabular-nums}
 #attBody .money{font-variant-numeric:tabular-nums}
 #attBody tr.here td{background:rgba(255,138,61,.1)}
 .plyrbtn.away .nm{opacity:.55}                     /* not marked in yet: present but quiet */
-.goalcount{display:inline-flex;align-items:center;gap:4px}
-.goalcount .ballmark{width:11px;height:11px;animation:none}
+.goalcount{display:inline-flex;align-items:center;gap:4px;vertical-align:middle}
+.goalcount .ballmark{width:14px;height:14px;animation:none}
+.pill.astc{display:inline-flex;align-items:center;gap:4px;vertical-align:middle;color:#8ec5ff;border-color:rgba(142,197,255,.45);background:rgba(142,197,255,.12)}
+.astmark{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:3px;background:#cfe4ff;color:#17518f;font:800 10px/1 system-ui,sans-serif}
+:root[data-theme="light"] .pill.astc{color:#1d5fa8;border-color:rgba(29,95,168,.4);background:rgba(29,95,168,.08)}
 .plyrbtn.scored{animation:scoredRow 1.1s var(--ease)}
 .plyrbtn.scored .ballmark{animation:ballKick .9s var(--bounce)}
 @keyframes scoredRow{
@@ -6614,14 +6617,23 @@ function ballBare() {
   } catch (e) { ballBareCache = ''; }
   return ballBareCache;
 }
+/* A recorded goal beside a scorer's name: the starred match ball, drawn
+   flat in the pill's own green (Gus: the old panelled mark broke up at 11px
+   into a smudge). One big star in the middle and the edge stars cut by the
+   rim, the shape of BALL_SVG with nothing finer than a pixel can carry. */
 const BALL = '<svg class="ballmark" viewBox="0 0 32 32" aria-hidden="true">' +
-  '<circle cx="16" cy="16" r="14.2" fill="currentColor" fill-opacity=".13" ' +
-    'stroke="currentColor" stroke-width="1.7"/>' +
-  '<path d="M16 6.4 21.6 10.5 19.4 17H12.6L10.4 10.5Z" fill="currentColor"/>' +
-  '<path d="M6.2 13.6 10.4 10.5 12.6 17 8.4 21.6Z" fill="currentColor" fill-opacity=".62"/>' +
-  '<path d="M25.8 13.6 21.6 10.5 19.4 17l4.2 4.6Z" fill="currentColor" fill-opacity=".62"/>' +
-  '<path d="M12.6 22.4h6.8l1.6 4.4-5 1.9-5-1.9Z" fill="currentColor" fill-opacity=".62"/>' +
-  '</svg>';
+  '<defs><clipPath id="gcClip"><circle cx="16" cy="16" r="14.6"/></clipPath></defs>' +
+  '<circle cx="16" cy="16" r="15" fill="currentColor"/>' +
+  '<g clip-path="url(#gcClip)" fill="#0c2a17">' +
+    '<path d="M16 7.6L18.2 13.4L24.4 13.6L19.5 17.4L21.3 23.4L16 19.9L10.7 23.4L12.5 17.4L7.6 13.6L13.8 13.4z"/>' +
+    '<path d="M27.3 7.6L24.4 6.8L22.6 9.2L22.5 6.1L19.7 5.2L22.5 4.2L22.6 1.2L24.4 3.6L27.3 2.7L25.6 5.2z"/>' +
+    '<path d="M27.4 24.1L27.4 21.1L24.5 20.1L27.4 19.2L27.4 16.1L29.3 18.5L32.1 17.7L30.4 20.1L32.1 22.6L29.3 21.7z"/>' +
+    '<path d="M11.8 29.4L14.6 28.4L14.7 25.4L16.5 27.8L19.4 26.9L17.7 29.4L19.4 31.9L16.5 31L14.7 33.4L14.6 30.4z"/>' +
+    '<path d="M2 16.1L3.8 18.5L6.7 17.7L4.9 20.1L6.7 22.6L3.8 21.7L2 24.1L1.9 21.1L-0.9 20.1L1.9 19.2z"/>' +
+    '<path d="M11.5 2.7L9.8 5.2L11.5 7.6L8.6 6.8L6.8 9.2L6.8 6.1L3.9 5.2L6.8 4.2L6.8 1.2L8.6 3.6z"/>' +
+  '</g></svg>';
+/* An assist beside a name: a capital A in the Assist button's own blue. */
+const AST_MARK = '<span class="astmark" aria-hidden="true">A</span>';
 
 /* ══════════════ NAVIGATION ══════════════ */
 /* 14px line icons drawn inline: no icon font, no network, and they inherit
@@ -11659,8 +11671,13 @@ function plateBadges(doc) {
   });
 }
 function printDraw() {
-  const reg = DB.fixtures.filter(f => f.stage === 'regular');
-  const fin = leagueOnly() ? [] : DB.fixtures.filter(f => f.stage !== 'regular' && (f.homeId || f.awayId));
+  /* The knockout still to come is on the sheet too, at the times it will be
+     given and with its sides to be defined (koProjection). */
+  const proj = koProjection();
+  const reg = DB.fixtures.filter(f => f.stage === 'regular').concat(proj.filter(f => f.stage === 'regular'));
+  const fin = leagueOnly() ? [] : DB.fixtures.filter(f => f.stage !== 'regular' && (f.homeId || f.awayId))
+    .concat(proj.filter(f => f.stage !== 'regular'));
+  const wko = r => isWorld() && r > WC_GRD;           // a tournament's knockout round
   const pick = $('fxRoundFilter').value;
   // court 10 must not sort between courts 1 and 2, so the number is padded
   const when = f => (f.date || '9999') + (f.time || '') + String(f.court || '').padStart(3, '0');
@@ -11670,7 +11687,7 @@ function printDraw() {
     /* "Round 4" is true of a World Cup and tells nobody anything: on the
        sheet it is the Round of 32, and a group matchday says so too. */
     groups.push({ title: rdName(r), round: r, fx: reg.filter(f => f.round === r),
-      bye: isWorld() ? [] : byesIn('R' + r) });
+      bye: isWorld() ? [] : byesIn('R' + r), ko: wko(r) ? (r === WC_LAST ? 'FINAL' : r === WC_LAST - 1 ? 'SEMI' : 'KO') : null });
   });
   [['SEMI', 'Semi-finals'], ['FINAL', 'Finals']].forEach(([k, t]) => {
     if (pick && pick !== k) return;
@@ -11687,7 +11704,7 @@ function printDraw() {
      order, banded by the minute each throw-in happens — 09:30, two matches,
      courts 1 and 2 — with the round named on each row. The semi-finals and
      the final stay in their own sections after it, where they belong. */
-  const rSecs = groups.filter(g => g.round);
+  const rSecs = groups.filter(g => g.round && !wko(g.round));     // the knockout keeps sections of its own
   const rDates = new Set(rSecs.reduce((a, g) => a.concat(g.fx.map(f => f.date || '')), []));
   if (rSecs.length > 1 && rDates.size === 1) {
     const at = groups.indexOf(rSecs[0]);
@@ -11699,7 +11716,14 @@ function printDraw() {
   if (!groups.length) return toast('Nothing to print yet — generate the draw first.', 'bad');
   const badge = tid => '<img src="' + esc(logoOf(tid) || PAPER_SHIELD) + '" alt="">';
   const stars = tid => { const t = team(tid), s = t && starBy[t.name]; return s ? ' <span class="st">' + CROWN_SVG + s.n + '</span>' : ''; };
-  const side = tid => tid ? badge(tid) + '<span class="nm">' + esc(teamName(tid)) + stars(tid) + '</span>' : '<span class="nm tbd">to be decided</span>';
+  const side = (tid, ph) => tid ? badge(tid) + '<span class="nm">' + esc(teamName(tid)) + stars(tid) + '</span>'
+    : '<span class="nm tbd">To be defined' + (ph ? ' <b>' + esc(ph) + '</b>' : '') + '</span>';
+  // what a knockout row is called: the stage, or a tournament's own tie (QF2, Third place)
+  const tieName = f => { if (f.stage !== 'regular') return stageLabel(f.stage);
+    if (f.m === 103) return 'Third place';
+    const r = f.round, list = r === WC_GRD + 1 ? WC_R32.map(t => t.m) : (WC_ON[r] || []).map(t => t[0]);
+    const i = list.indexOf(f.m) + 1, n = list.length;
+    return n === 1 ? 'Final' : n === 2 ? 'Semi-final ' + i : n === 4 ? 'Quarter-final ' + i : i ? 'Match ' + i : ''; };
   const courts = DB.fixtures.some(f => f.court);
   const byWhen = (a, b) => when(a).localeCompare(when(b)) || (STAGE_TIER[a.stage] - STAGE_TIER[b.stage]);
   // which group a match belongs to is part of the fixture, so it is on the sheet
@@ -11708,10 +11732,10 @@ function printDraw() {
     (grp ? '<td class="g">' + (f.grp ? 'Group ' + esc(f.grp) +
       (grp === 2 && f.round ? ' \u00b7 MD' + f.round : '')
       : grp === 2 && f.round ? 'Round ' + f.round : '') + '</td>' : '') +
-    (ko ? '<td class="k">' + esc(stageLabel(f.stage)) + '</td>' : '') +
-    '<td class="h">' + side(f.homeId) + '</td>' +
+    (ko ? '<td class="k">' + esc(tieName(f)) + '</td>' : '') +
+    '<td class="h">' + side(f.homeId, f.ph && f.ph[0]) + '</td>' +
     '<td class="s">' + (f.status === 'final' ? f.homeGoals + ' – ' + f.awayGoals : 'v') + '</td>' +
-    '<td class="a">' + side(f.awayId) + '</td></tr>';
+    '<td class="a">' + side(f.awayId, f.ph && f.ph[1]) + '</td></tr>';
   const body = groups.map((g, i) => {
     const gHas = g.fx.some(f => f.grp) ? (g.md ? 2 : 1) : (g.md ? 2 : 0);
     const cols = 4 + (courts ? 1 : 0) + (gHas ? 1 : 0);
@@ -11756,6 +11780,7 @@ function printDraw() {
     return '<section class="rd' + (g.ko === 'FINAL' ? ' gold' : g.ko === 'SEMI' ? ' silver' : i % 2 ? ' alt' : '') +
       (g.fx.length <= 10 ? ' keep' : '') + '">' +
       '<h2>' + esc(g.title) + '<span>' + esc(dates || 'date to be set') +
+        (g.fx.length && g.fx.every(f => f.proj) ? ' · teams to be defined' : '') +
         (g.bye && g.bye.length ? ' · bye: ' + esc(g.bye.map(t => t.name).join(', ')) : '') + '</span></h2>' +
       '<table>' + inner + '</table></section>';
   }).join('');
@@ -11801,7 +11826,7 @@ function printDraw() {
     '.h{text-align:right}.a{text-align:left}.h,.a{width:40%}' +
     '.h img,.a img{width:20px;height:20px;vertical-align:middle;object-fit:contain}.h img{float:right;margin-left:8px}.a img{margin-right:8px}' +
     '.h img.onblack,.a img.onblack{background:#3f3932;border-radius:50%;padding:1px}' +
-    '.nm{font-weight:600;line-height:20px}.tbd{color:#8d867e;font-style:italic;font-weight:400}' +
+    '.nm{font-weight:600;line-height:20px}.tbd{color:#8d867e;font-style:italic;font-weight:400}.tbd b{font-style:normal;font-weight:600;color:#6b645d;margin-left:4px}' +
     '.s{width:64px;white-space:nowrap;text-align:center;font-weight:800;color:#4a443e}' +
     '.st{color:#8a6500;font-size:11px;font-weight:800;margin-left:3px;white-space:nowrap}' +
     '.st .gcrown{display:inline-block;width:12px;height:12px;vertical-align:-2px;margin-right:1px}' +
@@ -14107,6 +14132,7 @@ function drawLive() {
       (simpleComp() ? '' : players.length ? players.map(pl => {
         const here = isHere(f, pl.personId);
         const g = (f.events || []).filter(e => !e.adj && e.type === 'goal' && e.personId === pl.personId).length;
+        const a = assistOn() ? (f.events || []).filter(e => !e.adj && e.type === 'assist' && e.personId === pl.personId).length : 0;
         const y = (f.events || []).filter(e => e.type === 'yellow' && e.personId === pl.personId).length;
         const r = (f.events || []).filter(e => e.type === 'red' && e.personId === pl.personId).length;
         return '<div class="plyrbtn' + (here ? '' : ' away') + (!here && unavailOf(pl.personId) ? ' unav' : '') + (skillOn() && !locked ? ' sk' : '') + '" data-row="' + pl.personId + '">' +
@@ -14116,6 +14142,7 @@ function drawLive() {
           '<span class="nm">' + esc(liveName(f, pl.personId)) + posPill(posOf(pl)) +
           (pl.captain ? ' <span class="pill warn">C</span>' : '') +
           (g ? ' <span class="pill ok goalcount">' + BALL + g + '</span>' : '') +
+          (a ? ' <span class="pill astc">' + AST_MARK + a + '</span>' : '') +
           (skillOn() ? Object.keys(SKILLS).map(k => { const n = (f.events || []).filter(e => e.type === k && e.personId === pl.personId).length;
             return n ? ' <span class="pill skp">' + skImg(k, 'skimg sm') + n + '</span>' : ''; }).join('') : '') +
           (y ? ' <span class="pill warn">' + y + 'Y</span>' : '') + (r ? ' <span class="pill bad">R</span>' : '') + availPill(pl.personId) + '</span>' +
@@ -14130,11 +14157,13 @@ function drawLive() {
       }).join('') : '<div class="empty">No players in this squad.</div>') +
       (simpleComp() ? [] : guestsIn(f, tid)).map(pid => {
         const g = (f.events || []).filter(e => !e.adj && e.type === 'goal' && e.personId === pid).length;
+        const a = assistOn() ? (f.events || []).filter(e => !e.adj && e.type === 'assist' && e.personId === pid).length : 0;
         return '<div class="plyrbtn' + (skillOn() && !locked ? ' sk' : '') + '" data-row="' + pid + '">' +
           '<button class="att on" data-att="' + pid + '" aria-pressed="true" data-tip="Guest — tap to take them off this match"></button>' +
           '<span class="mono muted" style="width:22px"></span>' +
           '<span class="nm">' + esc(liveName(f, pid)) + ' <span class="pill guestp">guest</span>' +
-            (g ? ' <span class="pill ok goalcount">' + BALL + g + '</span>' : '') + '</span>' +
+            (g ? ' <span class="pill ok goalcount">' + BALL + g + '</span>' : '') +
+            (a ? ' <span class="pill astc">' + AST_MARK + a + '</span>' : '') + '</span>' +
           (locked ? '' :
           '<button class="btn sm ok gball" data-ev="goal|' + which + '|' + pid + '" aria-label="Goal" data-tip="Goal">' + BALL_MINI + '</button>' +
           (assistOn() ? '<button class="btn sm ast" data-ev="assist|' + which + '|' + pid + '">Assist</button>' : '') +
@@ -15804,11 +15833,11 @@ function cupAdvance() {
    the moment the last group match is in; everything after it comes out of
    the round before, by the bracket. Nothing is ever drawn twice: a round
    that already exists is left exactly as it is. */
-function worldAdvance() {
-  if (!isWorld() || !DB.fixtures.length) return false;
-  const has = r => DB.fixtures.some(f => (f.round || 0) === r);
-  const byM = {};
-  DB.fixtures.forEach(f => { if (f.m) byM[f.m] = f; });
+/* The tournament's clock — how its knockout rounds are dated, timed and put
+   on courts — read off the draw. worldAdvance uses it to put a round on, and
+   the fixture sheet uses the very same one to print the rounds still to come
+   at the times they will be given, so the two can never disagree. */
+function wcClock() {
   /* A competition drawn to be played in one day is played in one day all
      the way to the final: the group stage says so by having a single date
      on it, and the knockout then carries on from the last group match that
@@ -15880,6 +15909,14 @@ function worldAdvance() {
     const s = slotAt((from && from.date) || '', lastT + STEP);
     return { date: s.date, time: s.time, court: (from && from.court) || '' };
   };
+  return { sameDay, STEP, COURTS, courtName, slotAt, night };
+}
+function worldAdvance() {
+  if (!isWorld() || !DB.fixtures.length) return false;
+  const has = r => DB.fixtures.some(f => (f.round || 0) === r);
+  const byM = {};
+  DB.fixtures.forEach(f => { if (f.m) byM[f.m] = f; });
+  const { sameDay, STEP, COURTS, courtName, slotAt, night } = wcClock();
   const put = (round, m, hid, aid, when, wc) => DB.fixtures.push({ id: uid(), stage: 'regular',
     round, m, wc: wc || WC_RNAME[round], homeId: hid, awayId: aid, date: when.date, time: when.time,
     court: when.court, status: 'scheduled', homeGoals: 0, awayGoals: 0, events: [] });
@@ -15936,6 +15973,100 @@ function worldAdvance() {
     return true;
   }
   return false;
+}
+/* THE KNOCKOUT BEFORE IT IS DRAWN, for the fixture sheet (Gus). The semis,
+   the final, a tournament's round of 32 to its final, are put on only once
+   the round before them is in — so a sheet printed during the group stage
+   stopped at the group stage, and nobody could see when the finals were.
+   This works out every knockout match that does not exist yet with the date
+   and kick-off it WILL be given — the same clock autoFinals, syncFinals and
+   worldAdvance use, run over a copy, nothing saved — and names each side by
+   where it comes from ("1st", "Winner QF2", "Runner-up Group B"), never by a
+   team that merely stands there today. A feeder already played hands over
+   its real winner. Matches already drawn are left to the sheet as they are. */
+function koProjection() {
+  if (leagueOnly() || isCup() || isSeries() || !DB.fixtures.length) return [];
+  const real = DB.fixtures, proj = [];
+  const mk = (o, ph) => Object.assign({ id: 'proj-' + proj.length, proj: true, ph: ph, status: 'scheduled',
+    homeId: null, awayId: null, homeGoals: 0, awayGoals: 0, events: [] }, o);
+  try {
+    if (isWorld()) {
+      const byM = {};
+      real.forEach(f => { if (f.m) byM[f.m] = f; });
+      // a tie's short name: QF2, SF1, R16 #3 — its place in its own round
+      const tieOf = m => { const r = WC_MRD[m];
+        const list = r === WC_GRD + 1 ? WC_R32.map(t => t.m) : (WC_ON[r] || []).map(t => t[0]);
+        const i = list.indexOf(m) + 1, n = list.length;
+        return n === 1 ? 'Final' : n === 2 ? 'SF' + i : n === 4 ? 'QF' + i : (n === 8 ? 'R16 #' : 'R32 #') + i; };
+      const grpCode = c => c === '3' ? 'Best 3rd place' : (c[0] === '1' ? 'Winner' : 'Runner-up') + ' Group ' + c.slice(1);
+      const from = (m, lose) => { const f = byM[m], t = f && (lose ? loserOf(f) : winnerOf(f));
+        return t ? { id: t } : { ph: (lose ? 'Loser ' : 'Winner ') + tieOf(m) }; };
+      const clk = wcClock();
+      for (let r = WC_GRD + 1; r <= WC_LAST; r++) {
+        if (DB.fixtures.some(f => (f.round || 0) === r)) continue;
+        const prev = DB.fixtures.filter(f => (f.round || 0) === r - 1)
+          .sort((a, b) => String(a.date).localeCompare(String(b.date)) || toMins(a.time || '0:00') - toMins(b.time || '0:00'));
+        if (!prev.length) break;
+        const when = clk.night(r === WC_GRD + 1 ? prev[prev.length - 1] : prev[0], seasonStep());
+        const ties = r === WC_GRD + 1
+          ? WC_R32.map(t => [t.m, { ph: grpCode(t.h || '') }, { ph: grpCode(t.a || '') }])
+          : (WC_ON[r] || []).map(([m, a, b]) => [m, from(a), from(b)]);
+        const made = [];
+        ties.forEach(([m, h, a], i) => {
+          const at = clk.slotAt(when.date, toMins(when.time) + Math.floor(i / clk.COURTS) * clk.STEP);
+          made.push(mk({ stage: 'regular', round: r, m: m, wc: WC_RNAME[r], homeId: h.id || null, awayId: a.id || null,
+            date: at.date, time: at.time, court: clk.courtName(i) }, [h.ph || '', a.ph || '']));
+        });
+        if (r === WC_LAST && WC_P3) {
+          const h = from(101, true), a = from(102, true);
+          made.push(mk(Object.assign({ stage: 'regular', round: r, m: 103, wc: 'Third place', homeId: h.id || null, awayId: a.id || null },
+            clk.sameDay ? { date: when.date, time: when.time, court: clk.courtName(1) }
+              : { date: when.date ? addDays(when.date, -1) : '', time: when.time, court: when.court }), [h.ph || '', a.ph || '']));
+        }
+        made.forEach(f => proj.push(f));
+        DB.fixtures = real.concat(proj);         // the next round is timed off this one, as it will be
+      }
+    } else {
+      const get = st => DB.fixtures.find(f => f.stage === st);
+      const night = lastRegularNight();
+      if (night) {
+        const n = DB.teams.length, sm = DB.season.noSilver ? '' : silverSize(n);
+        const add = (st, ph, nt, date) => {
+          if (get(st)) return;
+          const f = blankKO(st, null, null, nt, date);
+          proj.push(mk({ stage: st, round: 0, date: f.date, time: f.time, court: f.court }, ph));
+          DB.fixtures = real.concat(proj);
+        };
+        const semiDate = night.date ? addDays(night.date, seasonStep()) : '';
+        if (n >= 4) {
+          add('SF1', ['1st', '4th'], night, semiDate); add('SF2', ['2nd', '3rd'], night, semiDate);
+          if (sm === 'semis') { add('SV1', ['5th', '8th'], night, semiDate); add('SV2', ['6th', '7th'], night, semiDate); }
+          const sf1 = get('SF1'), sf2 = get('SF2');
+          const sfNight = { time: sf1.time || sf2.time || '', court: sf1.court || sf2.court || '' };
+          const sfDate = sf1.date || sf2.date || '';
+          const finDate = sfDate ? addDays(sfDate, seasonStep()) : '';
+          const who = (st, lose, fb) => { const f = get(st), t = f && !f.proj && (lose ? loserOf(f) : winnerOf(f));
+            return t ? team(t) && t : null; };
+          const side2 = (a, b, lose, fa, fb) => [who(a, lose) ? '' : fa, who(b, lose) ? '' : fb, who(a, lose), who(b, lose)];
+          const addKO = (st, a, b, lose, la, lb) => {
+            if (get(st)) return;
+            const x = side2(a, b, lose, la, lb), f = blankKO(st, null, null, sfNight, finDate);
+            proj.push(mk({ stage: st, round: 0, homeId: x[2], awayId: x[3], date: f.date, time: f.time, court: f.court }, [x[0], x[1]]));
+            DB.fixtures = real.concat(proj);
+          };
+          if (sm === 'semis') {
+            if (DB.finals3rd) addKO('SV3', 'SV1', 'SV2', true, 'Loser SV1', 'Loser SV2');
+            addKO('SVF', 'SV1', 'SV2', false, 'Winner SV1', 'Winner SV2');
+          } else if (sm === 'final' && !get('SVF'))
+            add('SVF', ['5th', '6th'], night, semiDate ? addDays(semiDate, seasonStep()) : '');
+          if (DB.finals3rd) addKO('P3', 'SF1', 'SF2', true, 'Loser SF1', 'Loser SF2');
+          addKO('F', 'SF1', 'SF2', false, 'Winner SF1', 'Winner SF2');
+        }
+      }
+    }
+  } catch (e) { /* a projection that cannot be worked out is simply not printed */ }
+  finally { DB.fixtures = real; }
+  return proj;
 }
 function winnerOf(f) {
   if (!f || f.status !== 'final') return null;
@@ -23959,11 +24090,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "18 Dec 03:47 · d446117". Nothing
+   the answer, and BUILD came out as the literal "20 Dec 02:39 · 04d4fd4". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '18 Dec 03:47 · d446117';
+const BUILD_RAW = '20 Dec 02:39 · 04d4fd4';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
