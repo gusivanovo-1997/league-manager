@@ -17201,7 +17201,7 @@ function renderHonours() {
       return '<tr><td>' + (t ? crest(t.id, 'md') + '<b class="champ">' + esc(t.name) + '</b>'
           : '<b class="champ">' + esc(g[0].champion) + '</b>') + '</td>' +
         '<td><span class="gstar big" style="margin-left:0">' + starStr(g.length) + '</span></td>' +
-        '<td class="small">' + g.map(x => x.year).join(', ') + (g.indexOf(cur) >= 0 ? ' ' + CUR : '') + '</td>' +
+        '<td class="small">' + g.map(x => esc(String(x.season || '').trim() || String(x.year || ''))).join(', ') + (g.indexOf(cur) >= 0 ? ' ' + CUR : '') + '</td>' +
         '</tr>';
     }).join('') + '</table></div>'
     : '<div class="empty">No champions recorded yet.</div>';
@@ -17218,13 +17218,19 @@ function renderHonours() {
   const anyMvp = mvpOn() && shownH.some(h => (h.mvp || '').trim());
   if ($('hnAstF')) $('hnAstF').style.display = astShown() ? '' : 'none';
   if ($('hnMvpF')) $('hnMvpF').style.display = mvpOn() ? '' : 'none';
-  const cols = 5 + (anyBoot ? 1 : 0) + (anyAst ? 1 : 0) + (anyMvp ? 1 : 0);
-  $('honourTbl').innerHTML = '<tr><th class="num">Year</th><th class="hs">Season</th><th>Champion</th><th class="hs">Runner-up</th><th class="hs">3rd</th>' +
+  const cols = 4 + (anyBoot ? 1 : 0) + (anyAst ? 1 : 0) + (anyMvp ? 1 : 0);
+  /* The first column is the season by its own name (Gus: FLFC writes a
+     record every week, so a column of years read "2026, 2026, 2026"), and it
+     is never folded away on a phone the way the Season column used to be.
+     A record with no name falls back to its year. The players' page keeps
+     its own Year and Season columns. */
+  const hnName = h => String(h.season || '').trim() || String(h.year || '');
+  $('honourTbl').innerHTML = '<tr><th>Season</th><th>Champion</th><th class="hs">Runner-up</th><th class="hs">3rd</th>' +
     (anyBoot ? '<th>Golden Boot</th>' : '') + (anyAst ? '<th>Top assists</th>' : '') + (anyMvp ? '<th>Golden Ball</th>' : '') +
     '<th></th></tr>' +
-    (list.length ? list.map(h0 => { const h = honourView(h0); return '<tr><td class="num">' + h.year + '</td><td class="hs">' + esc(h.season) + '</td>' +
+    (list.length ? list.map(h0 => { const h = honourView(h0); return '<tr><td class="hnnm"><b>' + esc(hnName(h)) + '</b></td>' +
       '<td>' + ((x => x ? crest(x.id, 'sm') : '')(h.championId ? team(h.championId) : teamForChampion(h.champion))) +
-        '<b class="champ">' + esc(h.champion) + '</b><span class="gstar" data-tip="' + esc(h.year + ' champions') + '">★</span>' +
+        '<b class="champ">' + esc(h.champion) + '</b><span class="gstar" data-tip="' + esc(hnName(h) + ' champions') + '">★</span>' +
         (tally[h.id] > 1 ? ' <span class="pill acc">×' + tally[h.id] + '</span>' : '') + (h0 === cur ? ' ' + CUR : '') + '</td>' +
       '<td class="hs">' + medal(h.runnerUp, 'silver', '🥈') + '</td><td class="hs">' + medal(h.third, 'bronze', '🥉') + '</td>' +
       (anyBoot ? '<td class="small">' + bootLink(h.topScorer) + '</td>' : '') +
@@ -24090,11 +24096,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "20 Dec 02:39 · 04d4fd4". Nothing
+   the answer, and BUILD came out as the literal "20 Dec 02:46 · 23d33fc". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '20 Dec 02:39 · 04d4fd4';
+const BUILD_RAW = '20 Dec 02:46 · 23d33fc';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
