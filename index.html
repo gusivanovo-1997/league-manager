@@ -3504,7 +3504,7 @@ tspan.gstar{fill:var(--gold)}
           submission lands in that competition's inbox — whichever league you have open when you import it.</div>
       </div>
       <div class="sufee">
-        <label class="small" style="display:block;margin-bottom:6px"><b>Registration fee</b> — paid once by each player, by PayPal to the owner of the tool (only the owner can set it)</label>
+        <label class="small" style="display:block;margin-bottom:6px"><b>Registration fee</b> — paid once by each player </label>
         <div class="grid g3">
           <div class="field"><label>Fee per player</label><input id="suFee" type="number" min="0" step="0.01" placeholder="0 — no fee"></div>
           <div class="field"><label>Currency</label><select id="suCur"><option>AUD</option><option>USD</option><option>NZD</option><option>CAD</option><option>GBP</option><option>EUR</option></select></div>
@@ -9124,6 +9124,19 @@ $('btnRegManual').onclick = () => {
   ]);
 };
 
+/* What the form saw of the payment (payOpened, payAway — see PAY BEFORE YOU
+   SEND in buildForm), and a transaction ID somebody else already gave: the
+   two easiest ways to spot a registration sent without paying. */
+function regPayTrail(s) {
+  const out = [];
+  if (s.payOpened) out.push('PayPal open ' + (s.payAway >= 60 ? Math.floor(s.payAway / 60) + 'm ' + (s.payAway % 60) + 's' : (s.payAway || 0) + 's'));
+  const ref = String(s.payRef || '').toUpperCase().replace(/[\s-]/g, '');
+  if (ref && ((DB.regs || []).some(r => r.sub !== s && r.sub && String(r.sub.payRef || '').toUpperCase().replace(/[\s-]/g, '') === ref) ||
+      DB.people.some(p => (p.feeSay && String(p.feeSay.ref || '').toUpperCase() === ref) ||
+        Object.values(p.fees || {}).some(x => String(x.ref || '').toUpperCase() === ref))))
+    out.push('<span class="pill bad">this ID was used before</span>');
+  return out.length ? ' <span class="small muted">' + out.join(' · ') + '</span>' : '';
+}
 function renderRegs() {
   const pend = DB.regs.filter(r => r.status === 'pending');
   $('pendCount').textContent = pend.length + ' waiting';
@@ -9149,7 +9162,7 @@ function renderRegs() {
             'Emergency: ' + esc(s.emergencyName || '—') + ' ' + esc(s.emergencyPhone || '') +
             (s.emergencyRel ? ' (' + esc(s.emergencyRel) + ')' : '') + '<br>' +
             (s.fee || s.paidSay || s.payRef ? 'Registration fee' + (s.fee ? ' ' + esc(moneyIn(s.fee, s.cur || regCur())) : '') + ': ' +
-              (s.paidSay ? '<span class="pill warn">says paid' + (s.payRef ? ' · ref ' + esc(s.payRef) : '') + '</span> <span class="muted">— check your PayPal</span>'
+              (s.paidSay ? '<span class="pill warn">says paid' + (s.payRef ? ' · ref ' + esc(s.payRef) : '') + '</span>' + regPayTrail(s) + ' <span class="muted">— check it came in</span>'
                 : '<span class="pill bad">not paid yet</span>') + '<br>' : '') +
             'T&amp;C ' + (s.acceptTerms ? '<span class="pill ok">accepted</span>' : '<span class="pill bad">NOT accepted</span>') +
             ' · Waiver ' + (s.acceptWaiver ? '<span class="pill ok">accepted</span>' : '<span class="pill bad">NOT accepted</span>') +
@@ -9215,7 +9228,7 @@ function approveReg(id) {
       (r.matchedPersonId && feePaid(person(r.matchedPersonId)) ? ' checked' : '') + '> registration fee received' +
       (regFee() || s.fee ? ' (' + esc(moneyIn(regFee() || s.fee, regCur())) + ')' : '') + '</label>' +
       '<div class="small muted" style="margin:2px 0 0 22px">' + (s.paidSay ? 'The player says they have paid' +
-        (s.payRef ? ' — receipt <b>' + esc(s.payRef) + '</b>' : '') + '. Tick it once you have seen it in your PayPal.'
+        (s.payRef ? ' — receipt <b>' + esc(s.payRef) + '</b>' : '') + '. Tick it once you have seen the payment.'
         : 'The player has not said they paid. You can mark it later in the People database.') + '</div>' : ''}
     <div class="small" id="apWarn" style="margin-top:8px;color:var(--warn)"></div>
     ${r.matchedPersonId ? '<div class="small" style="margin-top:10px;color:var(--accent)">Matched to existing record for ' +
@@ -9470,7 +9483,7 @@ function feeCell(p, t) {
   const f = feePaid(p) ? p.fees[feeKey()] : null, say = feeSaid(p);
   if (f) return '<button class="btn sm ok" data-fee="' + p.id + '" data-tip="Marked received ' + esc(fmtDate(f.at)) +
     (f.ref ? ' · ref ' + esc(f.ref) : '') + ' — tap to take it off">✓ Paid</button>';
-  return '<button class="btn sm" data-fee="' + p.id + '" data-tip="Tap once the fee is in your PayPal">Not paid</button>' +
+  return '<button class="btn sm" data-fee="' + p.id + '" data-tip="Tap once the fee has come in">Not paid</button>' +
     (say ? ' <span class="pill warn" data-tip="' + esc('Said so on the form' + (say.ref ? ', ref ' + say.ref : '')) + '">says paid</span>'
       : t ? '' : ' <span class="muted small">not in a team</span>');
 }
@@ -9489,8 +9502,8 @@ function paintFeeSum(fees) {
   el.innerHTML = '<b>Registration fee' + (regFee() ? ' ' + esc(moneyIn(regFee(), cur)) : '') + ':</b> ' +
     paidIn.length + ' of ' + inTeam.length + ' players in a team paid · <b>' + esc(moneyIn(took, cur)) + '</b> received' +
     (owe > 0 ? ' · <b>' + esc(moneyIn(owe, cur)) + '</b> still to come' : '') +
-    (says ? ' · ' + says + ' say they have paid — check your PayPal' : '') +
-    ' <span class="muted">Marked by hand: the tool cannot see your PayPal.</span>';
+    (says ? ' · ' + says + ' say they have paid — check the payments came in' : '') +
+    ' <span class="muted">Marked by hand: the tool cannot see payments.</span>';
 }
 /* ALLOCATING FROM THE DATABASE (Gus): every player's team is a drop-down
    here, and ticked players move together — into any team of this
@@ -18512,7 +18525,8 @@ function renderSignup() {
   $('suTitle').placeholder = DB.season.name + ' player registration';
   $('suHashes').checked = DB.form.hashes !== false;
   if (!$('suCur').value) $('suCur').value = 'AUD';
-  ['suFee', 'suCur', 'suPay'].forEach(id => { $(id).disabled = !realOwner(); });
+  $('suPay').disabled = !realOwner();
+  ['suFee', 'suCur'].forEach(id => { $(id).disabled = !isMgr(); });
   /* The PayPal link is not even shown to anybody but the owner (Gus: managers
      must not see his PayPal details) — the field goes, and its value with it. */
   $('suPay').closest('.field').style.display = realOwner() ? '' : 'none';   // .field sets its own display, so [hidden] alone does not hide it
@@ -18548,11 +18562,11 @@ function paintComps() {
  ['suFee', 'fee'], ['suPay', 'pay'], ['suCur', 'cur']].forEach(([el, k]) => {
   $(el).addEventListener('change', () => {
     if (!isMgr()) return;
-    if (PAY_KEYS.includes(k) && !realOwner()) { $(el).value = DB.form[k] || ''; return toast('The fee and the PayPal link are the owner’s to set.', 'bad'); }
+    if (PAY_KEYS.includes(k) && !realOwner()) { $(el).value = DB.form[k] || ''; return toast('The PayPal link is the owner’s to set.', 'bad'); }
     DB.form[k] = $(el).value; $(el).dataset.db = $(el).value;
     if (PAY_KEYS.includes(k)) DB.form.payBy = me.id;
     save();
-    if (PAY_KEYS.includes(k)) { paintPayNote(); renderPeople(); }
+    if (k === 'fee' || k === 'cur' || PAY_KEYS.includes(k)) { paintPayNote(); renderPeople(); }
   });
 });
 ['suFee', 'suPay'].forEach(id => $(id).addEventListener('input', () => paintPayNote()));
@@ -18590,14 +18604,16 @@ function payLink(raw, amt, cur) {
    arrived any other way (an old tablet, a hand-edited backup) is not put in
    front of players. A lock in the tool, not a safe: it keeps honest people
    honest and makes a change by anybody else obvious. */
-const PAY_KEYS = ['fee', 'pay', 'cur'];
+/* Only the PayPal link is the owner's (Gus): the fee and its currency are
+   figures a manager sets and changes like the match fee. */
+const PAY_KEYS = ['pay'];
 function payOwned() {
   const b = (DB.form || {}).payBy, L = activeLeague() || {};
   if (!b) return false;
   return (ROOT.staff || []).some(x => x.owner && (x.id === b || (x.aka || []).indexOf(b) >= 0)) ||
     L.ownerId === b || (L.ownerRec || {}).id === b;
 }
-const regFee = () => payOwned() ? Math.max(0, +((DB.form || {}).fee) || 0) : 0;
+const regFee = () => Math.max(0, +((DB.form || {}).fee) || 0);
 const regCur = () => (DB.form || {}).cur || 'AUD';
 // one key per competition's season: a new season starts everybody unpaid
 function feeKey(make) {
@@ -18623,9 +18639,10 @@ function paintPayNote() {
   const el = $('suPayNote');
   if (!el) return;
   if (!realOwner()) {
-    el.innerHTML = '🔒 <b>Set by the owner of the tool.</b> ' + (regFee() ? 'Players are asked for ' + esc(moneyIn(regFee(), regCur())) + '.'
-      : 'No fee is asked on this form.') +
-      ' You can still mark who has paid in the People database.';
+    const f = Math.max(0, +$('suFee').value || 0);
+    el.innerHTML = (f ? 'Players are asked for ' + esc(moneyIn(f, $('suCur').value || 'AUD')) + ' on the form.'
+      : 'Leave the fee at 0 and the form asks for no payment.') +
+      ' Mark who has paid in the People database.';
     return;
   }
   const fee = Math.max(0, +$('suFee').value || 0), cur = $('suCur').value || 'AUD', L = payLink($('suPay').value, fee, cur);
@@ -18640,7 +18657,7 @@ function paintPayNote() {
 $('suHashes').addEventListener('change', () => { if (isMgr()) { DB.form.hashes = $('suHashes').checked; save(); } });
 function grabForm() {
   FORMMAP.forEach(([el, key]) => { if (!PAY_KEYS.includes(key) || realOwner()) DB.form[key] = $(el).value; });
-  if (realOwner() && (DB.form.fee || DB.form.pay)) DB.form.payBy = me.id;
+  if (realOwner() && DB.form.pay) DB.form.payBy = me.id;
   // the default heading is not a choice: storing it would freeze the season's name into the form
   if (DB.form.title.trim() === DB.season.name + ' player registration') DB.form.title = '';
   DB.form.hashes = $('suHashes').checked;
@@ -18851,6 +18868,7 @@ input.err,select.err{border-color:var(--bad);background:#fdf5f3}
 .btn.big{padding:14px 24px;font-size:15px;font-weight:600;border-radius:9px}
 .btn.paypal{display:inline-block;background:#ffc439;border-color:#e8ad00;color:#111;font-weight:700;text-decoration:none;margin-bottom:10px}
 .btn.paypal:hover{background:#f2b600;border-color:#d9a200}
+.paysteps{margin-top:12px}.pst{font-size:14px;padding:3px 0;color:#6b645d}.pst b{display:inline-block;width:22px;height:22px;border-radius:50%;background:#eee;text-align:center;line-height:22px;margin-right:6px;font-size:12px}.pst.ok{color:#2f7a46}.pst.ok b{background:#dff0e4}#submit:disabled{opacity:.45;cursor:not-allowed}
 .feeamt{font-size:24px;font-weight:700;color:var(--ink)}
 #sigWrap{position:relative;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 #sigPad{display:block;width:100%;height:170px;touch-action:none;cursor:crosshair}
@@ -18958,8 +18976,10 @@ code{display:block;background:var(--wash);border:1px solid var(--line);border-ra
       <a class="btn paypal" id="payBtn" target="_blank" rel="noopener" style="display:none">Pay with PayPal</a>
       <label class="chk"><input type="checkbox" id="paidSay">
         <span>I have paid the registration fee.</span></label>
-      <div style="margin-top:8px"><label class="f">PayPal receipt or transaction ID (optional)</label>
-        <input id="payRef" maxlength="60" placeholder="Helps the organiser find your payment"></div>
+      <div style="margin-top:8px"><label class="f" id="payRefL">PayPal transaction ID *</label>
+        <input id="payRef" maxlength="60" placeholder="17 letters and numbers, e.g. 1AB23456CD789012E" autocomplete="off">
+        <div class="small muted" id="payRefHelp" style="margin-top:4px">It is in the receipt PayPal emails you, and under the payment in your PayPal activity.</div></div>
+      <div class="paysteps" id="paySteps"></div>
     </div>
 
     <div class="card"><h2>Signature</h2>
@@ -19058,6 +19078,54 @@ if(COMPS.length > 1){
    comes back, ticks that they have paid and may give the receipt number.
    It is a claim, and is sent as one: the organiser marks it received. */
 function feeHas(){ return (+CFG.fee || 0) > 0 || !!CFG.pay || !!CFG.payTo; }
+/* PAY BEFORE YOU SEND (Gus). Nothing here can see PayPal — that needs a
+   PayPal Business app — so the form makes skipping the payment hard rather
+   than impossible: where there is a fee and somewhere to pay it, Submit stays
+   locked until the player has opened PayPal from the button, been away from
+   this page long enough to pay (PAY_AWAY seconds), ticked that they paid and
+   typed a transaction ID shaped like PayPal's (17 letters and numbers). What
+   they did travels with the registration (payOpened, payAway) so the
+   organiser can see a payment page opened for ten seconds. */
+var PAY_AWAY = 40, PAYK = 'futsal.reg.pay';
+var paySt = (function(){ try { return JSON.parse(sessionStorage.getItem(PAYK) || 'null') || {}; } catch(e){ return {}; } })();
+function paySave(){ try { sessionStorage.setItem(PAYK, JSON.stringify(paySt)); } catch(e){} }
+function payGate(){ return (+CFG.fee || 0) > 0 && !!(CFG.pay || CFG.payTo); }
+function payAwayNow(){ return Math.round(((paySt.away || 0) + (paySt.left ? Date.now() - paySt.left : 0)) / 1000); }
+function payRefOk(v){ return /^[A-Z0-9]{17}$/.test(String(v || '').toUpperCase().replace(/[\\s-]/g, '')); }
+function payProblem(){
+  if(!payGate()) return '';
+  if(CFG.pay && !paySt.opened) return 'Press the yellow Pay with PayPal button and pay the registration fee first.';
+  if(paySt.opened && payAwayNow() < PAY_AWAY) return 'PayPal was only open for ' + payAwayNow() + ' seconds. Finish paying in the PayPal tab, then come back here.';
+  if(!$('paidSay').checked) return 'Tick that you have paid the registration fee.';
+  if(!payRefOk($('payRef').value)) return 'Type the PayPal transaction ID from your receipt — 17 letters and numbers.';
+  return '';
+}
+function paintPaySteps(){
+  var el = $('paySteps'); if(!el) return;
+  var g = payGate();
+  el.style.display = g ? '' : 'none';
+  $('payRefL').textContent = g ? 'PayPal transaction ID *' : 'PayPal receipt or transaction ID (optional)';
+  $('payRefHelp').style.display = g ? '' : 'none';
+  if(!g){ $('submit').disabled = false; return; }
+  var a = payAwayNow(), st = [
+    [CFG.pay ? !!paySt.opened : true, CFG.pay ? 'Open PayPal with the button above' : 'Send the fee by PayPal'],
+    [!CFG.pay || (paySt.opened && a >= PAY_AWAY), 'Pay there, then come back to this page'],
+    [$('paidSay').checked, 'Tick that you have paid'],
+    [payRefOk($('payRef').value), 'Type the transaction ID from your receipt']];
+  el.innerHTML = st.map(function(x, i){ return '<div class="pst' + (x[0] ? ' ok' : '') + '"><b>' + (x[0] ? '✓' : (i + 1)) + '</b> ' + x[1] + '</div>'; }).join('') +
+    (payProblem() ? '<div class="small muted" style="margin-top:6px">Submit unlocks when all four are done.</div>' : '');
+  $('submit').disabled = !!payProblem();
+}
+$('payBtn').addEventListener('click', function(){ if(!paySt.opened) paySt.opened = new Date().toISOString(); paySt.left = Date.now(); paySave(); setTimeout(paintPaySteps, 50); });
+document.addEventListener('visibilitychange', function(){
+  if(!paySt.opened) return;
+  if(document.hidden){ if(!paySt.left) paySt.left = Date.now(); }
+  else if(paySt.left){ paySt.away = (paySt.away || 0) + (Date.now() - paySt.left); paySt.left = 0; }
+  paySave(); paintPaySteps();
+});
+window.addEventListener('focus', function(){ if(paySt.left && !document.hidden){ paySt.away = (paySt.away || 0) + (Date.now() - paySt.left); paySt.left = 0; paySave(); } paintPaySteps(); });
+$('paidSay').addEventListener('change', paintPaySteps);
+$('payRef').addEventListener('input', paintPaySteps);
 function feeMoney(){ var n = +CFG.fee || 0;
   return (CFG.sym || '$') + (Math.round(n*100) % 100 ? n.toFixed(2) : String(Math.round(n))) + (CFG.cur ? ' ' + CFG.cur : ''); }
 function paintFee(){
@@ -19071,6 +19139,7 @@ function paintFee(){
   $('feeHow').textContent = CFG.pay ? 'Paid once, for the whole competition. The button opens PayPal in a new tab with the amount filled in — pay, come back to this page and finish the form.'
     : CFG.payTo ? 'Paid once, for the whole competition. Send it by PayPal to ' + CFG.payTo + ', then tick the box below.'
     : 'Paid once, for the whole competition, as the organiser asks.';
+  paintPaySteps();
 }
 if(COMPS.length) useComp(0); else $('compCard').style.display = 'none';
 paintFee();
@@ -19314,6 +19383,7 @@ function collect(){
   if(!teamName){ sel.classList.add('err'); return fail('Please choose or name your team.'); }
   if(!$('captain').value){ $('captain').classList.add('err'); return fail('Please say whether you are the team captain.'); }
   if(!strokes.length) return fail('Please sign in the signature box.');
+  var pp = payProblem(); if(pp){ try{ $('feeCard').scrollIntoView({behavior:'smooth', block:'center'}); }catch(e){} return fail(pp); }
   return {
     v: 1, season: CFG.season, year: CFG.year, lg: CFG.lg || '', league: CFG.lgName || '',
     firstName: $('firstName').value.trim(), lastName: $('lastName').value.trim(),
@@ -19324,7 +19394,9 @@ function collect(){
     emergencyRel: $('emergencyRel').value.trim(), medical: $('medical').value.trim(),
     acceptTerms: true, acceptWaiver: true,
     fee: feeHas() ? (+CFG.fee || 0) : 0, cur: feeHas() ? CFG.cur || '' : '',
-    paidSay: feeHas() && $('paidSay').checked, payRef: feeHas() ? $('payRef').value.trim() : '',
+    paidSay: feeHas() && $('paidSay').checked,
+    payRef: feeHas() ? (payGate() ? $('payRef').value.toUpperCase().replace(/[\\s-]/g, '') : $('payRef').value.trim()) : '',
+    payOpened: payGate() ? paySt.opened || '' : '', payAway: payGate() ? payAwayNow() : 0,
     termsHash: fp(CFG.terms), waiverHash: fp(CFG.waiver),
     signature: { strokes: thinStrokes(strokes) },
     submittedAt: new Date().toISOString(),
@@ -25014,11 +25086,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "20 Dec 12:27 · cdb3edd". Nothing
+   the answer, and BUILD came out as the literal "20 Dec 13:03 · 1fe20e9". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '20 Dec 12:27 · cdb3edd';
+const BUILD_RAW = '20 Dec 13:03 · 1fe20e9';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
