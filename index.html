@@ -236,6 +236,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   background:var(--chip);color:var(--dim)}
 .pill.ok{color:var(--ok);border-color:rgba(94,232,138,.4)}
 .pill.warn{color:var(--warn);border-color:rgba(255,210,77,.4)}
+.impnew{display:block;margin-top:3px;color:var(--muted)}
 .pteam{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.pteam select{min-width:130px;max-width:180px;padding:4px 6px;font-size:13px}
 .impsheet{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.impsheet>div{flex:1 0 100%}
 .impcol{display:flex;flex-direction:column;gap:3px;padding:6px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:8px;min-width:120px;max-width:180px;flex:1 1 140px}
@@ -2923,6 +2924,7 @@ tspan.gstar{fill:var(--gold)}
           <option value="aside">Set aside</option>
         </select>
         <div class="spacer"></div>
+        <button class="btn sm" id="btnImpPeople" data-tip="Read players from a spreadsheet, CSV or text list — anybody already here is matched, not added twice">Import players</button>
         <button class="btn sm" id="btnPeopleCsv">Export CSV</button>
       </div>
       <div class="row small" id="peopleBulk" hidden style="margin-bottom:10px;gap:8px">
@@ -9343,6 +9345,7 @@ function renderPeople() {
     return (fullName(p) + ' ' + p.email + ' ' + p.phone + ' ' + (t ? t.name : '')).toLowerCase().includes(q);
   }).sort((a, b) => fullName(a).localeCompare(fullName(b)));
   $('peopleCount').textContent = list.length + ' of ' + all;
+  $('btnImpPeople').hidden = !isMgr();
   const mgr = isMgr(), teams = DB.teams.slice().sort((a, b) => a.name.localeCompare(b.name));
   const dests = cur => '<option value=""' + (cur === '' ? ' selected' : '') + '>Not in a team</option>' +
     teams.map(t => '<option value="' + t.id + '"' + (cur === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') +
@@ -9567,7 +9570,7 @@ function paintNewBall() {
 }
 $('newTeamColour').oninput = paintNewBall;
 $('newTeamColour2').oninput = paintNewBall;
-$('btnImpTeams').onclick = $('btnImpPlayers').onclick = () => importPlayers();
+$('btnImpTeams').onclick = $('btnImpPlayers').onclick = $('btnImpPeople').onclick = () => importPlayers();
 $('btnAddTeam').onclick = () => {
   if (!requireMgr('Adding a team')) return;
   const n = $('newTeamName').value.trim();
@@ -10302,7 +10305,8 @@ function impPaint() {
     }
     return '<div class="impsheet">' + (S.sheets.length > 1 || sh.name ? '<div class="small muted">' + esc(sh.name || 'Sheet ' + (si + 1)) + '</div>' : '') + h + '</div>';
   }).join('');
-  const have = rows.filter(r => r.match).length, teams = {};
+  rows.forEach(r => { const k = (r.first + ' ' + r.last).trim().toLowerCase(); if (S.asNew && S.asNew[k]) r.asNew = true; });
+  const have = rows.filter(r => r.match && !r.asNew).length, teams = {};
   rows.forEach(r => { if (r.t) teams[impKey(r.t.name)] = r.t; });
   const tl = Object.values(teams);
   const newT = tl.filter(t => t.how === 'new');
@@ -10314,16 +10318,25 @@ function impPaint() {
     const add = rows.filter(r => r.on && r.t && r.t.id === t.id && !(r.match && tm.players.some(x => x.personId === r.match.p.id))).length;
     return tm.players.length + add > DB.season.squadMax ? esc(t.name) + ' will have ' + (tm.players.length + add) : '';
   }).filter(Boolean);
+  /* Whether somebody is already here is the question that matters most, so
+     each row says it in words, with what it was matched on. A match on the
+     name alone can be two different people who share one, so that row can
+     be told to add a new player instead (r.asNew). */
   const status = r => {
-    if (!r.match) return '<span class="pill ok">New</span>';
+    if (!r.match) return '<span class="pill ok">New to the database</span>';
+    if (r.asNew) return '<span class="pill ok">New — a different ' + esc(fullName(r.match.p)) + '</span>' +
+      '<label class="small impnew"><input type="checkbox" data-impnew="' + rows.indexOf(r) + '" checked> different person</label>';
     const p = r.match.p, now = personTeam(p.id);
     const mv = r.t && now && now.id !== r.t.id ? ' <span class="pill warn">' + (S.move ? 'moves from ' : 'stays in ') + esc(now.name) + '</span>' : '';
-    return '<span class="pill" title="matched by ' + r.match.why + '">In the tool' + (r.match.why !== 'name' ? ' · ' + r.match.why : '') + '</span>' + mv;
+    const into = r.t || (S.dflt && team(S.dflt));
+    const back = isAside(p.id) ? ' <span class="pill">' + (into ? 'set aside — comes back' : 'set aside — stays aside') + '</span>' : '';
+    return '<span class="pill acc">Already in the database · ' + ({ email: 'same email', mobile: 'same mobile', name: 'same name' })[r.match.why] + '</span>' + mv + back +
+      (r.match.why === 'name' ? '<label class="small impnew"><input type="checkbox" data-impnew="' + rows.indexOf(r) + '"> different person</label>' : '');
   };
   $('impOut').innerHTML =
     '<h4 style="margin:12px 0 6px">What each column is</h4><div class="small muted" style="margin-bottom:6px">Worked out from your file — change any that are wrong.</div>' + cols +
     '<h4 style="margin:14px 0 6px">' + rows.length + ' player' + (rows.length === 1 ? '' : 's') + ' found</h4>' +
-    '<div class="small" style="margin-bottom:8px">' + have + ' already in the tool (their goals, matches and cards carry on) · ' + (rows.length - have) + ' new' +
+    '<div class="small" style="margin-bottom:8px">' + have + ' already in the database (their goals, matches and cards carry on) · ' + (rows.length - have) + ' new' +
     (tl.length ? ' · teams: ' + tl.map(t => esc(t.name) + (t.how === 'new' ? ' <span class="pill ok">new</span>' : t.how === 'aside' ? ' <span class="pill">brought back</span>' : '')).join(', ') : '') + '</div>' +
     (squad.length ? '<div class="small" style="color:var(--warn,#e0a030);margin-bottom:6px">Over the squad limit of ' + DB.season.squadMax + ': ' + squad.join(', ') + '. They are added all the same.</div>' : '') +
     (noTeam ? '<div class="row small" style="gap:6px;margin-bottom:6px"><span>' + noTeam + ' with no team go to</span><select id="impDflt" style="max-width:260px">' + dflt + '</select></div>' : '') +
@@ -10345,6 +10358,9 @@ function impPaint() {
     impPaint();
     IMP.rows.forEach(r => { const k = (r.first + ' ' + r.last).trim(); if (k in keep) r.on = keep[k]; });
   });
+  $('impOut').querySelectorAll('[data-impnew]').forEach(b => b.onchange = () => {
+    const r = IMP.rows[+b.dataset.impnew]; IMP.asNew = IMP.asNew || {};
+    IMP.asNew[(r.first + ' ' + r.last).trim().toLowerCase()] = b.checked; impPaint(); });
   $('impOut').querySelectorAll('[data-impr]').forEach(b => b.onchange = () => { IMP.rows[+b.dataset.impr].on = b.checked; b.closest('tr').classList.toggle('off', !b.checked); impButton(); });
   $('impAll').onchange = e => { IMP.rows.forEach(r => r.on = e.target.checked); impPaint(); };
   $('impMove').onchange = e => { IMP.move = e.target.checked; impPaint(); };
@@ -10367,7 +10383,7 @@ function impApply() {
     return made[k] = t;
   };
   IMP.rows.filter(r => r.on).forEach(r => {
-    const m = impFindPerson(r);                     // again: the other window may have changed things meanwhile
+    const m = r.asNew ? null : impFindPerson(r);    // again: the other window may have changed things meanwhile
     let p = m ? m.p : null;
     if (!p) {
       p = { id: uid(), firstName: r.first, lastName: r.last, phone: r.phone, email: r.email, dob: r.dob, seasons: [DB.season.name],
@@ -10378,11 +10394,11 @@ function impApply() {
       ['email', 'phone', 'dob'].forEach(f => { if (r[f] && (!p[f] || (IMP.replace && f !== 'dob'))) p[f] = r[f]; });
       if (p.guest) p.guest = false;                 // a guest who turned up on a list is a player now
       if (!(p.seasons || []).includes(DB.season.name)) p.seasons = (p.seasons || []).concat([DB.season.name]);
-      delete p.aside;
     }
     const t = teamOf(r), now = personTeam(p.id);
     let entry = now ? now.players.find(x => x.personId === p.id) : null;
     if (t && (!now || (now.id !== t.id && IMP.move))) {
+      delete p.aside;                               // a set-aside player comes back only into a team the file names
       if (now) { now.players = now.players.filter(x => x.personId !== p.id); n.moved++; }
       const keep = entry || {};
       entry = { personId: p.id, number: keep.number != null ? keep.number : null, captain: false };
@@ -24726,11 +24742,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "20 Dec 10:18 · 0e0026a". Nothing
+   the answer, and BUILD came out as the literal "20 Dec 10:32 · efd4e82". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '20 Dec 10:18 · 0e0026a';
+const BUILD_RAW = '20 Dec 10:32 · efd4e82';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
