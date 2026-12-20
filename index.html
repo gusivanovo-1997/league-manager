@@ -2703,38 +2703,33 @@ tspan.gstar{fill:var(--gold)}
   .scoreboard .fouls .fmid{order:0;flex-basis:auto}
 }
 
-/* THE BUTTONS GO UNDER THE NAME, at every width (Gus). Beside it, on a tablet
-   or a computer, a row of goal, assist, three special plays, cards, injury
-   and the arrow pushed into the name and over it. Now a player's row is the
-   name on its own line, never cut, and under it one line of small buttons
-   (.placts), lined up with the name. Smaller than before, so more of the
-   squad is on screen without scrolling, in and out of full screen alike. */
-#liveBody .plyrbtn{flex-wrap:wrap;row-gap:5px;column-gap:6px;padding:5px 8px;margin-bottom:5px}
-#liveBody .plyrbtn .nm{white-space:normal;overflow:visible;line-height:1.3}
-#liveBody .placts{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding-left:58px}
-#liveBody .placts .btn{min-height:0;height:28px;padding:0 9px;font-size:12px;border-radius:7px;line-height:1}
-#liveBody .placts .btn.gball{padding:0 8px}
-#liveBody .placts .btn.gball svg{width:19px;height:19px}
-#liveBody .placts .btn.skb{width:28px;height:28px;padding:1px;border-radius:7px}
-#liveBody .placts .btn.skb .skimg{width:24px;height:24px;border-radius:5px}
-#liveBody .placts .btn.injb svg,#liveBody .placts .btn svg{max-height:17px}
-/* Full screen drew the tick box at 45px and the name at 28px beside 28px
-   buttons, so a row was tall and lopsided and a squad of eight did not fit
-   (Gus). One scale for the whole row: name, tick box, pills and buttons
-   grow together with the screen, a step larger than the windowed match. */
-#liveBody.bcast .plyrbtn{padding:5px 9px;margin-bottom:5px;row-gap:4px;column-gap:8px;border-radius:9px}
-#liveBody.bcast .plyrbtn .nm{font-size:clamp(15px,1.25vw,24px);line-height:1.25}
+/* Outside full screen the match screen is exactly as it was before (Gus):
+   .placts is only a wrapper, display:contents, so the buttons sit in the
+   row as they always did, at their old size, and a phone wraps them under
+   the name as before. */
+#liveBody .placts{display:contents}
+@media (max-width:640px){
+  .plyrbtn.sk{flex-wrap:wrap;row-gap:6px}.plyrbtn.sk .nm{flex:1 1 calc(100% - 90px)}}
+/* FULL SCREEN: the buttons go under the name (Gus). Beside it a row of goal,
+   assist, three special plays, cards, injury and the arrow pushed into the
+   name and over it. Here a player's row is the name on its own line, never
+   cut, and under it one line of buttons (.placts), lined up with the name.
+   Name, tick box, pills and buttons grow together with the screen, so a
+   squad of eight fits without the row going tall and lopsided. */
+#liveBody.bcast .plyrbtn{flex-wrap:wrap;padding:5px 9px;margin-bottom:5px;row-gap:5px;column-gap:8px;border-radius:9px}
+#liveBody.bcast .plyrbtn .nm{white-space:normal;overflow:visible;font-size:clamp(15px,1.25vw,24px);line-height:1.25}
 #liveBody.bcast .plyrbtn .mono{font-size:clamp(13px,1vw,19px)}
 #liveBody.bcast .plyrbtn .att{width:clamp(24px,1.7vw,32px);height:clamp(24px,1.7vw,32px);min-width:0;min-height:0;border-radius:7px}
 #liveBody.bcast .plyrbtn .pill{font-size:clamp(13px,1vw,18px);padding:1px 8px;border-radius:999px;vertical-align:middle}
 #liveBody.bcast .plyrbtn .goalcount .ballmark,#liveBody.bcast .plyrbtn .astmark{width:clamp(15px,1.15vw,21px);height:clamp(15px,1.15vw,21px);font-size:clamp(10px,.8vw,14px)}
 #liveBody.bcast .plyrbtn .skimg.sm{width:clamp(16px,1.15vw,21px);height:clamp(16px,1.15vw,21px)}
-#liveBody.bcast .placts{padding-left:calc(clamp(24px,1.7vw,32px) + 38px)}
-#liveBody.bcast .placts .btn{height:clamp(28px,2vw,40px);font-size:clamp(12px,.9vw,17px);padding:0 clamp(8px,.7vw,14px);opacity:1}
-#liveBody.bcast .placts .btn.skb{width:clamp(28px,2vw,40px);padding:1px}
-#liveBody.bcast .placts .btn.skb .skimg{width:calc(100% - 4px);height:calc(100% - 4px)}
-#liveBody.bcast .placts .btn.gball svg{width:clamp(19px,1.4vw,28px);height:clamp(19px,1.4vw,28px)}
-@media (max-width:640px){#liveBody .placts{padding-left:0}}
+#liveBody.bcast .placts{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-left:calc(clamp(24px,1.7vw,32px) + 38px)}
+#liveBody.bcast .placts .btn{min-height:0;height:clamp(32px,2.35vw,46px);font-size:clamp(13px,1vw,18px);padding:0 clamp(10px,.8vw,16px);border-radius:8px;line-height:1;opacity:1}
+#liveBody.bcast .placts .btn.skb{width:clamp(32px,2.35vw,46px);padding:1px}
+#liveBody.bcast .placts .btn.skb .skimg{width:calc(100% - 4px);height:calc(100% - 4px);border-radius:6px}
+#liveBody.bcast .placts .btn.gball svg{width:clamp(22px,1.65vw,32px);height:clamp(22px,1.65vw,32px)}
+#liveBody.bcast .placts .btn svg{max-height:clamp(19px,1.4vw,28px)}
+@media (max-width:640px){#liveBody.bcast .placts{padding-left:0}}
 </style>
 </head>
 <body>
@@ -24127,11 +24122,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "20 Dec 03:18 · 67a0c8b". Nothing
+   the answer, and BUILD came out as the literal "20 Dec 03:27 · 4d2844b". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '20 Dec 03:18 · 67a0c8b';
+const BUILD_RAW = '20 Dec 03:27 · 4d2844b';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
