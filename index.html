@@ -22650,9 +22650,19 @@ function appsLiveScript(key) {
     '}',
     '',
     'function doGet(e) {',
-    '  if (e && e.parameter && e.parameter.check) return json_({ ok: true, v: 5, guard: MINAPP, ver: version() });',
+    '  if (e && e.parameter && e.parameter.check) return json_({ ok: true, v: 5, guard: MINAPP, ver: version(), frame: true });',
     '  return HtmlService.createHtmlOutput(page_())',
     '    .setTitle(PropertiesService.getScriptProperties().getProperty("TITLE") || "League Manager")',
+    // THE PLAYERS' PAGE MAY BE SHOWN INSIDE ANOTHER WEBSITE (Gus: a preview of
+    // the live page on the Outfielder site, without opening the link). Google
+    // refuses to be framed by other sites unless told otherwise. Only this
+    // read-only page is opened up: it holds nothing a player can be tricked
+    // into pressing (no sign-in, no PIN, no payment), and it is public at its
+    // /exec address already. The JSON answers (check, the sync) are
+    // ContentService and are not pages, so this does not reach them. The
+    // registration form's doGet keeps Google's default on purpose — a framed
+    // form with a PayPal button is exactly what a lookalike site would want.
+    '    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)',
     // THE BALL ON THE TAB, instead of Google's own mark. A page served from
     // script.google.com wears Apps Script's icon unless it is told otherwise,
     // so a player with the league open among six other tabs is looking for
@@ -25086,11 +25096,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "20 Dec 13:03 · 1fe20e9". Nothing
+   the answer, and BUILD came out as the literal "23 Dec 00:31 · dba9990". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '20 Dec 13:03 · 1fe20e9';
+const BUILD_RAW = '23 Dec 00:31 · dba9990';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
