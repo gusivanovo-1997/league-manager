@@ -10964,20 +10964,32 @@ function crossRows() {
     (ROOT.leagues || []).forEach(l => {
       if (!l || l.id === ROOT.active || l.demo) return;
       const nm = leagueName(l);
-      inLeague(l.id, () => {
+      /* One competition on this machine that cannot be read (an old shape, a
+         half-finished test) must not take every player's history with it —
+         and with it the players' page Players tab, which went blank. */
+      try { inLeague(l.id, () => {
         Object.values(careers().by).forEach(c => {
           const k = careerKey(c.n);
           if (!k || !c.rows.length) return;
           (by[k] || (by[k] = [])).push.apply(by[k], c.rows.map(x =>
             ({ s: Object.assign({}, x.s, { other: nm, oid: l.id, live: false }), r: x.r })));
         });
-      });
+      }); } catch (e) { console.warn('history: skipped ' + nm, e); }
     });
   } finally { XLBUSY = false; }
   XL = { sig, by };
   return by;
 }
 const seasonOrder = s => (+s.year || 0) * 10 + (+((/season\s*(\d+)/i.exec(s.ord || s.title || '') || [])[1]) || 0);
+/* The histories, never a blank Players tab: should the other competitions on
+   this machine still fail to read, the players are listed from this one alone. */
+function careersSafe() {
+  try { return careers(); } catch (e) {
+    console.warn('history: other competitions left out', e);
+    const b = XLBUSY; XLBUSY = true;
+    try { return careers(); } finally { XLBUSY = b; }
+  }
+}
 // every season on record plus the one being played, oldest first, and each player's whole run through them
 function careers() {
   const liveIds = new Set(DB.fixtures.map(f => f.id));
@@ -10989,7 +11001,8 @@ function careers() {
   const season = (rec, live) => { const o = Object.assign({ rec, live, id: rec.id, teams: rec.teams }, statsOf(rec, live));
     o.ord = o.title; o.title = seasonName(rec, live) || o.title;
     return o; };
-  const list = (DB.archive || []).filter(a => mine.indexOf(a) < 0).map(a => season(a, false))
+  const list = (DB.archive || []).filter(a => mine.indexOf(a) < 0)
+    .map(a => { try { return season(a, false); } catch (e) { console.warn('history: a kept season skipped', e); return null; } }).filter(Boolean)
     .sort((a, b) => seasonOrder(a) - seasonOrder(b) || String(a.rec.at).localeCompare(String(b.rec.at)));
   if (liveRec) list.push(season(liveRec, true));
   const by = {};
@@ -11152,7 +11165,7 @@ const bootMark = pid => { const n = bootOn() ? bootsOf(pid) : 0;
     (n > 1 ? '<b>' + n + '</b>' : '') + '</span>' : ''; };
 
 function renderPlayers() {
-  const data = careers();
+  const data = careersSafe();
   if (plSel && !data.by[plSel]) plSel = null;
   $('plFilters').style.display = plSel ? 'none' : '';
   $('btnImpPlayers').hidden = !isMgr();
@@ -11171,7 +11184,7 @@ function renderPlayers() {
   renderSeasonsOnRecord(data);
 }
 function renderPlayerList(data) {
-  data = data || careers();
+  data = data || careersSafe();
   const tk = $('plTeam').value, q = $('plSearch').value.trim().toLowerCase(), sort = $('plSort').value || 'g';
   // the teams first, as buttons; nothing listed until one is chosen, or a search or sort asks for everybody
   const tms = DB.teams.slice().sort((a, b) => a.name.localeCompare(b.name));
@@ -11466,7 +11479,7 @@ function editPlayerSeason(pid, key) {
     const b = $('teamList').querySelector('[data-pedit="' + t.id + '|' + pid + '"]');
     if (b) b.click();
     // matches against a team since deleted count on this page, not in that editor
-    const lr = ((careers().by[pid] || {}).rows || []).find(x => x.s.live), ev = allEvents().filter(e => e.personId === pid);
+    const lr = ((careersSafe().by[pid] || {}).rows || []).find(x => x.s.live), ev = allEvents().filter(e => e.personId === pid);
     if (lr && $('pglNote')) {
       const dG = (+lr.r.G || 0) - ev.filter(e => e.type === 'goal').length, dP = (+lr.r.P || 0) - attendSets(t.id, pid).inThem.length;
       if (dG || dP) $('pglNote').insertAdjacentHTML('beforebegin', '<div class="small muted" style="margin:-2px 0 6px">Not in these boxes: ' +
@@ -11474,7 +11487,7 @@ function editPlayerSeason(pid, key) {
     }
     return;
   }
-  const c = careers().by[pid];
+  const c = careersSafe().by[pid];
   const row = kind === 'rec' && c ? c.rows.find(x => !x.s.live && !x.s.manual && x.s.id === id) : null;
   const man = kind === 'man' ? (p.past || []).find(x => x.id === id) : null;
   if ((kind === 'rec' && !row) || (kind === 'man' && !man)) return toast('That season has changed — open the player again.', 'bad');
@@ -15963,7 +15976,8 @@ function renderResults() {
   if (rf) rf.style.display = isSeries() ? 'none' : '';
   const played = DB.fixtures.filter(f => f.status === 'final' || f.status === 'live');
   const order = k => k === 'FINAL' ? 1e6 : k === 'SEMI' ? 1e6 - 1 : +k.slice(1);
-  const keys = [...new Set(played.map(roundKey))].sort((a, b) => order(b) - order(a));
+  // in the order they were played, Round 1 first and the finals last (Gus); the newest is the one open
+  const keys = [...new Set(played.map(roundKey))].sort((a, b) => order(a) - order(b));
   const rl = k => k === 'SEMI' ? 'Semi-finals' : k === 'FINAL' ? 'Finals' : (isSeries() ? 'Night ' : 'Round ') + k.slice(1);
   $('resRound').innerHTML = '<option value="">' + (isSeries() ? 'Every night' : 'All rounds') + '</option>' + keys.map(k => '<option value="' + k + '">' + rl(k) + '</option>').join('');
   $('resTeam').innerHTML = '<option value="">All teams</option>' + DB.teams.slice().sort((a, b) => a.name.localeCompare(b.name))
@@ -15978,13 +15992,14 @@ function renderResults() {
   if (!show.length) { $('resList').innerHTML = '<div class="card"><div class="empty">No results yet' + (tk || rk ? ' for this choice' : '') + '.</div></div>'; return; }
   // a rachão night's games all carry the draw's times; the order they were confirmed in is the order they were played
   const when = f => (f.date || '9999') + (f.time || '') + String(+f.finAt || 9e15).padStart(16, '0');
-  $('resList').innerHTML = keys.filter(k => show.some(f => roundKey(f) === k)).map((k, si) => {
+  const shownKeys = keys.filter(k => show.some(f => roundKey(f) === k));
+  $('resList').innerHTML = shownKeys.map((k, si) => {
     const fx = show.filter(f => roundKey(f) === k).sort((a, b) => when(a).localeCompare(when(b)) || (STAGE_TIER[a.stage] - STAGE_TIER[b.stage]));
     const goals = fx.filter(f => f.status === 'final').reduce((t, f) => t + f.homeGoals + f.awayGoals, 0);
     const date = fx.map(f => f.date).filter(Boolean).sort()[0];
     // the newest round open; the older ones fold away until clicked (all open when filtered)
     const top = roundTopScorer({ fx: fx.filter(f => f.status === 'final') });
-    return '<details class="card rdrop ' + secCls(si, k) + '"' + (si === 0 || rk || tk ? ' open' : '') + '><summary><b>' + rl(k) + '</b>' +
+    return '<details class="card rdrop ' + secCls(si, k) + '"' + (si === shownKeys.length - 1 || rk || tk ? ' open' : '') + '><summary><b>' + rl(k) + '</b>' +
       '<span class="small muted">' + (date ? fmtDate(date) + ' · ' : '') + plural(goals, 'goal') + ' · ' + plural(fx.length, 'game') + '</span>' +
       '<span class="top">' + (top ? MVP_RND_ICON + '<span class="mvp">MVP of the round</span> <b>' + scorerLinks(top) + '</b> · ' + mvpGoals(top)
         /* where no goal is ever logged against a name, saying so on every
@@ -21212,7 +21227,7 @@ function publicPageHtml() {
      list. pk() is that link, for whoever has a page — a name typed by hand
      is matched to the player it names, and a guest stays plain text. */
   let CAR = null;
-  try { CAR = careers(); } catch (e) {}
+  try { CAR = careersSafe(); } catch (e) {}
   const PROF = CAR ? Object.values(CAR.by || {}).filter(c => c && !c.g && c.pid && person(c.pid)) : [];
   const hasProf = new Set(PROF.map(c => c.pid));
   const pk = (name, pid) => {
@@ -21822,7 +21837,11 @@ function publicPageHtml() {
   const isDone = k => drawn.filter(f => roundKey(f) === k).every(f => f.status === 'final');
   const ahead = keys.filter(k => !isDone(k)).sort((a, b) => rk(a) - rk(b)), behind = keys.filter(isDone).sort((a, b) => rk(b) - rk(a));
   const nextK = ahead[0], lastK = behind[0];
-  const ordered = [nextK, lastK].filter(Boolean).concat(ahead.slice(1), behind.slice(1));
+  /* In the order they are played, Round 1 first and the finals last (Gus:
+     FLFC read Finals, Semi-finals, Round 7 … Round 1, and a league mid-season
+     jumped Next, Last, the rounds to come, then the old ones backwards). The
+     next round and the last one are still tagged and open. */
+  const ordered = keys.slice().sort((a, b) => rk(a) - rk(b));
   const round = (k, i) => {
     const fx = drawn.filter(f => roundKey(f) === k).sort(order);
     const goals = fx.filter(f => f.status !== 'scheduled').reduce((t, f) => { const s = shownScore(f); return t + s.h + s.a; }, 0);
@@ -25096,11 +25115,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "23 Dec 01:21 · f893747". Nothing
+   the answer, and BUILD came out as the literal "23 Dec 01:58 · 34e45ba". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '23 Dec 01:21 · f893747';
+const BUILD_RAW = '23 Dec 01:58 · 34e45ba';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
