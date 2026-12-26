@@ -433,6 +433,14 @@ nav button.livenow.flash{animation:liveFlash 1.5s ease-in-out infinite}
 #gatePin{text-align:center;font-size:calc(24px * var(--fs));letter-spacing:9px;padding:11px 8px;
   font-family:ui-monospace,'Cascadia Mono',Consolas,monospace}
 #gatePin.err{border-color:var(--bad)}
+#gateCloudW{margin-top:14px;text-align:center}
+#gateCloud{display:grid;gap:8px;margin-top:10px;max-width:320px;margin-left:auto;margin-right:auto}
+#gateCloud[hidden]{display:none}
+#gateCloud input{font-size:16px;padding:10px 12px}
+#gateCloud .gcBtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+#gcMsg{min-height:1.2em}
+#cloudBody .cl-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+#cloudBody input,#cloudBody select{padding:7px 9px}
 #gatePinW{position:relative}
 #gatePinW #gatePin{width:100%;box-sizing:border-box;padding-left:40px;padding-right:40px}
 #gatePin::-ms-reveal,#gatePin::-ms-clear{display:none}
@@ -2783,6 +2791,20 @@ tspan.gstar{fill:var(--gold)}
       <button class="btn accent" id="gateJoinGo">Join the league</button>
     </div>
     <div id="gateMsg"></div>
+    <!-- Signing in with an email (Supabase), being tried on the Cloudflare
+         address only: hidden everywhere else, so the tablets on the old
+         address see exactly what they always did. -->
+    <div id="gateCloudW" hidden>
+      <button class="btn sm" id="gateEmail" type="button">Sign in with email</button>
+      <div id="gateCloud" hidden>
+        <input id="gcEmail" type="email" autocomplete="username" placeholder="Email" autocapitalize="off" spellcheck="false">
+        <input id="gcPass" type="password" autocomplete="current-password" placeholder="Password">
+        <div class="gcBtns"><button class="btn accent" id="gcIn" type="button">Sign in</button>
+          <button class="btn sm" id="gcUp" type="button">Create account</button>
+          <button class="btn sm" id="gcForgot" type="button">Forgot password</button></div>
+        <div id="gcMsg" class="small"></div>
+      </div>
+    </div>
     <!-- Two ways out of whichever screen is up. The second only appears on
          a copy with nobody on it at all, because starting a competition
          from nothing is the one thing that cannot be undone by signing in
@@ -3411,6 +3433,11 @@ tspan.gstar{fill:var(--gold)}
         <span class="small muted">Makes the shared copy exactly what is on this machine — for when the
           others have drifted and this is the one that is right.</span>
       </div>
+    </div>
+
+    <div class="card" id="cardCloud" hidden>
+      <h3>Cloud (test)</h3>
+      <div id="cloudBody"></div>
     </div>
 
     <div class="card" id="cardTablets">
@@ -25115,11 +25142,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "23 Dec 01:58 · 34e45ba". Nothing
+   the answer, and BUILD came out as the literal "26 Dec 02:42 · abb451b". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '23 Dec 01:58 · 34e45ba';
+const BUILD_RAW = '26 Dec 02:42 · abb451b';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25355,6 +25382,7 @@ let gateSetup = false;                  // the owner is being chosen: the ONE sc
 let gateWant = null;                    // 'join' | 'pin' | 'new' — the screen that was asked for
 function showGate() {
   role = null; me = null;
+  cloudGateInit();
   /* A PIN IS A SIGN-IN, NEVER A SIGN-UP.
      An unused copy used to turn the first PIN typed into it into the owner
      of the machine — so a referee arriving at a tablet, typing the PIN they
@@ -25628,6 +25656,244 @@ function makeLeague(o) {
   paintLeagueBar(); buildNav(); go('dash'); liveTicker();
   toast(leagueName(l) + ' created — add its teams and draw.', 'ok');
 }
+/* ── THE CLOUD (Supabase), first step ──
+   An account per email, checked by Supabase, in place of a PIN typed into a
+   machine that may know nobody. Tried on the Cloudflare address only
+   (cloudOn), so the tablets on the old address see nothing new; PINs are
+   untouched and keep working beside it. No library: Supabase is two plain
+   web addresses (auth and rest), and the app stays one file.
+   What is the server's to decide stays the server's: who is the owner or a
+   co-owner (app_roles), who is on which competition (members), and whether
+   a write is allowed at all (the row-level rules). This file only asks.
+   A competition goes up and comes down WITHOUT its publish settings: those
+   carry the live page's key and the sharing switch, and a test copy brought
+   down with them would join the live competition (golden rule 7). */
+const CLOUD = { url: 'https://rtoxfsqaiseezjxyozen.supabase.co', key: 'sb_publishable_dnCXCXVbF_OjDNCyntopLw_8k2FHWd3' };
+const CLOUD_SES = 'futsal.cloud';
+function cloudOn() {
+  try {
+    if (/[?&]cloud=1\b/.test(location.search)) sessionStorage.setItem('futsal.cloudOn', '1');
+    return /\.workers\.dev$/.test(location.hostname) || sessionStorage.getItem('futsal.cloudOn') === '1';
+  } catch (e) { return false; }
+}
+let cloudSes = null;
+try { cloudSes = JSON.parse(localStorage.getItem(CLOUD_SES) || 'null'); } catch (e) {}
+const cloudKeep = x => { cloudSes = x; try { x ? localStorage.setItem(CLOUD_SES, JSON.stringify(x)) : localStorage.removeItem(CLOUD_SES); } catch (e) {} };
+const cloudSesOf = j => ({ at: j.access_token, rt: j.refresh_token, exp: Date.now() + (+j.expires_in || 3600) * 1000,
+  email: String((j.user && j.user.email) || '').toLowerCase() });
+// Supabase's own words for the common refusals, said the way people say them
+const cloudWords = m => /invalid login/i.test(m) ? 'That email and password do not match an account.'
+  : /not confirmed/i.test(m) ? 'Confirm your email first — the link is in the email Supabase sent.'
+  : /already registered/i.test(m) ? 'There is already an account for that email — sign in, or use Forgot password.'
+  : /password should be/i.test(m) ? 'The password needs at least 6 characters.'
+  : /failed to fetch|networkerror/i.test(m) ? 'No connection — email sign-in needs the internet. Your PIN still works offline.'
+  : m;
+async function cloudAuth(path, body, token, method) {
+  const h = { apikey: CLOUD.key, 'Content-Type': 'application/json' };
+  if (token) h.Authorization = 'Bearer ' + token;
+  const r = await fetch(CLOUD.url + '/auth/v1/' + path, { method: method || 'POST', headers: h, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(cloudWords(j.msg || j.error_description || j.message || j.error || ('Error ' + r.status)));
+  return j;
+}
+async function cloudToken() {
+  if (!cloudSes) return null;
+  if (Date.now() < cloudSes.exp - 60000) return cloudSes.at;
+  try { cloudKeep(Object.assign(cloudSesOf(await cloudAuth('token?grant_type=refresh_token', { refresh_token: cloudSes.rt })), { email: cloudSes.email })); return cloudSes.at; }
+  catch (e) { if (!/connection/i.test(e.message)) cloudKeep(null); return null; }
+}
+async function cloudApi(path, opt) {
+  opt = opt || {};
+  const t = await cloudToken();
+  if (!t) throw new Error('Sign in with your email first.');
+  const r = await fetch(CLOUD.url + '/rest/v1/' + path, { method: opt.method || 'GET',
+    headers: Object.assign({ apikey: CLOUD.key, Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, opt.headers || {}),
+    body: opt.body === undefined ? undefined : JSON.stringify(opt.body) });
+  const txt = await r.text(); let j = null;
+  try { j = txt ? JSON.parse(txt) : null; } catch (e) {}
+  if (!r.ok) throw new Error(/row-level security/i.test((j && j.message) || '') ? 'Your account is not allowed to do that.' : cloudWords((j && (j.message || j.hint)) || ('Error ' + r.status)));
+  return j;
+}
+const cloudQ = v => encodeURIComponent(v);
+async function cloudWho() {
+  const e = cloudSes && cloudSes.email;
+  const [r, m] = await Promise.all([cloudApi('app_roles?select=role&email=eq.' + cloudQ(e)), cloudApi('members?select=league_id,role&email=eq.' + cloudQ(e))]);
+  return { role: r && r[0] ? r[0].role : null, on: m || [] };
+}
+const cloudRoleWord = r => r === 'owner' ? 'owner' : r === 'coowner' ? 'co-owner' : r === 'manager' ? 'manager' : r === 'referee' ? 'referee' : 'no role yet';
+
+/* Signing in at the gate. The owner (or a co-owner) whose email the server
+   names is let in as the owner record this machine already has — a PIN made
+   by hand, the old way. A machine with nobody on it is NOT given an owner by
+   an email any more than by a PIN (golden rule 5): it is told to set one up
+   and bring its competitions down. Managers and referees by email come next;
+   until then their PIN is how they sign in. */
+const gcMsg = (t, bad) => { const m = $('gcMsg'); if (m) { m.textContent = t; m.style.color = bad ? 'var(--bad)' : ''; } };
+async function gateCloudIn() {
+  const email = $('gcEmail').value.trim().toLowerCase(), pass = $('gcPass').value;
+  if (!email || !pass) return gcMsg('Type your email and password.', true);
+  gcMsg('Signing in…');
+  try {
+    cloudKeep(cloudSesOf(await cloudAuth('token?grant_type=password', { email, password: pass })));
+    $('gcPass').value = '';
+    const w = await cloudWho();
+    if (w.role === 'owner' || w.role === 'coowner') {
+      const st = ROOT.staff || [];
+      const p = w.role === 'owner' ? st.find(x => x.owner) : st.find(x => x.co && String(x.email || '').toLowerCase() === email);
+      if (p) { gcMsg(''); unlock(p); return; }
+      return gcMsg('Signed in as ' + email + ' (' + cloudRoleWord(w.role) + '). This device has no ' + (w.role === 'owner' ? 'owner' : 'co-owner') +
+        ' set up yet — set one up with a PIN, then bring your competitions down in Setup → Access & data → Cloud.');
+    }
+    gcMsg('Signed in as ' + email + (w.on.length ? ' — you are on ' + w.on.length + ' competition' + (w.on.length > 1 ? 's' : '') + ' in the cloud.' : '.') +
+      ' Signing managers and referees in by email is the next step; for now use your PIN.');
+  } catch (e) { gcMsg(e.message, true); }
+}
+async function gateCloudUp() {
+  const email = $('gcEmail').value.trim().toLowerCase(), pass = $('gcPass').value;
+  if (!email || !pass) return gcMsg('Type the email and a password (6 characters or more) for the new account.', true);
+  gcMsg('Creating the account…');
+  try {
+    const j = await cloudAuth('signup', { email, password: pass });
+    $('gcPass').value = '';
+    if (j.access_token) { cloudKeep(cloudSesOf(j)); return gateCloudIn(); }
+    gcMsg('Account made. Open the email from Supabase and press its link, then sign in here.');
+  } catch (e) { gcMsg(e.message, true); }
+}
+async function gateCloudForgot() {
+  const email = $('gcEmail').value.trim().toLowerCase();
+  if (!email) return gcMsg('Type your email first.', true);
+  try { await cloudAuth('recover', { email }); gcMsg('If there is an account for ' + email + ', an email is on its way with a link to choose a new password.'); }
+  catch (e) { gcMsg(e.message, true); }
+}
+/* The links in Supabase's emails come back to this address with the account
+   in the part after #: a confirmed email signs straight in, a reset asks for
+   the new password. The # is wiped either way, so a reload does not repeat it. */
+function cloudLanding() {
+  const h = location.hash || '';
+  if (!/access_token=/.test(h)) return;
+  const q = {}; h.slice(1).split('&').forEach(kv => { const i = kv.indexOf('='); if (i > 0) q[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1)); });
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+  const ses = { at: q.access_token, rt: q.refresh_token, exp: Date.now() + (+q.expires_in || 3600) * 1000, email: '' };
+  cloudAuth('user', null, ses.at, 'GET').then(u => {
+    ses.email = String(u.email || '').toLowerCase(); cloudKeep(ses);
+    if (q.type === 'recovery') {
+      const np = prompt('Choose a new password for ' + ses.email + ' (6 characters or more):');
+      if (!np) return;
+      return cloudAuth('user', { password: np }, ses.at, 'PUT').then(() => toast('Password changed — sign in with it from now on.', 'ok'));
+    }
+    toast('Email confirmed for ' + ses.email + '.', 'ok');
+  }).catch(e => toast(e.message, 'bad'));
+}
+
+/* Setup → Access & data → Cloud (test): who you are to the server, and the
+   open competition going up, coming down and who is on it. */
+let cloudList = null;
+async function paintCloud() {
+  const card = $('cardCloud'), b = $('cloudBody');
+  if (!card) return;
+  card.hidden = !(cloudOn() && me);
+  if (card.hidden) return;
+  if (!cloudSes) {
+    b.innerHTML = '<div class="note" style="margin:0 0 10px">Sign in with the email your account uses. This is the test copy in the cloud — your leagues here are not touched by it.</div>' +
+      '<div class="cl-row"><input id="clEmail" type="email" placeholder="Email" autocapitalize="off"><input id="clPass" type="password" placeholder="Password">' +
+      '<button class="btn accent sm" id="clIn">Sign in</button></div><div class="small" id="clMsg"></div>';
+    $('clIn').onclick = async () => {
+      try { cloudKeep(cloudSesOf(await cloudAuth('token?grant_type=password', { email: $('clEmail').value.trim().toLowerCase(), password: $('clPass').value }))); paintCloud(); }
+      catch (e) { $('clMsg').textContent = e.message; }
+    };
+    return;
+  }
+  b.innerHTML = '<div class="small muted">Asking the cloud…</div>';
+  let w;
+  try { w = await cloudWho(); } catch (e) {
+    b.innerHTML = '<div class="small">' + esc(e.message) + '</div><div class="cl-row"><button class="btn sm" id="clOut">Sign out of email</button></div>';
+    $('clOut').onclick = () => { cloudKeep(null); paintCloud(); }; return;
+  }
+  const boss = w.role === 'owner' || w.role === 'coowner';
+  const lg = activeLeague(), mineHere = (w.on.find(x => x.league_id === lg.id) || {}).role;
+  const canMembers = boss || mineHere === 'manager';
+  let rows = [], members = [];
+  try { rows = await cloudApi('leagues?select=id,name,format,updated_at,updated_by&order=updated_at.desc'); } catch (e) {}
+  cloudList = rows;
+  const up = rows.find(r => r.id === lg.id);
+  try { if (up) members = await cloudApi('members?select=email,role&league_id=eq.' + cloudQ(lg.id) + '&order=email'); } catch (e) {}
+  const when = t => t ? new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+  b.innerHTML =
+    '<div class="cl-row"><span>Signed in as <b>' + esc(cloudSes.email) + '</b></span><span class="pill acc">' + esc(cloudRoleWord(w.role || mineHere)) + '</span>' +
+      '<span class="spacer"></span><button class="btn sm" id="clOut">Sign out of email</button></div>' +
+    '<h4 style="margin:14px 0 4px">' + esc(leagueName(lg)) + '</h4>' +
+    '<div class="small muted">' + (up ? 'In the cloud — last saved ' + esc(when(up.updated_at)) + (up.updated_by ? ' by ' + esc(up.updated_by) : '') : 'Not in the cloud yet.') + '</div>' +
+    (boss || (up && mineHere) ? '<div class="cl-row"><button class="btn sm accent" id="clUp">' + (up ? 'Save this competition to the cloud' : 'Upload this competition') + '</button>' +
+      '<span class="small muted">Its live page settings stay on this device.</span></div>' : '') +
+    (up && canMembers ? '<h4 style="margin:14px 0 4px">Who can open it, by email</h4>' +
+      (members.length ? '<table class="small"><tr><th>Email</th><th>Role</th><th></th></tr>' + members.map(m => '<tr><td>' + esc(m.email) + '</td><td>' + esc(cloudRoleWord(m.role)) +
+        '</td><td>' + (boss || m.role === 'referee' ? '<button class="btn sm bad" data-clrm="' + esc(m.email) + '">×</button>' : '') + '</td></tr>').join('') + '</table>'
+        : '<div class="small muted">Nobody yet but the owner' + (w.role === 'coowner' ? ' and co-owners' : '') + '.</div>') +
+      '<div class="cl-row"><input id="clAddE" type="email" placeholder="their@email.com" autocapitalize="off"><select id="clAddR">' +
+        (boss ? '<option value="manager">Manager</option>' : '') + '<option value="referee">Referee</option></select>' +
+        '<button class="btn sm" id="clAdd">Add</button></div>' : '') +
+    '<h4 style="margin:14px 0 4px">Competitions in the cloud you can open</h4>' +
+    (rows.length ? '<table class="small"><tr><th>Competition</th><th>Saved</th><th></th></tr>' + rows.map(r => '<tr><td>' + esc(r.name || r.id) + '</td><td>' + esc(when(r.updated_at)) +
+      '</td><td>' + (r.id === lg.id ? '<span class="pill">open here</span>' : '<button class="btn sm" data-cldown="' + esc(r.id) + '">Bring down</button>') + '</td></tr>').join('') + '</table>'
+      : '<div class="small muted">None yet.</div>') +
+    '<div class="small" id="clMsg" style="margin-top:8px"></div>';
+  const msg = t => { $('clMsg').textContent = t; };
+  $('clOut').onclick = () => { cloudKeep(null); paintCloud(); };
+  if ($('clUp')) $('clUp').onclick = () => cloudUpload().then(() => paintCloud()).catch(e => msg(e.message));
+  if ($('clAdd')) $('clAdd').onclick = async () => {
+    const e = $('clAddE').value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return msg('That does not look like an email address.');
+    try { await cloudApi('members', { method: 'POST', body: { league_id: lg.id, email: e, role: $('clAddR').value, added_by: cloudSes.email }, headers: { Prefer: 'return=minimal' } }); paintCloud(); }
+    catch (err) { msg(/duplicate/i.test(err.message) ? e + ' is already on it.' : err.message); }
+  };
+  b.querySelectorAll('[data-clrm]').forEach(x => x.onclick = async () => {
+    if (!ask('Take ' + x.dataset.clrm + ' off ' + leagueName(lg) + ' in the cloud?')) return;
+    try { await cloudApi('members?league_id=eq.' + cloudQ(lg.id) + '&email=eq.' + cloudQ(x.dataset.clrm), { method: 'DELETE' }); paintCloud(); } catch (err) { msg(err.message); }
+  });
+  b.querySelectorAll('[data-cldown]').forEach(x => x.onclick = () => cloudDown(x.dataset.cldown).catch(err => msg(err.message)));
+}
+// the competition as it goes up: everything but its live page settings
+function cloudPack(l) {
+  const d = JSON.parse(JSON.stringify(l));
+  delete d.publish;
+  return d;
+}
+async function cloudUpload() {
+  const l = activeLeague(), body = { name: leagueName(l), format: (l.season && l.season.format) || null, data: cloudPack(l) };
+  // update first: a manager may save a competition but not create one, and an upsert asks for both
+  const done = await cloudApi('leagues?id=eq.' + cloudQ(l.id), { method: 'PATCH', body, headers: { Prefer: 'return=representation' } });
+  if (!done || !done.length) await cloudApi('leagues', { method: 'POST', body: Object.assign({ id: l.id }, body), headers: { Prefer: 'return=minimal' } });
+  toast(leagueName(l) + ' is saved in the cloud.', 'ok');
+}
+async function cloudDown(id) {
+  const r = await cloudApi('leagues?select=id,name,data&id=eq.' + cloudQ(id));
+  if (!r || !r[0]) throw new Error('That competition is not in the cloud any more.');
+  const d = r[0].data || {};
+  delete d.publish;                          // never joins a live competition by coming down
+  d.id = id;
+  const here = leagueById(id);
+  if (here && !ask('Replace ' + leagueName(here) + ' on this device with the copy in the cloud?')) return;
+  if (!brace('bringing ' + (r[0].name || 'a competition') + ' down from the cloud')) return;
+  const keepPub = here && here.publish;
+  const leagues = ROOT.leagues.filter(l => l.id !== id).concat([d]);
+  ROOT = rootFrom(Object.assign({}, ROOT, { leagues }));
+  if (keepPub) leagueById(id).publish = keepPub;     // this device's own live page settings stay as they were
+  ROOT.active = id; bindDB();
+  role = roleIn(activeLeague());
+  save(); render(); paintLeagueBar(); buildNav(); liveTicker();
+  toast((r[0].name || 'The competition') + ' came down from the cloud.', 'ok');
+}
+function cloudGateInit() {
+  const w = $('gateCloudW');
+  if (!w) return;
+  w.hidden = !cloudOn();
+  $('gateEmail').onclick = () => { $('gateCloud').hidden = !$('gateCloud').hidden; if (!$('gateCloud').hidden) $('gcEmail').focus(); };
+  $('gcIn').onclick = gateCloudIn;
+  $('gcUp').onclick = gateCloudUp;
+  $('gcForgot').onclick = gateCloudForgot;
+  $('gcPass').onkeydown = e => { if (e.key === 'Enter') gateCloudIn(); };
+  if (!cloudGateInit.done) { cloudGateInit.done = true; cloudLanding(); }
+}
 function lock() {
   try { sessionStorage.removeItem(ROLE_KEY); } catch (e) {}
   gateWant = null;                          // locking asks for a PIN, not for a code
@@ -25721,6 +25987,7 @@ $('btnLock').onclick = lock;
    company. */
 function paintAccess() {
   const own = isOwner();
+  paintCloud();
   $('cardLeagues').hidden = !own;
   $('cardReset').hidden = !own;
   // every competition in one file, with every PIN in it: the owner's alone
