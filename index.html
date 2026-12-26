@@ -2799,6 +2799,7 @@ tspan.gstar{fill:var(--gold)}
          address only: hidden everywhere else, so the tablets on the old
          address see exactly what they always did. -->
     <div id="gateCloudW" hidden>
+      <button class="btn accent" id="gateCont" type="button" hidden></button>
       <button class="btn gbtn" id="gateGoogle" type="button"><span class="gicon"></span>Continue with Google</button>
       <button class="btn sm" id="gateEmail" type="button">Sign in or create an account with email</button>
       <div id="gateCloud" hidden>
@@ -22886,7 +22887,7 @@ function staffDoc() {
      who had no PIN, until the owner's own machine put it back: two machines
      undoing each other, and every new tablet joining in between finding no
      owner on the league at all. */
-  const out = (ROOT.staff || []).filter(s => s && !s.owner && rolesOf(s)[lg] && s.id !== boss)
+  const out = (ROOT.staff || []).filter(s => s && !s.owner && !s.cloud && rolesOf(s)[lg] && s.id !== boss)
     .map(s => ({ id: s.id, name: s.name || '', nameAt: +s.nameAt || 0,
       pin: String(s.pin || ''), pinAt: +s.pinAt || 0, role: rolesOf(s)[lg],
       ...(s.coAt ? { co: s.co ? 1 : 0, coAt: +s.coAt } : {}),
@@ -25147,11 +25148,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "26 Dec 04:07 · fa6bd26". Nothing
+   the answer, and BUILD came out as the literal "26 Dec 04:16 · 06c64f2". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '26 Dec 04:07 · fa6bd26';
+const BUILD_RAW = '26 Dec 04:16 · 06c64f2';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25695,10 +25696,11 @@ const cloudWords = m => /invalid login/i.test(m) ? 'That email and password do n
   : /password should be/i.test(m) ? 'The password needs at least 6 characters.'
   : /failed to fetch|networkerror/i.test(m) ? 'No connection — email sign-in needs the internet. Your PIN still works offline.'
   : m;
+const cloudFetch = (u, o) => fetch(u, o).catch(e => { throw new Error(cloudWords('failed to fetch')); });
 async function cloudAuth(path, body, token, method) {
   const h = { apikey: CLOUD.key, 'Content-Type': 'application/json' };
   if (token) h.Authorization = 'Bearer ' + token;
-  const r = await fetch(CLOUD.url + '/auth/v1/' + path, { method: method || 'POST', headers: h, body: body ? JSON.stringify(body) : undefined });
+  const r = await cloudFetch(CLOUD.url + '/auth/v1/' + path, { method: method || 'POST', headers: h, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(cloudWords(j.msg || j.error_description || j.message || j.error || ('Error ' + r.status)));
   return j;
@@ -25713,7 +25715,7 @@ async function cloudApi(path, opt) {
   opt = opt || {};
   const t = await cloudToken();
   if (!t) throw new Error('Sign in with your email first.');
-  const r = await fetch(CLOUD.url + '/rest/v1/' + path, { method: opt.method || 'GET',
+  const r = await cloudFetch(CLOUD.url + '/rest/v1/' + path, { method: opt.method || 'GET',
     headers: Object.assign({ apikey: CLOUD.key, Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, opt.headers || {}),
     body: opt.body === undefined ? undefined : JSON.stringify(opt.body) });
   const txt = await r.text(); let j = null;
@@ -25757,9 +25759,73 @@ async function cloudAfterIn() {
       return gcMsg('Signed in as ' + email + ' (' + cloudRoleWord(w.role) + '). This device has no ' + (w.role === 'owner' ? 'owner' : 'co-owner') +
         ' set up yet — set one up with a PIN, then bring your competitions down in Setup → Access & data → Cloud.');
     }
-    gcMsg('Signed in as ' + email + (w.on.length ? ' — you are on ' + w.on.length + ' competition' + (w.on.length > 1 ? 's' : '') + ' in the cloud.' : '.') +
-      ' Signing managers and referees in by email is the next step; for now use your PIN.');
+    if (!w.on.length) return gcMsg('Signed in as ' + email + ', but you are not on any competition yet — ask the organiser to add this email.');
+    gcMsg('Signed in as ' + email + ' — getting your competitions…');
+    await cloudMember(email, w.on);
   } catch (e) { gcMsg(e.message, true); }
+}
+/* A MANAGER OR REFEREE BY EMAIL. The server has said which competitions this
+   email is on (members) and as what; that is the whole of their access, and
+   it is applied as it stands every time they sign in, so a competition they
+   were taken off goes from their list here too. Any of those competitions
+   this device does not hold yet comes down (after brace(), without its live
+   page settings); one it already holds is left exactly as it is, because it
+   may carry work not saved anywhere else yet.
+   The person is a record of their own on this device, marked `cloud`, with no
+   PIN: they sign in by email, never by a PIN nobody gave them, and they are
+   not sent to the tablets sharing by PIN (staffDoc leaves them out), where a
+   record nobody can sign in as would only be clutter. Their id comes from the
+   email, so signing in again finds the same record. */
+async function cloudMember(email, on) {
+  const want = on.filter(m => !leagueById(m.league_id)).map(m => m.league_id);
+  if (want.length) {
+    const rows = await cloudApi('leagues?select=id,name,data&id=in.(' + want.map(cloudQ).join(',') + ')');
+    if (rows && rows.length) {
+      if (!brace('bringing competitions down from the cloud')) return;
+      const add = rows.map(r => { const d = r.data || {}; delete d.publish; d.id = r.id; return d; });
+      const keep = ROOT.active;
+      ROOT = rootFrom(Object.assign({}, ROOT, { leagues: ROOT.leagues.concat(add) }));
+      ROOT.active = leagueById(keep) ? keep : ROOT.leagues[0].id;
+      bindDB();
+    }
+  }
+  const id = 'cl_' + hashStr(email);
+  ROOT.staff = ROOT.staff || [];
+  let p = ROOT.staff.find(x => x.id === id || (x.cloud && String(x.email || '').toLowerCase() === email));
+  if (!p) { p = { id, name: email.split('@')[0], email, cloud: true, owner: false, roles: {} }; ROOT.staff.push(p); }
+  p.email = email; p.cloud = true;
+  p.roles = {};
+  on.forEach(m => { if (leagueById(m.league_id)) p.roles[m.league_id] = m.role === 'manager' ? 'manager' : 'ref'; });
+  save();
+  if (!Object.keys(p.roles).length) return gcMsg('Signed in as ' + email + ', but the competitions you are on have not been uploaded to the cloud yet — ask the organiser to upload them.', true);
+  if (!myLeaguesFor(p).some(l => l.id === ROOT.active)) { ROOT.active = myLeaguesFor(p)[0].id; bindDB(); }
+  gcMsg('');
+  unlock(p);
+}
+/* The same person on match night with no internet. Signing in by email needs
+   the server, but a device they have already signed in on keeps the session
+   (futsal.cloud) and their record, so the gate offers "Continue as …": it
+   checks with the server when it can, and when there is no connection it
+   lets them in on what the server last said. Sign out of email (Setup →
+   Access & data → Cloud) and the button goes. */
+function cloudContinue() {
+  const b = $('gateCont');
+  if (!b) return;
+  const email = cloudSes && cloudSes.email;
+  const p = email && (ROOT.staff || []).find(x => x.cloud && String(x.email || '').toLowerCase() === email);
+  b.hidden = !(cloudOn() && p);
+  if (b.hidden) return;
+  b.textContent = 'Continue as ' + email;
+  b.onclick = async () => {
+    gcMsg('Checking…');
+    let w = null;
+    try { w = await cloudWho(); } catch (e) {
+      if (!/connection/i.test(e.message)) { b.hidden = true; return gcMsg(e.message + ' Sign in again.', true); }
+    }
+    if (w) { try { return await cloudAfterIn(); } catch (e) { return gcMsg(e.message, true); } }
+    if (!myLeaguesFor(p).length) return gcMsg('No connection, and nothing on this device for ' + email + ' yet.', true);
+    gcMsg(''); unlock(p);                     // offline: what the server last said stands
+  };
 }
 /* Continue with Google. Supabase does the Google part and sends the person
    back to this very address with the account after the # (cloudLanding).
@@ -25923,6 +25989,7 @@ function cloudGateInit() {
   if (!w) return;
   w.hidden = !cloudOn();
   $('gateGoogle').onclick = () => cloudGoogle();
+  cloudContinue();
   $('gateEmail').onclick = () => { $('gateCloud').hidden = !$('gateCloud').hidden; if (!$('gateCloud').hidden) $('gcEmail').focus(); };
   $('gcIn').onclick = gateCloudIn;
   $('gcUp').onclick = gateCloudUp;
