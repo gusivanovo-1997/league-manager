@@ -433,7 +433,11 @@ nav button.livenow.flash{animation:liveFlash 1.5s ease-in-out infinite}
 #gatePin{text-align:center;font-size:calc(24px * var(--fs));letter-spacing:9px;padding:11px 8px;
   font-family:ui-monospace,'Cascadia Mono',Consolas,monospace}
 #gatePin.err{border-color:var(--bad)}
-#gateCloudW{margin-top:14px;text-align:center}
+#gateCloudW{margin-top:14px;text-align:center;display:grid;gap:8px;justify-items:center}
+#gateCloudW[hidden]{display:none}
+.btn.gbtn{background:#fff!important;color:#1f1f1f!important;border:1px solid #dadce0!important;box-shadow:none!important;text-shadow:none!important;font-weight:600;display:inline-flex;align-items:center;gap:10px;padding:9px 16px}
+.btn.gbtn:hover{background:#f1f3f4!important}
+.gicon{width:18px;height:18px;flex:0 0 18px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%23FFC107' d='M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z'/%3E%3Cpath fill='%23FF3D00' d='m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z'/%3E%3Cpath fill='%234CAF50' d='M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z'/%3E%3Cpath fill='%231976D2' d='M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z'/%3E%3C/svg%3E") center/contain no-repeat}
 #gateCloud{display:grid;gap:8px;margin-top:10px;max-width:320px;margin-left:auto;margin-right:auto}
 #gateCloud[hidden]{display:none}
 #gateCloud input{font-size:16px;padding:10px 12px}
@@ -2795,7 +2799,8 @@ tspan.gstar{fill:var(--gold)}
          address only: hidden everywhere else, so the tablets on the old
          address see exactly what they always did. -->
     <div id="gateCloudW" hidden>
-      <button class="btn sm" id="gateEmail" type="button">Sign in with email</button>
+      <button class="btn gbtn" id="gateGoogle" type="button"><span class="gicon"></span>Continue with Google</button>
+      <button class="btn sm" id="gateEmail" type="button">Sign in or create an account with email</button>
       <div id="gateCloud" hidden>
         <input id="gcEmail" type="email" autocomplete="username" placeholder="Email" autocapitalize="off" spellcheck="false">
         <input id="gcPass" type="password" autocomplete="current-password" placeholder="Password">
@@ -25142,11 +25147,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "26 Dec 02:42 · abb451b". Nothing
+   the answer, and BUILD came out as the literal "26 Dec 03:03 · da26e59". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '26 Dec 02:42 · abb451b';
+const BUILD_RAW = '26 Dec 03:03 · da26e59';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25676,6 +25681,8 @@ function cloudOn() {
     return /\.workers\.dev$/.test(location.hostname) || sessionStorage.getItem('futsal.cloudOn') === '1';
   } catch (e) { return false; }
 }
+// where Supabase's links and Google send the person back to: this address (it must be on Supabase's list of redirect URLs)
+const cloudBack = () => location.origin + location.pathname;
 let cloudSes = null;
 try { cloudSes = JSON.parse(localStorage.getItem(CLOUD_SES) || 'null'); } catch (e) {}
 const cloudKeep = x => { cloudSes = x; try { x ? localStorage.setItem(CLOUD_SES, JSON.stringify(x)) : localStorage.removeItem(CLOUD_SES); } catch (e) {} };
@@ -25736,6 +25743,12 @@ async function gateCloudIn() {
   try {
     cloudKeep(cloudSesOf(await cloudAuth('token?grant_type=password', { email, password: pass })));
     $('gcPass').value = '';
+    await cloudAfterIn();
+  } catch (e) { gcMsg(e.message, true); }
+}
+async function cloudAfterIn() {
+  const email = cloudSes.email;
+  try {
     const w = await cloudWho();
     if (w.role === 'owner' || w.role === 'coowner') {
       const st = ROOT.staff || [];
@@ -25748,12 +25761,27 @@ async function gateCloudIn() {
       ' Signing managers and referees in by email is the next step; for now use your PIN.');
   } catch (e) { gcMsg(e.message, true); }
 }
+/* Continue with Google. Supabase does the Google part and sends the person
+   back to this very address with the account after the # (cloudLanding).
+   Asked first whether Google is switched on in Supabase at all: if it is
+   not, Supabase answers the hand-over with a bare error page, which tells
+   a person nothing. A Google account is a sign-in, never a sign-up for the
+   machine, exactly as an email is (golden rule 5). */
+async function cloudGoogle(msg) {
+  msg = msg || gcMsg;
+  try {
+    const r = await fetch(CLOUD.url + '/auth/v1/settings', { headers: { apikey: CLOUD.key } });
+    const j = await r.json();
+    if (!(j.external && j.external.google)) return msg('Google sign-in is not switched on yet — use email for now.', true);
+  } catch (e) { return msg(cloudWords(e.message), true); }
+  location.href = CLOUD.url + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(cloudBack());
+}
 async function gateCloudUp() {
   const email = $('gcEmail').value.trim().toLowerCase(), pass = $('gcPass').value;
   if (!email || !pass) return gcMsg('Type the email and a password (6 characters or more) for the new account.', true);
   gcMsg('Creating the account…');
   try {
-    const j = await cloudAuth('signup', { email, password: pass });
+    const j = await cloudAuth('signup?redirect_to=' + encodeURIComponent(cloudBack()), { email, password: pass });
     $('gcPass').value = '';
     if (j.access_token) { cloudKeep(cloudSesOf(j)); return gateCloudIn(); }
     gcMsg('Account made. Open the email from Supabase and press its link, then sign in here.');
@@ -25762,7 +25790,7 @@ async function gateCloudUp() {
 async function gateCloudForgot() {
   const email = $('gcEmail').value.trim().toLowerCase();
   if (!email) return gcMsg('Type your email first.', true);
-  try { await cloudAuth('recover', { email }); gcMsg('If there is an account for ' + email + ', an email is on its way with a link to choose a new password.'); }
+  try { await cloudAuth('recover?redirect_to=' + encodeURIComponent(cloudBack()), { email }); gcMsg('If there is an account for ' + email + ', an email is on its way with a link to choose a new password.'); }
   catch (e) { gcMsg(e.message, true); }
 }
 /* The links in Supabase's emails come back to this address with the account
@@ -25770,9 +25798,10 @@ async function gateCloudForgot() {
    the new password. The # is wiped either way, so a reload does not repeat it. */
 function cloudLanding() {
   const h = location.hash || '';
-  if (!/access_token=/.test(h)) return;
+  if (!/access_token=|error_description=/.test(h)) return;
   const q = {}; h.slice(1).split('&').forEach(kv => { const i = kv.indexOf('='); if (i > 0) q[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1)); });
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+  if (!q.access_token) { setTimeout(() => toast('Sign-in did not go through: ' + (q.error_description || q.error || 'unknown reason').replace(/\+/g, ' '), 'bad'), 300); return; }
   const ses = { at: q.access_token, rt: q.refresh_token, exp: Date.now() + (+q.expires_in || 3600) * 1000, email: '' };
   cloudAuth('user', null, ses.at, 'GET').then(u => {
     ses.email = String(u.email || '').toLowerCase(); cloudKeep(ses);
@@ -25781,7 +25810,11 @@ function cloudLanding() {
       if (!np) return;
       return cloudAuth('user', { password: np }, ses.at, 'PUT').then(() => toast('Password changed — sign in with it from now on.', 'ok'));
     }
-    toast('Email confirmed for ' + ses.email + '.', 'ok');
+    // back from Google or a confirmation link: on the gate, sign in as the server says; signed in already, just say so
+    if (!me && $('gateCloudW') && !$('gateCloudW').hidden) {
+      $('gateCloud').hidden = false; $('gcEmail').value = ses.email;
+      cloudAfterIn();
+    } else { toast('Signed in to the cloud as ' + ses.email + '.', 'ok'); paintCloud(); }
   }).catch(e => toast(e.message, 'bad'));
 }
 
@@ -25796,7 +25829,9 @@ async function paintCloud() {
   if (!cloudSes) {
     b.innerHTML = '<div class="note" style="margin:0 0 10px">Sign in with the email your account uses. This is the test copy in the cloud — your leagues here are not touched by it.</div>' +
       '<div class="cl-row"><input id="clEmail" type="email" placeholder="Email" autocapitalize="off"><input id="clPass" type="password" placeholder="Password">' +
-      '<button class="btn accent sm" id="clIn">Sign in</button></div><div class="small" id="clMsg"></div>';
+      '<button class="btn accent sm" id="clIn">Sign in</button></div>' +
+      '<div class="cl-row"><button class="btn gbtn sm" id="clGoogle"><span class="gicon"></span>Continue with Google</button></div><div class="small" id="clMsg"></div>';
+    $('clGoogle').onclick = () => cloudGoogle(t => { $('clMsg').textContent = t; });
     $('clIn').onclick = async () => {
       try { cloudKeep(cloudSesOf(await cloudAuth('token?grant_type=password', { email: $('clEmail').value.trim().toLowerCase(), password: $('clPass').value }))); paintCloud(); }
       catch (e) { $('clMsg').textContent = e.message; }
@@ -25887,6 +25922,7 @@ function cloudGateInit() {
   const w = $('gateCloudW');
   if (!w) return;
   w.hidden = !cloudOn();
+  $('gateGoogle').onclick = () => cloudGoogle();
   $('gateEmail').onclick = () => { $('gateCloud').hidden = !$('gateCloud').hidden; if (!$('gateCloud').hidden) $('gcEmail').focus(); };
   $('gcIn').onclick = gateCloudIn;
   $('gcUp').onclick = gateCloudUp;
@@ -26702,7 +26738,7 @@ $('sGo').onclick = function(){
   };
   into('draw', ['fxGenCard']);
   // sharing between tablets sits under the PINs, above the data (Gus)
-  into('access', ['cardStaff', 'cardTablets', 'cardAgree', 'cardData', 'cardReset']);
+  into('access', ['cardStaff', 'cardCloud', 'cardTablets', 'cardAgree', 'cardData', 'cardReset']);
 })();
 showGate();
 const backIn = recentRole();
