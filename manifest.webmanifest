@@ -28,5 +28,12 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "lang": "en",
+  "dir": "ltr",
+  "categories": [
+    "sports",
+    "productivity"
+  ],
+  "prefer_related_applications": false
 }

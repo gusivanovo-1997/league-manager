@@ -25149,11 +25149,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "26 Dec 04:54 · 8a7082d". Nothing
+   the answer, and BUILD came out as the literal "26 Dec 05:08 · d1bf2b4". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '26 Dec 04:54 · 8a7082d';
+const BUILD_RAW = '26 Dec 05:08 · d1bf2b4';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25175,6 +25175,10 @@ const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
    may ever get between the referee and the match. */
 const VER_EVERY = 10 * 60 * 1000;
 let verAt = 0, verSaid = '';
+/* The offline helper (sw.js, beside the page on the site): only where a
+   browser allows one — the site itself, never a file opened from a stick. */
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost'))
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 async function checkBuild(force) {
   try {
     if (BUILD === 'working copy') return;                 // not a published copy
@@ -25755,15 +25759,33 @@ async function cloudAfterIn() {
     const w = await cloudWho();
     if (w.role === 'owner' || w.role === 'coowner') {
       const st = ROOT.staff || [];
-      const p = w.role === 'owner' ? st.find(x => x.owner) : st.find(x => x.co && String(x.email || '').toLowerCase() === email);
-      if (p) { gcMsg(''); unlock(p); return; }
+      let p = w.role === 'owner' ? st.find(x => x.owner) : st.find(x => x.co && String(x.email || '').toLowerCase() === email);
+      /* A co-owner the owner named in the cloud (only the owner can write
+         app_roles) on a device that already has its owner: a record of their
+         own, made here, as the owner's tick would make it — co-owner, manager
+         of every competition on the device. Never on a device with nobody on
+         it: an email is not how a machine gets its first owner. */
+      if (!p && w.role === 'coowner' && st.some(x => x.owner && !x.cloud)) p = cloudCoOwner(email);
+      if (p) {
+        if (p.cloud && p.co) ROOT.leagues.forEach(l => { p.roles = p.roles || {}; p.roles[l.id] = 'manager'; });
+        save(); gcMsg(''); unlock(p); return;
+      }
       return gcMsg('Signed in as ' + email + ' (' + cloudRoleWord(w.role) + '). This device has no ' + (w.role === 'owner' ? 'owner' : 'co-owner') +
         ' set up yet — set one up with a PIN, then bring your competitions down in Setup → Access & data → Cloud.');
     }
+    // not (or no longer) an owner or co-owner in the cloud: no record here keeps the mark
+    (ROOT.staff || []).forEach(x => { if (x.cloud && x.co && String(x.email || '').toLowerCase() === email) { delete x.co; delete x.coAt; x.roles = {}; save(); } });
     if (!w.on.length) return gcMsg('Signed in as ' + email + ', but you are not on any competition yet — ask the organiser to add this email.');
     gcMsg('Signed in as ' + email + ' — getting your competitions…');
     await cloudMember(email, w.on);
   } catch (e) { gcMsg(e.message, true); }
+}
+function cloudCoOwner(email) {
+  const id = 'cl_' + hashStr(email), roles = {};
+  ROOT.leagues.forEach(l => roles[l.id] = 'manager');
+  const p = { id, name: email.split('@')[0], email, cloud: true, owner: false, co: true, coAt: Date.now(), roles };
+  ROOT.staff = (ROOT.staff || []).filter(x => x.id !== id).concat([p]);
+  return p;
 }
 /* A MANAGER OR REFEREE BY EMAIL. The server has said which competitions this
    email is on (members) and as what; that is the whole of their access, and
@@ -25801,6 +25823,7 @@ async function cloudMember(email, on) {
   let p = ROOT.staff.find(x => x.id === id || (x.cloud && String(x.email || '').toLowerCase() === email));
   if (!p) { p = { id, name: email.split('@')[0], email, cloud: true, owner: false, roles: {} }; ROOT.staff.push(p); }
   p.email = email; p.cloud = true;
+  delete p.co; delete p.coAt;               // the cloud no longer names them co-owner: they are what members says, no more
   p.roles = {};
   on.forEach(m => { if (leagueById(m.league_id)) p.roles[m.league_id] = m.role === 'manager' ? 'manager' : 'ref'; });
   save();
@@ -25925,6 +25948,8 @@ async function paintCloud() {
   cloudList = rows;
   const up = rows.find(r => r.id === lg.id);
   try { if (up) members = await cloudApi('members?select=email,role&league_id=eq.' + cloudQ(lg.id) + '&order=email'); } catch (e) {}
+  let bosses = [];
+  try { if (w.role === 'owner') bosses = await cloudApi('app_roles?select=email,role&order=role.desc,email') || []; } catch (e) {}
   const when = t => t ? new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
   b.innerHTML =
     '<div class="cl-row"><span>Signed in as <b>' + esc(cloudSes.email) + '</b></span><span class="pill acc">' + esc(cloudRoleWord(w.role || mineHere)) + '</span>' +
@@ -25941,6 +25966,11 @@ async function paintCloud() {
       '<div class="cl-row"><input id="clAddE" type="email" placeholder="their@email.com" autocapitalize="off"><select id="clAddR">' +
         (boss ? '<option value="manager">Manager</option>' : '') + '<option value="referee">Referee</option></select>' +
         '<button class="btn sm" id="clAdd">Add</button></div>' : '') +
+    (w.role === 'owner' ? '<h4 style="margin:14px 0 4px">Owner and co-owners, by email</h4>' +
+      '<div class="small muted">A co-owner can open and run every competition, as you can. They sign in with this email on a device you have set up.</div>' +
+      '<table class="small">' + bosses.map(x => '<tr><td>' + esc(x.email) + '</td><td>' + esc(cloudRoleWord(x.role)) + '</td><td>' +
+        (x.role === 'coowner' ? '<button class="btn sm bad" data-clco="' + esc(x.email) + '">×</button>' : '') + '</td></tr>').join('') + '</table>' +
+      '<div class="cl-row"><input id="clCoE" type="email" placeholder="co-owner@email.com" autocapitalize="off"><button class="btn sm" id="clCoAdd">Add co-owner</button></div>' : '') +
     '<h4 style="margin:14px 0 4px">Competitions in the cloud you can open</h4>' +
     (rows.length ? '<table class="small"><tr><th>Competition</th><th>Saved</th><th></th></tr>' + rows.map(r => '<tr><td>' + esc(r.name || r.id) + '</td><td>' + esc(when(r.updated_at)) +
       '</td><td>' + (r.id === lg.id ? '<span class="pill">open here</span>' : '<button class="btn sm" data-cldown="' + esc(r.id) + '">Bring down</button>') + '</td></tr>').join('') + '</table>'
@@ -25962,6 +25992,16 @@ async function paintCloud() {
     try { await cloudApi('members?league_id=eq.' + cloudQ(lg.id) + '&email=eq.' + cloudQ(x.dataset.clrm), { method: 'DELETE' }); paintCloud(); } catch (err) { msg(err.message); }
   });
   b.querySelectorAll('[data-cldown]').forEach(x => x.onclick = () => cloudDown(x.dataset.cldown).catch(err => msg(err.message)));
+  if ($('clCoAdd')) $('clCoAdd').onclick = async () => {
+    const e = $('clCoE').value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return msg('That does not look like an email address.');
+    try { await cloudApi('app_roles', { method: 'POST', body: { email: e, role: 'coowner' }, headers: { Prefer: 'return=minimal' } }); paintCloud(); }
+    catch (err) { msg(/duplicate/i.test(err.message) ? e + ' already has a role.' : err.message); }
+  };
+  b.querySelectorAll('[data-clco]').forEach(x => x.onclick = async () => {
+    if (!ask('Take ' + x.dataset.clco + ' off as co-owner? They lose every competition they open through the cloud.')) return;
+    try { await cloudApi('app_roles?email=eq.' + cloudQ(x.dataset.clco) + '&role=eq.coowner', { method: 'DELETE' }); paintCloud(); } catch (err) { msg(err.message); }
+  });
   if ($('clUpAll')) $('clUpAll').onclick = () => cloudUploadAll(msg).then(() => paintCloudSync()).catch(e => msg(e.message));
   $('clDownAll').onclick = () => cloudDownAll(msg).catch(e => msg(e.message));
   $('clCheck').onclick = () => { msg('Checking…'); cloudCheck(msg).catch(e => msg(e.message)); };
