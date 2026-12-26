@@ -3041,6 +3041,7 @@ tspan.gstar{fill:var(--gold)}
         <button class="btn accent sm" id="fxDrawGo">Draw &amp; season setup…</button>
       </div>
     </div>
+    <div id="fxLeft"></div>
     <div class="card" id="fxGenCard">
       <h3>Generate draw</h3>
       <div class="grid g4">
@@ -7813,6 +7814,7 @@ function renderDash() {
   const off = cancelNotes();
   $('dashOff').innerHTML = off.length ? '<div class="card cxcard">' + off.map(x =>
     '<div class="cxline' + (x.off ? '' : ' moved') + '">' + (x.off ? OFF_ICON : MOVE_ICON) + '<span>' + esc(cancelLine(x)) + '</span></div>').join('') + '</div>' : '';
+  paintLeftovers('dashOff');
   // every game drawn, the semis and finals once their teams are known
   const reg = DB.fixtures.filter(f => f.stage === 'regular' || (f.homeId && f.awayId));
   const done = reg.filter(f => f.status === 'final').length;
@@ -10903,6 +10905,54 @@ function mergeKept(a, b) {
     guests: [...new Set((base.guests || []).concat(other.guests || []))], won: base.won || other.won || null });
 }
 // kept before a draw is replaced or cleared, or a team deleted; a record of the same draw grows rather than splits
+/* MATCHES LEFT OVER FROM AN EARLIER DRAW. Until the sync told the web app
+   that a new draw is meant (see syncTick), Generate, Clear and New season
+   had every confirmed result of the old draw refused as a delete and sent
+   back, so a competition could carry last draw's played matches beside the
+   new one — FLFC did: teams on games played that were never played in this
+   draw, and the table, the ladder and the title race each counting their
+   own share of them. Each of those old matches is in the kept season of
+   the draw it belonged to (archiveSeason runs before every new draw), so a
+   match in DB.fixtures that a kept season of ANOTHER draw lists is one of
+   them; a fixture stamped with its draw (dr) and not this one is too. They
+   are shown to a manager and taken off with one button, after brace(). */
+function leftoverFx() {
+  const cur = DB.season.draw, ids = new Set();
+  if (!cur) return [];
+  (DB.archive || []).forEach(a => { if (a && a.draw && a.draw !== cur) (a.fx || []).forEach(f => { if (f && f.id) ids.add(f.id); }); });
+  return (DB.fixtures || []).filter(f => f && (ids.has(f.id) || (f.dr && f.dr !== cur)));
+}
+function paintLeftovers(box) {
+  const el = $(box); if (!el) return;
+  const old = leftoverFx();
+  const prev = el.querySelector('.leftover'); if (prev) prev.remove();
+  if (!old.length || !isMgr()) return;
+  const played = old.filter(f => f.status === 'final').length;
+  const d = document.createElement('div');
+  d.className = 'card leftover'; d.style.borderColor = 'var(--bad)';
+  d.innerHTML = '<h3 class="bad-text" style="margin-top:0">' + plural(old.length, 'match', 'matches') + ' from an earlier draw</h3>' +
+    '<div class="small" style="line-height:1.7">' + (played ? plural(played, 'of them was', 'of them were') + ' played. ' : '') +
+    'They belong to a draw that was replaced, but came back alongside the new one, so teams show games played ' +
+    'from the old draw and the table and the title race do not agree. Every player keeps those games in their history ' +
+    '(Teams → Players). Remove them from this draw?</div>' +
+    '<div class="row" style="margin-top:10px"><button class="btn bad" data-leftover>Remove the ' + plural(old.length, 'old match', 'old matches') + '</button></div>';
+  el.prepend(d);
+  d.querySelector('[data-leftover]').onclick = () => removeLeftovers();
+}
+function removeLeftovers() {
+  if (!requireMgr('Removing matches from an earlier draw')) return;
+  const old = leftoverFx(); if (!old.length) return;
+  if (!ask('Take ' + plural(old.length, 'match', 'matches') + ' from the earlier draw out of this competition? ' +
+    'Setup → Access & data → Step back puts them back.')) return;
+  if (!brace('removing matches from an earlier draw')) return;
+  const ids = new Set(old.map(f => f.id));
+  if (live.id && ids.has(live.id)) { clearInterval(liveTimer); live = { id: null, running: false, elapsed: 0, half: 1, period: 'H1', t0: 0 }; }
+  DB.fixtures = DB.fixtures.filter(f => !ids.has(f.id));
+  SY.wholeNext = true; syncStore();          // the web app is told this removal is meant (see syncTick)
+  if (save() === false) return;
+  render(); liveTicker();
+  toast(plural(old.length, 'old match', 'old matches') + ' removed. The table and the title race now count this draw only.', 'ok');
+}
 function archiveSeason(fixtures) {
   fixtures = fixtures || DB.fixtures;
   if (DB.demo || !fixtures.some(playedFx)) return false;
@@ -12036,6 +12086,11 @@ function drawRachao(keepHistory) {
    count. */
 function stampDraw(bag) { bag.forEach((t, i) => t.drawPos = i); }
 function generateFixtures(keepHistory) {
+  if (fmtLocked() && $('fxFormat').value !== (DB.season.format || 'finals')) {
+    paintFmtLock();
+    return toast('This competition is played as ' + ($('fxFormat').selectedOptions[0] || {}).textContent.split(' \u2014 ')[0] +
+      '. Only the owner can draw it in another format.', 'bad');
+  }
   const teams = DB.teams.map(t => t.id);
   if (teams.length < 2) return toast('Add at least two teams first.', 'bad');
   if ($('fxFormat').value === 'rachao' && teams.length > SERIES_MAX)
@@ -12835,10 +12890,26 @@ $('btnPrintTable').onclick = printTable;
 /* fewer than 12 rounds (e.g. 8 teams meeting once = 7 rounds) is a league-only season by default */
 $('fxRounds').addEventListener('input', () => {
   const now = $('fxFormat').value;
+  if (fmtLocked()) return;                               // the format is the owner's, not a default to guess
   if (now !== 'league' && now !== 'finals') return;      // a chosen format is a decision, not a default
   const n = DB.teams.length, reps = Math.max(1, +$('fxRounds').value || 1);
   $('fxFormat').value = (n % 2 ? n : n - 1) * reps < 12 ? 'league' : 'finals';
 });
+/* THE FORMAT IS THE OWNER'S (Gus: each customer's plan decides it). A
+   competition keeps the format it was made with; only the owner or a
+   co-owner may draw it in another. A manager sees the format, cannot change
+   it, and Generate refuses a different one whatever the box says. */
+const fmtLocked = () => !isOwner();
+function paintFmtLock() {
+  const sel = $('fxFormat'); if (!sel) return;
+  const lock = fmtLocked();
+  if (lock) sel.value = DB.season.format || 'finals';
+  sel.disabled = lock;
+  let note = $('fxFmtLock');
+  if (!note) { note = document.createElement('div'); note.id = 'fxFmtLock'; note.className = 'small muted'; note.style.marginTop = '4px'; sel.after(note); }
+  note.textContent = lock ? 'Set when the competition was made. Only the owner can change the format.' : '';
+  note.hidden = !lock;
+}
 $('fxFormat').addEventListener('change', () => { paintDrawOpts(); if (currentView === 'fixtures') renderFixtures(); });
 $('fxDraw').addEventListener('change', () => { if (currentView === 'fixtures') renderFixtures(); });
 // the hat is offered to every format that has something to draw out of it
@@ -12938,10 +13009,12 @@ function clashNote() {
 }
 function renderFixtures() {
   paintDrawBar();
+  paintLeftovers('fxLeft');
   $('fxGenCard').style.display = isMgr() ? '' : 'none';
   $('btnAddFx').style.display = isMgr() ? '' : 'none';
   fill('fxFormat', DB.season.format || 'finals');
   fxLoad();                       // the boxes as they were last set
+  paintFmtLock();
   $('fxSwap').checked = swapOn();
   paintDrawOpts();
   const reg = DB.fixtures.filter(f => f.stage === 'regular');
@@ -13807,9 +13880,9 @@ function renderLive() {
     f.clock && elsewhere.indexOf(f) < 0);        // running or stood at half-time: either way it is on here
   const todo = DB.fixtures.filter(f => f.status !== 'final' && !isOff(f) && f.id !== live.id &&
       elsewhere.indexOf(f) < 0 && alsoHere.indexOf(f) < 0)
-    .sort((a, b) => when(a).localeCompare(when(b)));                 // soonest first
+    .sort(fxOrd);                                                    // Round 1 first, the finals last
   const done = DB.fixtures.filter(f => f.status === 'final' && f.id !== live.id)
-    .sort((a, b) => when(b).localeCompare(when(a)));                 // newest first, round 1 last
+    .sort(fxOrd);                                                    // the same order (Gus)
 
   sel.innerHTML = DB.fixtures.length
     ? group('On now', open.map(f => opt(f, '● ', 'nowp')).join('')) +
@@ -13818,7 +13891,9 @@ function renderLive() {
         esc(runOptHead(f) + ' \u00b7 ' + label(f)) + '</option>').join('')) +
       group('Open in another window', elsewhere.map(f => opt(f, '◐ ', '')).join('')) +
       group('Up next' + (upNext().key ? ' \u2014 ' + roundName(upNext().key) : ''), todo.filter(f => !dayBlock(f)).map(f => opt(f, '', '')).join('')) +
-      group('Later rounds \u2014 opening one asks first', todo.filter(f => dayBlock(f)).map(f => opt(f, '', 'done')).join('')) +
+      group('Later rounds \u2014 locked until ' + (upNext().key ? roundName(upNext().key) : 'the round up next') + ' is played',
+        todo.filter(f => dayBlock(f) && !dayBlock(f).finals).map(f => opt(f, '\u{1F512} ', 'done')).join('')) +
+      group('Finals \u2014 can be opened early', todo.filter(f => dayBlock(f) && dayBlock(f).finals).map(f => opt(f, '', '')).join('')) +
       group('Already played', done.map(f =>
         opt(f, '✓ ', 'done').replace('</option>',
           '  [' + f.homeGoals + '-' + f.awayGoals + (koNote(f, true) ? ' ' + koNote(f, true) : '') + ']</option>')).join(''))
@@ -14081,25 +14156,51 @@ function playDays() {
   if (d.getHours() < 6) out.push(isoOf(new Date(d.getTime() - 864e5)));   // a night that runs past midnight
   return out;
 }
+/* THE ORDER A COMPETITION IS PLAYED IN (Gus): the league's rounds by
+   number, Round 1 first, then the finals; inside a round by kick-off, then
+   court. The match picker, Still to play, the round up next and the lock
+   below all read it, so they can never disagree. */
+const fxClock = x => (x.date || '9999-99-99') + ' ' + (x.time || '');
+const fxOrd = (a, b) => ((a.stage === 'regular' ? 0 : 1) - (b.stage === 'regular' ? 0 : 1)) ||
+  (a.stage === 'regular' ? (a.round || 0) - (b.round || 0) : 0) ||
+  fxClock(a).localeCompare(fxClock(b)) ||
+  String(a.court || '').localeCompare(String(b.court || ''), undefined, { numeric: true }) ||
+  String(a.id).localeCompare(String(b.id));
 function upNext() {
-  const when = x => (x.date || '9999-99-99') + ' ' + (x.time || '');
-  const todo = (DB.fixtures || []).filter(x => x && x.status !== 'final' && !isOff(x) && x.homeId && x.awayId)
-    .sort((a, b) => when(a).localeCompare(when(b)));
+  const todo = (DB.fixtures || []).filter(x => x && x.status !== 'final' && !isOff(x) && x.homeId && x.awayId).sort(fxOrd);
   if (!todo.length) return { key: null, ids: new Set(), todo };
-  const key = roundKey(todo[0]), today = playDays()[0];
-  const ids = new Set(todo.filter(x => roundKey(x) === key || x.status === 'live' || (x.date && x.date <= today)).map(x => x.id));
+  const key = roundKey(todo[0]);
+  const ids = new Set(todo.filter(x => roundKey(x) === key || x.status === 'live').map(x => x.id));
   return { key, ids, todo };
 }
-// null when the match is in sequence; otherwise what is up next instead
+/* null when the match is in sequence; otherwise what is up next instead.
+   A LATER ROUND IS LOCKED until every earlier round is played (Gus: FLFC
+   played rounds out of order on one day and nothing stopped it). The one
+   way to skip is to the FINALS: a semi or a final opens past unplayed
+   league rounds, after a warning (u.finals). A match called off does not
+   hold a round up; a King of the Court night has the hat's own rules. */
 function dayBlock(f) {
   if (!f || f.status === 'final' || f.status === 'live' || isOff(f)) return null;
   const u = upNext();
-  return u.ids.has(f.id) ? null : u;
+  if (u.ids.has(f.id)) return null;
+  return Object.assign({ finals: f.stage !== 'regular' || isSeries() }, u);
 }
-// true to go ahead: in sequence, or the person said so having been warned
+// true to go ahead: in sequence, or a jump to the finals the person said yes to
 function dayGate(f, many) {
   const u = dayBlock(f);
   if (!u) return true;
+  if (!u.finals) {
+    const at0 = x => x.date ? fmtDate(x.date) + (x.time ? ' ' + x.time : '') : 'no date yet';
+    const next0 = u.todo.filter(x => u.ids.has(x.id));
+    modal('Play ' + roundName(u.key) + ' first',
+      '<div class="small" style="line-height:1.8">' + esc(roundName(roundKey(f))) + ' cannot start before ' +
+      esc(roundName(u.key)) + ' is finished. Still to play in ' + esc(roundName(u.key)) + ':<ul style="margin:6px 0 0;padding-left:18px">' +
+      next0.slice(0, 8).map(x => '<li>' + esc(teamName(x.homeId) + ' v ' + teamName(x.awayId)) + ' <span class="muted">' + esc(at0(x)) + '</span></li>').join('') +
+      (next0.length > 8 ? '<li>… and ' + (next0.length - 8) + ' more</li>' : '') + '</ul>' +
+      '<div class="muted" style="margin-top:8px">A match that will not be played can be called off on the Draw tab, and the round moves on. ' +
+      'The finals can always be opened early.</div></div>', [{ label: 'OK', cls: 'accent' }]);
+    return false;
+  }
   const what = teamName(f.homeId) + ' v ' + teamName(f.awayId);
   const at = x => x.date ? fmtDate(x.date) + (x.time ? ' ' + x.time : '') : 'no date yet';
   const next = u.todo.filter(x => u.ids.has(x.id));
@@ -14108,8 +14209,7 @@ function dayGate(f, many) {
     (many ? 'These ' + many + ' matches are' : what + ' is') + ' from ' + roundName(roundKey(f)) + ' (' + at(f) + ').\n' +
     'The round up next is ' + roundName(u.key) + ' — ' + plural(next.length, 'match', 'matches') + ' still to play:\n' +
     next.slice(0, 5).map(line).join('\n') + (next.length > 5 ? '\n  … and ' + (next.length - 5) + ' more' : '') +
-    '\n\nOpening ' + (many ? 'them' : 'it') + ' now puts ' + (many ? 'them' : 'it') + ' LIVE, ahead of the round up next.' +
-    ' Go ahead only if you mean to — a simulation, or a game brought forward.' +
+    '\n\nOpening ' + (many ? 'them' : 'it') + ' now goes straight to the finals, ahead of the league rounds still to play.' +
     '\n\nOK to open ' + (many ? 'them' : 'it') + ' anyway. Cancel to go back.');
 }
 function openLive(id, how) {
@@ -14580,7 +14680,7 @@ function drawNextUp() {
      of the night. */
   const when = x => (x.date || '9999-99-99') + ' ' + (x.time || '99:99') + ' ' +
     String(x.court || '').padStart(4, '0');
-  left.sort((a, b) => when(a).localeCompare(when(b)) || String(a.id).localeCompare(String(b.id)));
+  left.sort(fxOrd);                     // Round 1 first, the finals last (Gus)
   /* A rachão's court is drawn as it is played, so the hat sits above the
      list — and above the "nothing left" message too, which on a rachão
      night means the court is free, not that the evening is over. */
@@ -14633,7 +14733,8 @@ function drawNextUp() {
           (x.court ? '<i>ct ' + esc(x.court) + '</i>' : '') + '</span>' +
         '<span class="nxp">' + side(x.homeId) + '<i class="nxv">v</i>' + side(x.awayId) + '</span>' +
         (x.status === 'live' ? '<span class="pill bad nxgo">live</span>'
-          : dayBlock(x) ? '<span class="nxgo" title="Out of sequence: opening it asks first">Later</span>'
+          : dayBlock(x) && !dayBlock(x).finals ? '<span class="nxgo" title="Locked until the round before it is played">\u{1F512} Later</span>'
+          : dayBlock(x) ? '<span class="nxgo" title="Opening the finals early asks first">Finals</span>'
           : '<span class="nxgo">Open</span>') +
       '</button>';
     }).join('') +
@@ -23123,7 +23224,7 @@ function syncLoad() {
   SY = { lg: ROOT.active, rev: 0, shadow: null, busy: false, again: false, state: 'off', err: '', at: 0, claims: {}, fin: {}, rfin: {}, pull: 0, push: 0, due: 0, fails: 0 };
   try {
     const s = JSON.parse(localStorage.getItem(syncSlot()) || 'null');
-    if (s && s.shadow) { SY.rev = s.rev || 0; SY.shadow = s.shadow; SY.at = s.at || 0; SY.fin = s.fin || {}; SY.rfin = s.rfin || {}; SY.nskew = s.nskew || {}; }
+    if (s && s.shadow) { SY.rev = s.rev || 0; SY.shadow = s.shadow; SY.at = s.at || 0; SY.fin = s.fin || {}; SY.rfin = s.rfin || {}; SY.nskew = s.nskew || {}; SY.wholeNext = !!s.wholeNext; }
     /* A picture of the shared copy taken before settings travelled field by
        field holds one fingerprint for the whole block. Where it still agrees
        with what is here, it is simply taken again field by field; where it
@@ -23136,7 +23237,7 @@ function syncLoad() {
   } catch (e) {}
 }
 function syncStore() {
-  try { localStorage.setItem(syncSlot(), JSON.stringify({ rev: SY.rev, shadow: SY.shadow, at: SY.at, fin: SY.fin, rfin: SY.rfin, nskew: SY.nskew || {} })); } catch (e) {}
+  try { localStorage.setItem(syncSlot(), JSON.stringify({ rev: SY.rev, shadow: SY.shadow, at: SY.at, fin: SY.fin, rfin: SY.rfin, nskew: SY.nskew || {}, wholeNext: !!SY.wholeNext })); } catch (e) {}
 }
 /* One short hash per record: enough to see what this tablet has changed.
    'own' is skipped because records written while the owner-priority rule
@@ -23660,10 +23761,23 @@ async function syncTick(force) {
       SY.behind = sig;
     } else SY.behind = '';
     if (out && syncCount(out)) {
-      const w = await syncPost({ action: 'push', base: SY.rev, set: out.set, del: out.del,
-        meta: out.meta, mset: out.mset, mdel: out.mdel, fb: out.fb });
+      /* A NEW DRAW is a deliberate wipe, and the web app must be told so.
+         It guards every confirmed result against a delete — rightly, so an
+         old phone cannot throw a score away — and so Generate, Clear and
+         New season had their old results refused and sent straight back to
+         every device: FLFC carried a whole earlier draw's played matches
+         beside the new one, every team on games played it never played in
+         this draw, the table and the title race counting different things.
+         A push that changes the season's draw AND deletes fixtures is that
+         wipe, and goes up as "this copy is meant", which the guard lets
+         through. Nothing else about the push changes. */
+      const sm = (SY.shadow.meta || {}).season, redraw = !!((out.del || {}).fixtures || []).length &&
+        ((plainObj(sm) && DB.season && DB.season.draw && sm.draw !== syncHash(DB.season.draw)) || !!SY.wholeNext);
+      const w = await syncPost(Object.assign({ action: 'push', base: SY.rev, set: out.set, del: out.del,
+        meta: out.meta, mset: out.mset, mdel: out.mdel, fb: out.fb }, redraw ? { whole: true } : {}));
       if (lg !== ROOT.active) return;
       if (w.ok) {
+        if (redraw) SY.wholeNext = false;
         /* refused: what the web app would not let undo a confirmed result. This
            device's copy of those is the stale one — it is not remembered as
            sent, and the shared copy is asked for whole on the next tick. */
@@ -25149,11 +25263,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "26 Dec 05:13 · b564374". Nothing
+   the answer, and BUILD came out as the literal "26 Dec 23:21 · 53ffdd3". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '26 Dec 05:13 · b564374';
+const BUILD_RAW = '26 Dec 23:21 · 53ffdd3';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
