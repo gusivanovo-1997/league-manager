@@ -4236,6 +4236,7 @@ function save() {
     localStorage.setItem(KEY, raw); lastRaw = raw; unsaved = false;
     pubSoon();
     if (typeof syncSoon === 'function') syncSoon();
+    if (!syncQuiet && typeof cloudSoon === 'function') cloudSoon();   // and to the cloud, where this device syncs with it
     return true;
   }
   catch (e) {
@@ -25148,11 +25149,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "26 Dec 04:16 · 06c64f2". Nothing
+   the answer, and BUILD came out as the literal "26 Dec 04:54 · 8a7082d". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '26 Dec 04:16 · 06c64f2';
+const BUILD_RAW = '26 Dec 04:54 · 8a7082d';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25779,7 +25780,7 @@ async function cloudAfterIn() {
 async function cloudMember(email, on) {
   const want = on.filter(m => !leagueById(m.league_id)).map(m => m.league_id);
   if (want.length) {
-    const rows = await cloudApi('leagues?select=id,name,data&id=in.(' + want.map(cloudQ).join(',') + ')');
+    const rows = await cloudApi('leagues?select=id,name,updated_at,data&id=in.(' + want.map(cloudQ).join(',') + ')');
     if (rows && rows.length) {
       if (!brace('bringing competitions down from the cloud')) return;
       const add = rows.map(r => { const d = r.data || {}; delete d.publish; d.id = r.id; return d; });
@@ -25787,8 +25788,14 @@ async function cloudMember(email, on) {
       ROOT = rootFrom(Object.assign({}, ROOT, { leagues: ROOT.leagues.concat(add) }));
       ROOT.active = leagueById(keep) ? keep : ROOT.leagues[0].id;
       bindDB();
+      rows.forEach(r => { cbAll()[r.id] = { at: r.updated_at, h: cloudHashes(r.data || {}) }; });
+      cbSave();
     }
   }
+  /* A competition this person is on that this device already holds syncs too:
+     the first settle merges the two, record by record. */
+  on.forEach(m => { if (leagueById(m.league_id) && !cbAll()[m.league_id]) cbAll()[m.league_id] = null; });
+  cbSave();
   const id = 'cl_' + hashStr(email);
   ROOT.staff = ROOT.staff || [];
   let p = ROOT.staff.find(x => x.id === id || (x.cloud && String(x.email || '').toLowerCase() === email));
@@ -25926,6 +25933,7 @@ async function paintCloud() {
     '<div class="small muted">' + (up ? 'In the cloud — last saved ' + esc(when(up.updated_at)) + (up.updated_by ? ' by ' + esc(up.updated_by) : '') : 'Not in the cloud yet.') + '</div>' +
     (boss || (up && mineHere) ? '<div class="cl-row"><button class="btn sm accent" id="clUp">' + (up ? 'Save this competition to the cloud' : 'Upload this competition') + '</button>' +
       '<span class="small muted">Its live page settings stay on this device.</span></div>' : '') +
+    '<div class="small" id="clSync" style="margin-top:6px"></div>' +
     (up && canMembers ? '<h4 style="margin:14px 0 4px">Who can open it, by email</h4>' +
       (members.length ? '<table class="small"><tr><th>Email</th><th>Role</th><th></th></tr>' + members.map(m => '<tr><td>' + esc(m.email) + '</td><td>' + esc(cloudRoleWord(m.role)) +
         '</td><td>' + (boss || m.role === 'referee' ? '<button class="btn sm bad" data-clrm="' + esc(m.email) + '">×</button>' : '') + '</td></tr>').join('') + '</table>'
@@ -25937,7 +25945,9 @@ async function paintCloud() {
     (rows.length ? '<table class="small"><tr><th>Competition</th><th>Saved</th><th></th></tr>' + rows.map(r => '<tr><td>' + esc(r.name || r.id) + '</td><td>' + esc(when(r.updated_at)) +
       '</td><td>' + (r.id === lg.id ? '<span class="pill">open here</span>' : '<button class="btn sm" data-cldown="' + esc(r.id) + '">Bring down</button>') + '</td></tr>').join('') + '</table>'
       : '<div class="small muted">None yet.</div>') +
-    '<div class="small" id="clMsg" style="margin-top:8px"></div>';
+    '<div class="cl-row">' + (boss ? '<button class="btn sm" id="clUpAll">Upload everything on this device</button>' : '') +
+      '<button class="btn sm" id="clDownAll">Bring everything down</button><button class="btn sm" id="clCheck">Check the cloud copy</button></div>' +
+    '<div class="small" id="clMsg" style="margin-top:8px;white-space:pre-line"></div>';
   const msg = t => { $('clMsg').textContent = t; };
   $('clOut').onclick = () => { cloudKeep(null); paintCloud(); };
   if ($('clUp')) $('clUp').onclick = () => cloudUpload().then(() => paintCloud()).catch(e => msg(e.message));
@@ -25952,6 +25962,10 @@ async function paintCloud() {
     try { await cloudApi('members?league_id=eq.' + cloudQ(lg.id) + '&email=eq.' + cloudQ(x.dataset.clrm), { method: 'DELETE' }); paintCloud(); } catch (err) { msg(err.message); }
   });
   b.querySelectorAll('[data-cldown]').forEach(x => x.onclick = () => cloudDown(x.dataset.cldown).catch(err => msg(err.message)));
+  if ($('clUpAll')) $('clUpAll').onclick = () => cloudUploadAll(msg).then(() => paintCloudSync()).catch(e => msg(e.message));
+  $('clDownAll').onclick = () => cloudDownAll(msg).catch(e => msg(e.message));
+  $('clCheck').onclick = () => { msg('Checking…'); cloudCheck(msg).catch(e => msg(e.message)); };
+  paintCloudSync();
 }
 // the competition as it goes up: everything but its live page settings
 function cloudPack(l) {
@@ -25960,14 +25974,11 @@ function cloudPack(l) {
   return d;
 }
 async function cloudUpload() {
-  const l = activeLeague(), body = { name: leagueName(l), format: (l.season && l.season.format) || null, data: cloudPack(l) };
-  // update first: a manager may save a competition but not create one, and an upsert asks for both
-  const done = await cloudApi('leagues?id=eq.' + cloudQ(l.id), { method: 'PATCH', body, headers: { Prefer: 'return=representation' } });
-  if (!done || !done.length) await cloudApi('leagues', { method: 'POST', body: Object.assign({ id: l.id }, body), headers: { Prefer: 'return=minimal' } });
-  toast(leagueName(l) + ' is saved in the cloud.', 'ok');
+  const l = activeLeague(), r = await cloudSyncOne(l.id, true);
+  toast(leagueName(l) + (r === 'new' ? ' is in the cloud now, and syncs on its own from here.' : ' is in step with the cloud.'), 'ok');
 }
 async function cloudDown(id) {
-  const r = await cloudApi('leagues?select=id,name,data&id=eq.' + cloudQ(id));
+  const r = await cloudApi('leagues?select=id,name,updated_at,data&id=eq.' + cloudQ(id));
   if (!r || !r[0]) throw new Error('That competition is not in the cloud any more.');
   const d = r[0].data || {};
   delete d.publish;                          // never joins a live competition by coming down
@@ -25979,15 +25990,259 @@ async function cloudDown(id) {
   const leagues = ROOT.leagues.filter(l => l.id !== id).concat([d]);
   ROOT = rootFrom(Object.assign({}, ROOT, { leagues }));
   if (keepPub) leagueById(id).publish = keepPub;     // this device's own live page settings stay as they were
+  cbAll()[id] = { at: r[0].updated_at, h: cloudHashes(r[0].data || {}) }; cbSave();   // and it syncs from here
   ROOT.active = id; bindDB();
   role = roleIn(activeLeague());
   save(); render(); paintLeagueBar(); buildNav(); liveTicker();
   toast((r[0].name || 'The competition') + ' came down from the cloud.', 'ok');
 }
+/* Cloud sync. Every device signed in by email keeps its own copy, as ever —
+   match night runs offline — and swaps what changed with the cloud on its
+   own: a little after every save, and every 15 seconds while it is open.
+
+   It is a three-way settle, record by record, never a whole copy laid over
+   another. For each competition this device remembers a fingerprint of
+   every record as the cloud last held it (CB, localStorage futsal.cloud.base,
+   with the cloud's updated_at). Against that, a record only this device
+   changed goes up, one only the cloud changed comes down, and one both
+   changed is settled the way the Apps Script sync settles it: the result
+   (RESULT_KEYS) by the later rsAt, the rest by the later edAt, and a
+   confirmed result is never replaced by one that is not unless the other
+   side pressed reopen later. Deleting works the same way: a record gone
+   from one side and untouched on the other is gone; touched, it is kept.
+
+   A save goes up only over the copy it was settled against: the PATCH is
+   filtered on the updated_at this device read, so if anybody saved in
+   between nothing is written, and it reads again and settles again. Two
+   devices can therefore never quietly overwrite each other. The server
+   keeps the copy before every change (league_versions) as well. */
+const CLOUD_BASE = 'futsal.cloud.base';
+let CB = null;
+const CS = { busy: false, at: 0, err: '', n: 0, timer: null, tick: null };
+function cbAll() { if (!CB) { try { CB = JSON.parse(localStorage.getItem(CLOUD_BASE) || '{}') || {}; } catch (e) { CB = {}; } } return CB; }
+function cbSave() { try { localStorage.setItem(CLOUD_BASE, JSON.stringify(CB || {})); } catch (e) {} }
+const cloudClone = x => x === undefined ? undefined : JSON.parse(JSON.stringify(x));
+const cloudSkip = k => k === 'publish' || k === 'id' || SYNC_LISTS.includes(k);
+function cloudHashes(d) {
+  const h = { meta: {}, sub: {} };
+  SYNC_LISTS.forEach(n => { h[n] = {}; (d[n] || []).forEach(x => { if (x && x.id) h[n][x.id] = syncHash(x); }); });
+  Object.keys(d).forEach(k => {
+    if (cloudSkip(k)) return;
+    h.meta[k] = syncHash(d[k]);
+    if (plainObj(d[k])) { h.sub[k] = {}; Object.keys(d[k]).forEach(s => h.sub[k][s] = syncHash(d[k][s])); }
+  });
+  return h;
+}
+const cloudSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// a match both sides changed: the result by rsAt (a confirmed one held), the rest by edAt
+function cloudPick(n, m, t) {
+  const o = cloudClone((+t.edAt || 0) > (+m.edAt || 0) ? t : m);
+  if (n !== 'fixtures') return o;
+  let r;
+  if (sealed(m) && !sealed(t) && !(+t.reopenAt > +m.finAt)) r = m;
+  else if (sealed(t) && !sealed(m) && !(+m.reopenAt > +t.finAt)) r = t;
+  else r = (+t.rsAt || 0) > (+m.rsAt || 0) ? t : m;
+  RESULT_KEYS.concat(['rsAt']).forEach(k => { if (r[k] === undefined) delete o[k]; else o[k] = cloudClone(r[k]); });
+  return o;
+}
+// mine (this device), theirs (the cloud now), base (fingerprints of the cloud as last settled)
+function cloudMerge(mine, theirs, base) {
+  const bh = base || { meta: {}, sub: {} }, out = {};
+  let up = false, down = false;
+  Object.keys(mine).forEach(k => { if (!cloudSkip(k)) out[k] = mine[k]; });
+  new Set(Object.keys(mine).concat(Object.keys(theirs))).forEach(k => {
+    if (cloudSkip(k)) return;
+    // a key the base never had stands for "not there", the same as a key missing on either side
+    const hm = syncHash(mine[k]), ht = syncHash(theirs[k]), hb = k in bh.meta ? bh.meta[k] : syncHash(undefined);
+    if (hm === ht) return;
+    if (hm === hb) { out[k] = cloudClone(theirs[k]); if (out[k] === undefined) delete out[k]; down = true; return; }
+    if (ht === hb) { up = true; return; }
+    up = true;
+    // both changed it: a settings block is settled box by box, so two people in Setup at once keep both
+    if (plainObj(mine[k]) && plainObj(theirs[k])) {
+      const sb0 = (bh.sub || {})[k] || {}, sb = new Proxy(sb0, { get: (o, x) => x in o ? o[x] : syncHash(undefined) }), o = Object.assign({}, mine[k]);
+      Object.keys(theirs[k]).forEach(s => {
+        if (syncHash(mine[k][s]) !== syncHash(theirs[k][s]) && syncHash(mine[k][s]) === sb[s]) { o[s] = cloudClone(theirs[k][s]); down = true; }
+      });
+      Object.keys(mine[k]).forEach(s => { if (!(s in theirs[k]) && syncHash(mine[k][s]) === sb[s]) { delete o[s]; down = true; } });
+      out[k] = o;
+    }
+  });
+  SYNC_LISTS.forEach(n => {
+    const bm = bh[n] || {}, T = new Map(), seen = new Set(), res = [];
+    (theirs[n] || []).forEach(x => { if (x && x.id) T.set(x.id, x); });
+    (mine[n] || []).forEach(m => {
+      if (!m || !m.id) { res.push(m); return; }
+      seen.add(m.id);
+      const t = T.get(m.id), hb = bm[m.id], hm = syncHash(m);
+      if (!t) {
+        if (hb && hm === hb) { down = true; return; }          // gone from the cloud, untouched here: gone
+        res.push(m); up = true; return;                       // new here, or changed here since: kept
+      }
+      const ht = syncHash(t);
+      if (hm === ht) { res.push(m); return; }
+      if (hm === hb) {
+        // only the cloud changed it — but a result in here is not taken out by a copy that has not got it
+        if (n === 'fixtures' && sealed(m) && !sealed(t) && !(+t.reopenAt > +m.finAt)) { res.push(cloudPick(n, m, t)); up = true; return; }
+        res.push(cloudClone(t)); down = true; return;
+      }
+      if (ht === hb) { res.push(m); up = true; return; }
+      res.push(cloudPick(n, m, t)); up = true; down = true;
+    });
+    (theirs[n] || []).forEach(t => {
+      if (!t || !t.id || seen.has(t.id)) return;
+      if (bm[t.id] && syncHash(t) === bm[t.id]) { up = true; return; }   // deleted here, untouched there: gone
+      res.push(cloudClone(t)); down = true;                              // new there, or changed there since
+    });
+    out[n] = res;
+  });
+  return { data: out, up, down };
+}
+// what came down is written into the league as it stands here, its live page settings kept
+function cloudApply(L, d) {
+  Object.keys(L).forEach(k => { if (!cloudSkip(k) && !(k in d)) delete L[k]; });
+  Object.keys(d).forEach(k => { if (k !== 'publish' && k !== 'id') L[k] = d[k]; });
+  if (L.id !== ROOT.active) { try { syncQuiet = true; save(); } finally { syncQuiet = false; } return; }
+  bindDB();
+  if (typeof rememberSaved === 'function') rememberSaved();   // what came down is not this device's edit
+  try { syncQuiet = true; save(); } finally { syncQuiet = false; }
+  if (role) { render(); liveTicker(); paintLeagueBar(); }
+}
+const cloudRow = l => ({ name: leagueName(l), format: (l.season && l.season.format) || null });
+/* One competition, one settle. create: put it in the cloud if it is not
+   there (an owner's upload). Returns 'same', 'up', 'down', 'both', 'new' or
+   'gone' (not in the cloud, or no longer this account's to open). */
+async function cloudSyncOne(id, create) {
+  const all = cbAll();
+  for (let tries = 0; tries < 4; tries++) {
+    let L = leagueById(id);
+    if (!L) return 'gone';
+    const B = all[id];
+    const head = await cloudApi('leagues?select=updated_at&id=eq.' + cloudQ(id));
+    if (!head || !head.length) {
+      if (!create) { if (id in all) { delete all[id]; cbSave(); } return 'gone'; }
+      const d = cloudPack(L);
+      try {
+        const r = await cloudApi('leagues?select=updated_at', { method: 'POST', body: Object.assign({ id }, cloudRow(L), { data: d }), headers: { Prefer: 'return=representation' } });
+        all[id] = { at: r[0].updated_at, h: cloudHashes(d) }; cbSave(); return 'new';
+      } catch (e) { if (/duplicate|conflict/i.test(e.message)) continue; throw e; }
+    }
+    const at = head[0].updated_at;
+    let theirs = null, seenAt = at;
+    if (!B || B.at !== at) {
+      const r = await cloudApi('leagues?select=updated_at,data&id=eq.' + cloudQ(id));
+      if (!r || !r.length) continue;
+      theirs = r[0].data || {}; seenAt = r[0].updated_at;
+    }
+    L = leagueById(id);
+    if (!L) return 'gone';
+    // everything from here to the PATCH is worked out in one go, on the league as it is now
+    const mine = cloudPack(L);
+    let send = null, down = false;
+    if (theirs) {
+      delete theirs.publish;
+      const m = cloudMerge(mine, theirs, B && B.h);
+      if (m.down) { cloudApply(L, m.data); down = true; }
+      if (m.up) send = cloudPack(leagueById(id));     // after the save, which may have tidied it
+      else { all[id] = { at: seenAt, h: cloudHashes(theirs) }; cbSave(); return down ? 'down' : 'same'; }
+    } else {
+      if (cloudSame(cloudHashes(mine), B.h)) return 'same';
+      send = mine;
+    }
+    const r = await cloudApi('leagues?id=eq.' + cloudQ(id) + '&updated_at=eq.' + cloudQ(seenAt) + '&select=updated_at',
+      { method: 'PATCH', body: Object.assign(cloudRow(leagueById(id) || L), { data: send }), headers: { Prefer: 'return=representation' } });
+    if (r && r.length) { all[id] = { at: r[0].updated_at, h: cloudHashes(send) }; cbSave(); return down ? 'both' : 'up'; }
+    // somebody saved in between: read it again and settle again
+  }
+  throw new Error('The cloud kept changing while this device was saving — it will try again in a moment.');
+}
+const cloudReady = () => cloudOn() && !!cloudSes && !!me;
+async function cloudSyncNow(all) {
+  if (!cloudReady() || CS.busy) return;
+  CS.busy = true;
+  try {
+    const ids = Object.keys(cbAll()).filter(id => leagueById(id));
+    const go = all ? ids : ids.filter(id => id === ROOT.active);
+    for (const id of go) await cloudSyncOne(id);
+    CS.at = Date.now(); CS.err = '';
+  } catch (e) { CS.err = e.message; }
+  finally { CS.busy = false; paintCloudSync(); }
+}
+// a little after a save, and on a clock while the tab is open
+function cloudSoon() {
+  if (!cloudReady() || !(ROOT.active in cbAll())) return;
+  clearTimeout(CS.timer);
+  CS.timer = setTimeout(() => cloudSyncNow(false), 2500);
+}
+function cloudTickStart() {
+  if (CS.tick) return;
+  CS.tick = setInterval(() => { if (document.hidden) return; CS.n++; cloudSyncNow(CS.n % 4 === 0); }, 15000);
+  addEventListener('online', () => cloudSyncNow(true));
+}
+function paintCloudSync() {
+  const s = $('clSync');
+  if (!s) return;
+  const on = ROOT.active in cbAll();
+  s.innerHTML = !on ? 'Not syncing — this competition is not in the cloud from this device yet.'
+    : CS.err ? '<b style="color:var(--bad,#e5484d)">' + esc(CS.err) + '</b> Your changes are safe on this device and go up when it can.'
+    : CS.busy ? 'Syncing…'
+    : CS.at ? 'Syncing automatically · in step at ' + new Date(CS.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
+    : 'Syncing automatically.';
+}
+/* Everything on this device into the cloud (owner and co-owners): the way a
+   season moves from the old address — Back up everything there, restore it
+   here, then this. Each competition goes through the same settle, so one
+   already in the cloud is merged, never overwritten. */
+async function cloudUploadAll(msg) {
+  const list = ROOT.leagues.slice(), done = [];
+  for (const l of list) {
+    msg('Uploading ' + leagueName(l) + '…');
+    try { done.push(leagueName(l) + ': ' + ({ new: 'uploaded', same: 'already in step', up: 'saved', down: 'brought up to date', both: 'merged' }[await cloudSyncOne(l.id, true)] || 'done')); }
+    catch (e) { done.push(leagueName(l) + ': ' + e.message); }
+  }
+  msg(done.join(' · '));
+}
+// every competition this account can open that is not on this device
+async function cloudDownAll(msg) {
+  const rows = await cloudApi('leagues?select=id,name,updated_at,data');
+  const add = (rows || []).filter(r => !leagueById(r.id));
+  if (!add.length) return msg('Everything in the cloud is already on this device.');
+  if (!brace('bringing competitions down from the cloud')) return;
+  const keep = ROOT.active, all = cbAll();
+  const ls = add.map(r => { const d = r.data || {}; delete d.publish; d.id = r.id; return d; });
+  ROOT = rootFrom(Object.assign({}, ROOT, { leagues: ROOT.leagues.concat(ls) }));
+  ROOT.active = leagueById(keep) ? keep : ROOT.leagues[0].id;
+  add.forEach(r => { const l = leagueById(r.id); if (l) all[r.id] = { at: r.updated_at, h: cloudHashes(r.data) }; });
+  cbSave(); bindDB(); save(); render(); paintLeagueBar(); buildNav();
+  msg(add.length + ' competition' + (add.length > 1 ? 's' : '') + ' came down: ' + add.map(r => r.name || r.id).join(', ') + '.');
+}
+/* Is what is in the cloud what is on this device? Record by record, every
+   competition this device syncs — the check after a move. */
+async function cloudCheck(msg) {
+  const ids = ROOT.leagues.map(l => l.id), out = [];
+  const rows = await cloudApi('leagues?select=id,data');
+  const by = {}; (rows || []).forEach(r => by[r.id] = r.data || {});
+  ids.forEach(id => {
+    const l = leagueById(id), c = by[id];
+    if (!c) return out.push(leagueName(l) + ': not in the cloud');
+    const a = cloudHashes(cloudPack(l)), b = cloudHashes(c), diff = [];
+    SYNC_LISTS.forEach(n => {
+      const k = new Set(Object.keys(a[n]).concat(Object.keys(b[n])));
+      let d = 0; k.forEach(x => { if (a[n][x] !== b[n][x]) d++; });
+      if (d) diff.push(d + ' ' + n);
+    });
+    new Set(Object.keys(a.meta).concat(Object.keys(b.meta))).forEach(k => { if (a.meta[k] !== b.meta[k]) diff.push(k); });
+    out.push(leagueName(l) + ': ' + (diff.length ? 'differs (' + diff.join(', ') + ')' : 'identical — ' +
+      (l.teams || []).length + ' teams, ' + (l.people || []).length + ' players, ' + (l.fixtures || []).length + ' matches'));
+  });
+  msg(out.join('\n'));
+  return out;
+}
 function cloudGateInit() {
   const w = $('gateCloudW');
   if (!w) return;
   w.hidden = !cloudOn();
+  if (cloudOn()) cloudTickStart();
   $('gateGoogle').onclick = () => cloudGoogle();
   cloudContinue();
   $('gateEmail').onclick = () => { $('gateCloud').hidden = !$('gateCloud').hidden; if (!$('gateCloud').hidden) $('gcEmail').focus(); };
