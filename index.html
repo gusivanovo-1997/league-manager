@@ -25149,11 +25149,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "26 Dec 05:08 · d1bf2b4". Nothing
+   the answer, and BUILD came out as the literal "26 Dec 05:13 · b564374". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '26 Dec 05:08 · d1bf2b4';
+const BUILD_RAW = '26 Dec 05:13 · b564374';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25684,7 +25684,8 @@ const CLOUD_SES = 'futsal.cloud';
 function cloudOn() {
   try {
     if (/[?&]cloud=1\b/.test(location.search)) sessionStorage.setItem('futsal.cloudOn', '1');
-    return /\.workers\.dev$/.test(location.hostname) || sessionStorage.getItem('futsal.cloudOn') === '1';
+    // the Cloudflare addresses: the workers.dev one and the app's own (app.outfielderco.com)
+    return /\.workers\.dev$|(^|\.)outfielderco\.com$/.test(location.hostname) || sessionStorage.getItem('futsal.cloudOn') === '1';
   } catch (e) { return false; }
 }
 // where Supabase's links and Google send the person back to: this address (it must be on Supabase's list of redirect URLs)
