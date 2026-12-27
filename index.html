@@ -25321,11 +25321,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 00:07 · ebdf871". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 00:53 · a102fcf". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 00:07 · ebdf871';
+const BUILD_RAW = '27 Dec 00:53 · a102fcf';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25947,9 +25947,14 @@ async function cloudAfterIn() {
          because there is nobody on it. A co-owner still needs the owner's
          device first. No PIN is set: one can be chosen in Setup for
          sign-in with no internet. */
-      if (!p && w.role === 'owner' && !st.length) {
-        ROOT.staff = [{ id: uid(), name: email.split('@')[0], email, owner: true, roles: {} }];
-        p = ROOT.staff[0];
+      /* (Gus: the email "signed in" and then sat on the password page.) The
+         owner is let in on any device that has no owner of its own, people
+         joined by code or not; a co-owner on any device at all, as a record
+         of their own — the server has vouched for both. */
+      if (!p && w.role === 'coowner') p = cloudCoOwner(email);
+      if (!p && w.role === 'owner' && !st.some(x => x.owner)) {
+        p = { id: uid(), name: email.split('@')[0], email, owner: true, roles: {} };
+        ROOT.staff = st.concat([p]);
         setTimeout(() => toast('This device is yours. Choose a PIN in Setup \u2192 Access & data to sign in with no internet.', 'ok'), 600);
       }
       if (p) {
