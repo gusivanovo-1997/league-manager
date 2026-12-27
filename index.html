@@ -25332,11 +25332,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 00:56 · bf80b0f". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 02:32 · cc123e4". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 00:56 · bf80b0f';
+const BUILD_RAW = '27 Dec 02:32 · cc123e4';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25969,6 +25969,14 @@ async function cloudAfterIn() {
         setTimeout(() => toast('This device is yours. Choose a PIN in Setup \u2192 Access & data to sign in with no internet.', 'ok'), 600);
       }
       if (p) {
+        /* Everything is in the cloud now (Gus): the owner and a co-owner see
+           every competition in it, so signing in on a device brings down the
+           ones it does not hold yet — no button to find first. One already
+           here is left alone (it may carry unsaved work; the sync settles it).
+           With no connection the sign-in still goes ahead on what is here. */
+        gcMsg('Signed in as ' + email + ' \u2014 getting every competition\u2026');
+        try { await cloudDownAll(() => {}); } catch (e) {}
+        p = (ROOT.staff || []).find(x => x.id === p.id) || p;     // rootFrom rebuilt the list
         if (p.cloud && p.co) ROOT.leagues.forEach(l => { p.roles = p.roles || {}; p.roles[l.id] = 'manager'; });
         save(); gcMsg(''); unlock(p); return;
       }
@@ -26007,7 +26015,7 @@ async function cloudMember(email, on) {
     const rows = await cloudApi('leagues?select=id,name,updated_at,data&id=in.(' + want.map(cloudQ).join(',') + ')');
     if (rows && rows.length) {
       if (!brace('bringing competitions down from the cloud')) return;
-      const add = rows.map(r => { const d = r.data || {}; delete d.publish; d.id = r.id; return d; });
+      const add = rows.map(r => { const d = r.data || {}; CLOUD_LOCAL.forEach(k => delete d[k]); d.id = r.id; return d; });
       const keep = ROOT.active;
       ROOT = rootFrom(Object.assign({}, ROOT, { leagues: ROOT.leagues.concat(add) }));
       ROOT.active = leagueById(keep) ? keep : ROOT.leagues[0].id;
@@ -26212,7 +26220,7 @@ async function paintCloud() {
 // the competition as it goes up: everything but its live page settings
 function cloudPack(l) {
   const d = JSON.parse(JSON.stringify(l));
-  delete d.publish;
+  CLOUD_LOCAL.forEach(k => delete d[k]);
   return d;
 }
 async function cloudUpload() {
@@ -26223,7 +26231,7 @@ async function cloudDown(id) {
   const r = await cloudApi('leagues?select=id,name,updated_at,data&id=eq.' + cloudQ(id));
   if (!r || !r[0]) throw new Error('That competition is not in the cloud any more.');
   const d = r[0].data || {};
-  delete d.publish;                          // never joins a live competition by coming down
+  CLOUD_LOCAL.forEach(k => delete d[k]);                          // never joins a live competition by coming down
   d.id = id;
   const here = leagueById(id);
   if (here && !ask('Replace ' + leagueName(here) + ' on this device with the copy in the cloud?')) return;
@@ -26264,18 +26272,34 @@ const CS = { busy: false, at: 0, err: '', n: 0, timer: null, tick: null };
 function cbAll() { if (!CB) { try { CB = JSON.parse(localStorage.getItem(CLOUD_BASE) || '{}') || {}; } catch (e) { CB = {}; } } return CB; }
 function cbSave() { try { localStorage.setItem(CLOUD_BASE, JSON.stringify(CB || {})); } catch (e) {} }
 const cloudClone = x => x === undefined ? undefined : JSON.parse(JSON.stringify(x));
-const cloudSkip = k => k === 'publish' || k === 'id' || SYNC_LISTS.includes(k);
+/* The cloud keeps a competition as jsonb, and jsonb hands an object back with
+   its keys in its own order (shortest first), not the order they were sent
+   in. syncHash reads the text, so the same match fingerprinted differently on
+   the way up and on the way down: every competition read "differs" after an
+   upload, and every device took every cloud copy for a fresh edit. The cloud
+   fingerprints with the keys sorted. syncHash itself stays as it is — the
+   tablets' web app does the same arithmetic on what it is sent. */
+const cloudCanon = x => Array.isArray(x) ? x.map(cloudCanon)
+  : (x && typeof x === 'object') ? Object.keys(x).sort().reduce((o, k) => (o[k] = cloudCanon(x[k]), o), {}) : x;
+const cloudHash = x => syncHash(cloudCanon(x));
+/* What is this device's own and never travels: the live page settings
+   (golden rule 7) and `joined` — "this device came to it by a league code".
+   joined went up with everything else, so on a new device the owner the
+   server names was taken for a guest on every competition Gus's own computer
+   had joined, and read as a referee with no role on them. */
+const CLOUD_LOCAL = ['publish', 'joined'];
+const cloudSkip = k => CLOUD_LOCAL.includes(k) || k === 'id' || SYNC_LISTS.includes(k);
 function cloudHashes(d) {
   const h = { meta: {}, sub: {} };
-  SYNC_LISTS.forEach(n => { h[n] = {}; (d[n] || []).forEach(x => { if (x && x.id) h[n][x.id] = syncHash(x); }); });
+  SYNC_LISTS.forEach(n => { h[n] = {}; (d[n] || []).forEach(x => { if (x && x.id) h[n][x.id] = cloudHash(x); }); });
   Object.keys(d).forEach(k => {
     if (cloudSkip(k)) return;
-    h.meta[k] = syncHash(d[k]);
-    if (plainObj(d[k])) { h.sub[k] = {}; Object.keys(d[k]).forEach(s => h.sub[k][s] = syncHash(d[k][s])); }
+    h.meta[k] = cloudHash(d[k]);
+    if (plainObj(d[k])) { h.sub[k] = {}; Object.keys(d[k]).forEach(s => h.sub[k][s] = cloudHash(d[k][s])); }
   });
   return h;
 }
-const cloudSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const cloudSame = (a, b) => JSON.stringify(cloudCanon(a)) === JSON.stringify(cloudCanon(b));
 // a match both sides changed: the result by rsAt (a confirmed one held), the rest by edAt
 function cloudPick(n, m, t) {
   const o = cloudClone((+t.edAt || 0) > (+m.edAt || 0) ? t : m);
@@ -26295,18 +26319,18 @@ function cloudMerge(mine, theirs, base) {
   new Set(Object.keys(mine).concat(Object.keys(theirs))).forEach(k => {
     if (cloudSkip(k)) return;
     // a key the base never had stands for "not there", the same as a key missing on either side
-    const hm = syncHash(mine[k]), ht = syncHash(theirs[k]), hb = k in bh.meta ? bh.meta[k] : syncHash(undefined);
+    const hm = cloudHash(mine[k]), ht = cloudHash(theirs[k]), hb = k in bh.meta ? bh.meta[k] : cloudHash(undefined);
     if (hm === ht) return;
     if (hm === hb) { out[k] = cloudClone(theirs[k]); if (out[k] === undefined) delete out[k]; down = true; return; }
     if (ht === hb) { up = true; return; }
     up = true;
     // both changed it: a settings block is settled box by box, so two people in Setup at once keep both
     if (plainObj(mine[k]) && plainObj(theirs[k])) {
-      const sb0 = (bh.sub || {})[k] || {}, sb = new Proxy(sb0, { get: (o, x) => x in o ? o[x] : syncHash(undefined) }), o = Object.assign({}, mine[k]);
+      const sb0 = (bh.sub || {})[k] || {}, sb = new Proxy(sb0, { get: (o, x) => x in o ? o[x] : cloudHash(undefined) }), o = Object.assign({}, mine[k]);
       Object.keys(theirs[k]).forEach(s => {
-        if (syncHash(mine[k][s]) !== syncHash(theirs[k][s]) && syncHash(mine[k][s]) === sb[s]) { o[s] = cloudClone(theirs[k][s]); down = true; }
+        if (cloudHash(mine[k][s]) !== cloudHash(theirs[k][s]) && cloudHash(mine[k][s]) === sb[s]) { o[s] = cloudClone(theirs[k][s]); down = true; }
       });
-      Object.keys(mine[k]).forEach(s => { if (!(s in theirs[k]) && syncHash(mine[k][s]) === sb[s]) { delete o[s]; down = true; } });
+      Object.keys(mine[k]).forEach(s => { if (!(s in theirs[k]) && cloudHash(mine[k][s]) === sb[s]) { delete o[s]; down = true; } });
       out[k] = o;
     }
   });
@@ -26316,12 +26340,12 @@ function cloudMerge(mine, theirs, base) {
     (mine[n] || []).forEach(m => {
       if (!m || !m.id) { res.push(m); return; }
       seen.add(m.id);
-      const t = T.get(m.id), hb = bm[m.id], hm = syncHash(m);
+      const t = T.get(m.id), hb = bm[m.id], hm = cloudHash(m);
       if (!t) {
         if (hb && hm === hb) { down = true; return; }          // gone from the cloud, untouched here: gone
         res.push(m); up = true; return;                       // new here, or changed here since: kept
       }
-      const ht = syncHash(t);
+      const ht = cloudHash(t);
       if (hm === ht) { res.push(m); return; }
       if (hm === hb) {
         // only the cloud changed it — but a result in here is not taken out by a copy that has not got it
@@ -26333,7 +26357,7 @@ function cloudMerge(mine, theirs, base) {
     });
     (theirs[n] || []).forEach(t => {
       if (!t || !t.id || seen.has(t.id)) return;
-      if (bm[t.id] && syncHash(t) === bm[t.id]) { up = true; return; }   // deleted here, untouched there: gone
+      if (bm[t.id] && cloudHash(t) === bm[t.id]) { up = true; return; }   // deleted here, untouched there: gone
       res.push(cloudClone(t)); down = true;                              // new there, or changed there since
     });
     out[n] = res;
@@ -26451,8 +26475,14 @@ async function cloudDownAll(msg) {
   if (!add.length) return msg('Everything in the cloud is already on this device.');
   if (!brace('bringing competitions down from the cloud')) return;
   const keep = ROOT.active, all = cbAll();
-  const ls = add.map(r => { const d = r.data || {}; delete d.publish; d.id = r.id; return d; });
-  ROOT = rootFrom(Object.assign({}, ROOT, { leagues: ROOT.leagues.concat(ls) }));
+  const ls = add.map(r => { const d = r.data || {}; CLOUD_LOCAL.forEach(k => delete d[k]); d.id = r.id; return d; });
+  /* A device with nothing on it opens on a blank competition nobody named.
+     Once the real ones are here it is only an empty row at the top of the
+     list, so it goes — only when nothing was ever put in it and it was never
+     in the cloud. */
+  const untouched = l => !String(l.name || '').trim() && !all[l.id] && !(l.teams || []).length && !(l.people || []).length &&
+    !(l.fixtures || []).length && !(l.regs || []).length && !(l.honours || []).length && !(l.archive || []).length;
+  ROOT = rootFrom(Object.assign({}, ROOT, { leagues: ROOT.leagues.filter(l => !untouched(l)).concat(ls) }));
   ROOT.active = leagueById(keep) ? keep : ROOT.leagues[0].id;
   add.forEach(r => { const l = leagueById(r.id); if (l) all[r.id] = { at: r.updated_at, h: cloudHashes(r.data) }; });
   cbSave(); bindDB(); save(); render(); paintLeagueBar(); buildNav();
