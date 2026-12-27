@@ -435,6 +435,49 @@ nav button.livenow.flash{animation:liveFlash 1.5s ease-in-out infinite}
 #gatePin.err{border-color:var(--bad)}
 #gateCloudW{margin-top:14px;text-align:center;display:grid;gap:8px;justify-items:center}
 #gateCloudW[hidden]{display:none}
+/* THE SIGN-IN PAGE (cloud addresses): Google's layout, our colours */
+#gate.gs .gate-box{max-width:420px;border-radius:26px;padding:34px 34px 26px}
+#gate.gs #gateTitle,#gate.gs #gatePinW,#gate.gs #gatePad,#gate.gs #gateJoin,#gate.gs #gateCode,#gate.gs #gateMsg:empty{display:none}
+#gate.gs #gateCloudW{display:block;text-align:left;margin-top:6px}
+#gate .gsHead{letter-spacing:0;text-transform:none;text-indent:0;font:500 26px/1.25 system-ui,'Segoe UI',Roboto,sans-serif;color:var(--text);margin:18px 0 4px;text-align:center}
+.gsSub{font:400 15px/1.4 system-ui,'Segoe UI',Roboto,sans-serif;color:var(--dim);text-align:center;margin-bottom:24px}
+.gfield{position:relative;margin:6px 0 4px}
+.gfield input{width:100%;box-sizing:border-box;font:400 16px system-ui,'Segoe UI',Roboto,sans-serif;padding:17px 14px 9px;
+  border:1px solid var(--line2);border-radius:6px;background:transparent;color:var(--text);outline:none;transition:border-color .15s}
+.gfield input:focus{border:2px solid var(--accent);padding:16px 13px 8px}
+.gfield label{position:absolute;left:12px;top:15px;padding:0 4px;font:400 16px system-ui,'Segoe UI',Roboto,sans-serif;color:var(--dim);
+  pointer-events:none;transition:all .15s;background:var(--panel)}
+.gfield input:focus+label,.gfield input:not(:placeholder-shown)+label{top:-8px;font-size:12px;color:var(--accent)}
+.gfield input:not(:focus):not(:placeholder-shown)+label{color:var(--dim)}
+.glink{background:none;border:0;padding:6px 0;color:var(--accent);font:600 14px system-ui,'Segoe UI',Roboto,sans-serif;cursor:pointer;border-radius:4px}
+.glink:hover{text-decoration:underline}
+.gstep{display:none}
+#gateCloud[data-step="email"] .gstep[data-for="email"],#gateCloud[data-step="pass"] .gstep[data-for="pass"]{display:block}
+.gchip{display:inline-flex;align-items:center;gap:8px;max-width:100%;margin:0 auto 14px;padding:4px 12px 4px 4px;border:1px solid var(--line2);
+  border-radius:999px;background:transparent;color:var(--text);font:500 14px system-ui,'Segoe UI',Roboto,sans-serif;cursor:pointer}
+#gateCloud[data-step="pass"] .gstep[data-for="pass"]{text-align:center}
+#gateCloud[data-step="pass"] .gfield,#gateCloud[data-step="pass"] .gshow{text-align:left}
+.gchip i{width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-style:normal;font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+.gchip:after{content:'\25BE';color:var(--dim)}
+.gshow{display:flex;align-items:center;gap:10px;margin:10px 0 2px;font:400 14px system-ui,'Segoe UI',Roboto,sans-serif;color:var(--text);cursor:pointer}
+.gshow input{width:18px;height:18px;accent-color:var(--accent)}
+#gate.gs #gcMsg{margin:4px 0 0;text-align:left}
+#gate.gs #gcMsg:empty{display:none}
+#gate.gs #gateCloud{gap:4px}
+#gate.gs #gateCloud .gcBtns{display:flex;justify-content:space-between;align-items:center;margin-top:14px}
+.btn.gnext{border-radius:999px;padding:10px 26px;font-weight:600}
+.gor{display:flex;align-items:center;gap:12px;margin:22px 0 14px;color:var(--dim);font:400 13px system-ui,sans-serif}
+.gor:before,.gor:after{content:'';flex:1;height:1px;background:var(--line2)}
+#gate.gs .btn.gbtn{width:100%;justify-content:center;border-radius:999px;padding:11px 16px}
+.gpin{display:block;margin:16px auto 0;font-weight:500;color:var(--dim)}
+.gpin:hover{color:var(--text)}
+#gateEmailGo[hidden]{display:none}
+.gacct{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 14px;padding:10px 14px;border:1px solid var(--line2);border-radius:12px;
+  background:transparent;color:var(--text);font:500 14px system-ui,'Segoe UI',Roboto,sans-serif;cursor:pointer;text-align:left}
+.gacct:hover{background:var(--chip)}
+.gacct[hidden]{display:none}
+.gacct i{width:32px;height:32px;flex:0 0 32px;border-radius:50%;background:var(--accent);color:#fff;font-style:normal;font-size:15px;display:inline-flex;align-items:center;justify-content:center}
+.gacct small{display:block;color:var(--dim);font-weight:400}
 .btn.gbtn{background:#fff!important;color:#1f1f1f!important;border:1px solid #dadce0!important;box-shadow:none!important;text-shadow:none!important;font-weight:600;display:inline-flex;align-items:center;gap:10px;padding:9px 16px}
 .btn.gbtn:hover{background:#f1f3f4!important}
 .gicon{width:18px;height:18px;flex:0 0 18px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%23FFC107' d='M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z'/%3E%3Cpath fill='%23FF3D00' d='m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z'/%3E%3Cpath fill='%234CAF50' d='M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z'/%3E%3Cpath fill='%231976D2' d='M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z'/%3E%3C/svg%3E") center/contain no-repeat}
@@ -2798,18 +2841,32 @@ tspan.gstar{fill:var(--gold)}
     <!-- Signing in with an email (Supabase), being tried on the Cloudflare
          address only: hidden everywhere else, so the tablets on the old
          address see exactly what they always did. -->
+    <!-- On the Cloudflare address the screen is a sign-in page, laid out the
+         way people know from Google (Gus): Sign in, the email, Next, then the
+         password with the email shown above it, Create account on the left,
+         Google under an "or", and the PIN one tap away for match night with
+         no internet. -->
     <div id="gateCloudW" hidden>
-      <button class="btn accent" id="gateCont" type="button" hidden></button>
-      <button class="btn gbtn" id="gateGoogle" type="button"><span class="gicon"></span>Continue with Google</button>
-      <button class="btn sm" id="gateEmail" type="button">Sign in or create an account with email</button>
-      <div id="gateCloud" hidden>
-        <input id="gcEmail" type="email" autocomplete="username" placeholder="Email" autocapitalize="off" spellcheck="false">
-        <input id="gcPass" type="password" autocomplete="current-password" placeholder="Password">
-        <div class="gcBtns"><button class="btn accent" id="gcIn" type="button">Sign in</button>
-          <button class="btn sm" id="gcUp" type="button">Create account</button>
-          <button class="btn sm" id="gcForgot" type="button">Forgot password</button></div>
+      <h2 class="gsHead" id="gsHead">Sign in</h2>
+      <div class="gsSub" id="gsSub">to continue to Outfielder Leagues</div>
+      <button class="gacct" id="gateCont" type="button" hidden></button>
+      <form id="gateCloud" data-step="email" autocomplete="on" onsubmit="return false">
+        <div class="gstep" data-for="email">
+          <div class="gfield"><input id="gcEmail" type="email" autocomplete="username" placeholder=" " autocapitalize="off" spellcheck="false"><label for="gcEmail">Email</label></div>
+          <button class="glink" id="gcForgot" type="button">Forgot password?</button>
+        </div>
+        <div class="gstep" data-for="pass">
+          <button class="gchip" id="gcWho" type="button" title="Use another email"></button>
+          <div class="gfield"><input id="gcPass" type="password" autocomplete="current-password" placeholder=" "><label for="gcPass" id="gcPassL">Enter your password</label></div>
+          <label class="gshow"><input type="checkbox" id="gcShow"> Show password</label>
+        </div>
         <div id="gcMsg" class="small"></div>
-      </div>
+        <div class="gcBtns"><button class="glink" id="gcUp" type="button">Create account</button>
+          <button class="btn accent gnext" id="gcIn" type="submit">Next</button></div>
+      </form>
+      <div class="gor"><span>or</span></div>
+      <button class="btn gbtn" id="gateGoogle" type="button"><span class="gicon"></span>Continue with Google</button>
+      <button class="glink gpin" id="gatePinGo" type="button">Sign in with a PIN instead</button>
     </div>
     <!-- Two ways out of whichever screen is up. The second only appears on
          a copy with nobody on it at all, because starting a competition
@@ -2819,6 +2876,7 @@ tspan.gstar{fill:var(--gold)}
       <button class="btn sm" id="gateHaveCode">I have a code from another machine</button>
       <button class="btn sm" id="gateNewHere" hidden>Start a brand new competition here</button>
     </div>
+    <button class="glink gpin" id="gateEmailGo" type="button" hidden>Sign in with email instead</button>
     <!-- The sign-in screen is the first thing anybody sees and often the
          only thing a stranger sees, so the name on the work goes here. -->
     <div class="copyline">© 2026 Outfielder Co</div>
@@ -25263,11 +25321,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "26 Dec 23:42 · 369f330". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 00:07 · ebdf871". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '26 Dec 23:42 · 369f330';
+const BUILD_RAW = '27 Dec 00:07 · ebdf871';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25881,6 +25939,19 @@ async function cloudAfterIn() {
          of every competition on the device. Never on a device with nobody on
          it: an email is not how a machine gets its first owner. */
       if (!p && w.role === 'coowner' && st.some(x => x.owner && !x.cloud)) p = cloudCoOwner(email);
+      /* THE OWNER THE SERVER NAMES may take a device with nobody on it (Gus:
+         sign in on the new address and start from a blank league). Golden
+         rule 5 is about a PIN typed into a box turning whoever typed it into
+         the owner; here the server has said who this is, by an account only
+         the owner holds, and nothing else on the device can be overruled
+         because there is nobody on it. A co-owner still needs the owner's
+         device first. No PIN is set: one can be chosen in Setup for
+         sign-in with no internet. */
+      if (!p && w.role === 'owner' && !st.length) {
+        ROOT.staff = [{ id: uid(), name: email.split('@')[0], email, owner: true, roles: {} }];
+        p = ROOT.staff[0];
+        setTimeout(() => toast('This device is yours. Choose a PIN in Setup \u2192 Access & data to sign in with no internet.', 'ok'), 600);
+      }
       if (p) {
         if (p.cloud && p.co) ROOT.leagues.forEach(l => { p.roles = p.roles || {}; p.roles[l.id] = 'manager'; });
         save(); gcMsg(''); unlock(p); return;
@@ -25960,7 +26031,7 @@ function cloudContinue() {
   const p = email && (ROOT.staff || []).find(x => x.cloud && String(x.email || '').toLowerCase() === email);
   b.hidden = !(cloudOn() && p);
   if (b.hidden) return;
-  b.textContent = 'Continue as ' + email;
+  b.innerHTML = '<i>' + esc((email[0] || '?').toUpperCase()) + '</i><span>Continue as ' + esc(p.name || email.split('@')[0]) + '<small>' + esc(email) + '</small></span>';
   b.onclick = async () => {
     gcMsg('Checking…');
     let w = null;
@@ -26400,12 +26471,58 @@ function cloudGateInit() {
   if (cloudOn()) cloudTickStart();
   $('gateGoogle').onclick = () => cloudGoogle();
   cloudContinue();
-  $('gateEmail').onclick = () => { $('gateCloud').hidden = !$('gateCloud').hidden; if (!$('gateCloud').hidden) $('gcEmail').focus(); };
-  $('gcIn').onclick = gateCloudIn;
-  $('gcUp').onclick = gateCloudUp;
+  $('gcIn').onclick = gsNext;
+  $('gcUp').onclick = () => { if ($('gateCloud').dataset.step === 'email' || !gsUp) { gsUp = true; gsStep('pass'); } else gateCloudUp(); };
   $('gcForgot').onclick = gateCloudForgot;
-  $('gcPass').onkeydown = e => { if (e.key === 'Enter') gateCloudIn(); };
+  $('gcWho').onclick = () => gsStep('email');
+  $('gcShow').onchange = () => { $('gcPass').type = $('gcShow').checked ? 'text' : 'password'; };
+  $('gcEmail').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); gsNext(); } };
+  $('gcPass').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); gsNext(); } };
+  $('gatePinGo').onclick = () => gsMode('pin');
+  $('gateEmailGo').onclick = () => gsMode('email');
+  gsMode(gsWant());
   if (!cloudGateInit.done) { cloudGateInit.done = true; cloudLanding(); }
+}
+/* Which face the gate shows on a cloud address: the sign-in page, or the
+   PIN keypad (match night, no internet, a referee's tablet). Remembered per
+   device, so a tablet that signs in by PIN keeps opening on the keypad. */
+const GS_KEY = 'futsal.gate.mode';
+let gsUp = false;
+const gsWant = () => { try { return localStorage.getItem(GS_KEY) === 'pin' ? 'pin' : 'email'; } catch (e) { return 'email'; } };
+function gsMode(m) {
+  const on = cloudOn() && m !== 'pin';
+  try { if (cloudOn()) localStorage.setItem(GS_KEY, on ? 'email' : 'pin'); } catch (e) {}
+  $('gate').classList.toggle('gs', on);
+  $('gateCloudW').hidden = !on;
+  $('gateEmailGo').hidden = !cloudOn() || on;
+  if (on) gsStep('email');               // every fresh gate starts at the email, as Google's does
+  else setTimeout(() => { try { $(!$('gatePin').hidden ? 'gatePin' : 'gateCodeIn').focus(); } catch (e) {} }, 60);
+}
+function gsStep(st) {
+  const f = $('gateCloud'); f.dataset.step = st;
+  if (st === 'email') gsUp = false;
+  const email = $('gcEmail').value.trim().toLowerCase();
+  $('gsHead').textContent = st === 'pass' ? (gsUp ? 'Create your account' : 'Welcome') : 'Sign in';
+  $('gsSub').textContent = st === 'pass' ? '' : 'to continue to Outfielder Leagues';
+  $('gsSub').style.display = st === 'pass' ? 'none' : '';
+  $('gcWho').innerHTML = '<i>' + esc((email[0] || '?').toUpperCase()) + '</i>' + esc(email);
+  $('gcPassL').textContent = gsUp ? 'Choose a password (6 or more characters)' : 'Enter your password';
+  $('gcPass').autocomplete = gsUp ? 'new-password' : 'current-password';
+  $('gcIn').textContent = st === 'pass' && gsUp ? 'Create account' : 'Next';
+  $('gcUp').style.visibility = st === 'pass' && gsUp ? 'hidden' : '';
+  $('gcForgot').style.display = st === 'email' ? '' : 'none';
+  $('gateCont').style.display = st === 'pass' ? 'none' : '';
+  gcMsg('');
+  setTimeout(() => { try { $(st === 'pass' ? 'gcPass' : 'gcEmail').focus(); } catch (e) {} }, 60);
+}
+function gsNext() {
+  if ($('gateCloud').dataset.step === 'email') {
+    const email = $('gcEmail').value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return gcMsg(email ? 'That does not look like an email address.' : 'Enter an email.', true);
+    return gsStep('pass');
+  }
+  if (!$('gcPass').value) return gcMsg('Enter a password.', true);
+  return gsUp ? gateCloudUp() : gateCloudIn();
 }
 function lock() {
   try { sessionStorage.removeItem(ROLE_KEY); } catch (e) {}
