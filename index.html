@@ -12465,8 +12465,36 @@ $('fxSwap').onchange = () => {
   toast(DB.season.swap ? 'The arrows are on — a player can be moved to another side from any squad.'
     : 'The arrows are off.', 'ok');
 };
-$('btnGenFx').onclick = () => {
+$('btnGenFx').onclick = async () => {
   if (!requireMgr('Generating the draw')) return;
+  /* A new draw on a shared competition replaces it on every tablet, so it is
+     only ever made from the shared copy as it stands NOW. A device whose copy
+     was two hours old (Orange still in, the finals format, two courts, from a
+     setup since changed on another device) pressed Generate on FLFC on match
+     day and its old settings overwrote the agreed three-team league
+     everywhere. So: catch up first; if it cannot be reached, no draw; and if
+     catching up changed the teams or the settings, show them and ask for the
+     press again, because the boxes on screen were not what is now true. */
+  if (syncOn()) {
+    const look = () => JSON.stringify([DB.season.draw, DB.season.format, DB.season.fx, (DB.teams || []).map(t => t.id + t.name)]);
+    const was = look();
+    toast('Checking the shared copy first\u2026');
+    SY.want = true;                                  // the whole copy, not just what is new
+    for (let i = 0; i < 3 && (SY.busy || i === 0 || SY.again); i++) { await syncTick(true); if (SY.busy) await new Promise(r => setTimeout(r, 800)); }
+    if (SY.state !== 'ok' || SY.lost || !SY.at || Date.now() - SY.at > 20000)
+      return toast('Could not reach the shared copy \u2014 no draw was made. A draw made from this tablet\u2019s copy would replace it on every device. Try again when it is online.', 'bad');
+    /* The boxes are put back from the season only as the tab is drawn, so a
+       tab left open shows what was set then even after another device's
+       settings arrived. A box a person changes here is written straight to
+       the season (fxSave on change), so a box that differs from it is stale. */
+    const o = DB.season.fx || {};
+    const stale = FXKEYS.some(k => $(k) && o[k] != null && o[k] !== '' && String($(k).value) !== String(o[k]));
+    if (look() !== was || stale) {
+      document.querySelectorAll('[data-db]').forEach(x => delete x.dataset.db);
+      render();
+      return toast('Another device changed this competition \u2014 its teams and draw settings are on screen now. Check them and press Generate again.', 'bad');
+    }
+  }
   const start = $('fxStart').value;
   if (!start) { $('fxStart').classList.add('err'); return toast('Pick the first match day first.', 'bad'); }
   /* A draw may start on any day, past ones included: a customer in another
@@ -23729,6 +23757,14 @@ async function syncTick(force) {
        what decides if a record missing from what comes down was deleted by
        somebody, or was simply never known about here. */
     let known = !!SY.shadow;
+    /* A competition that came down from the cloud meets its tablets' shared
+       copy for the first time with no picture of it here. Read as "not known"
+       that kept every record of the cloud copy the shared one no longer has
+       and sent it back up — a match deleted on the tablets since the copy was
+       uploaded came back to all of them. So the shared copy decides what
+       exists, and for a record both hold the later edit stands (docApply's
+       strict rule), so nothing newer here is lost either. */
+    const cloudFirst = !SY.shadow && typeof cbAll === 'function' && (lg in cbAll());
     if (r.empty || (r.rev || 0) < SY.rev || (drifted && r.same)) {
       /* This tablet's picture of the shared copy is wrong — it is level by
          the revision number and yet holds a different number of records, or
@@ -23789,7 +23825,12 @@ async function syncTick(force) {
       // what the shared copy no longer has is gone — but only if this tablet
       // knew the shared copy; anything unsent here is kept either way
       if (keepLost && !SY.lostBraced) { safetyCopy('the shared copy replaced this tablet\u2019s'); SY.lostBraced = true; }
-      docApply(docAsPatch(r.doc, known || bare), keepLost || mine, !!keepLost);
+      if (cloudFirst && !keepLost) {
+        const both = { set: {} };
+        SYNC_LISTS.forEach(n => { const up = {}; (r.doc[n] || []).forEach(x => { if (x && x.id) up[x.id] = 1; });
+          both.set[n] = {}; (DB[n] || []).forEach(x => { if (x && x.id && up[x.id]) both.set[n][x.id] = x; }); });
+        docApply(docAsPatch(r.doc, true), both, true);
+      } else docApply(docAsPatch(r.doc, known || bare), keepLost || mine, !!keepLost);
       // the difference the shared copy carries in itself (see drifted, above)
       /* Measured against the count the web app itself gives, not the rows in
          the copy: a web app that counts records by id (the guarded one) puts
@@ -24022,7 +24063,22 @@ const SYNC_SVG = {
 function paintSync() {
   const el = $('syncChip');
   if (!el) return;
-  if (!syncOn() || !role) { el.hidden = true; return; }
+  if (!role) { el.hidden = true; return; }
+  /* A competition synced through the cloud and not shared with PIN tablets
+     shows the cloud's sync on the same chip: a tick when in step, the arrows
+     while it goes, the line down when there is no connection (Gus could not
+     tell it was syncing at all on app.outfielderco.com). */
+  if (!syncOn()) {
+    const cl = typeof cbAll === 'function' && cloudOn() && (ROOT.active in cbAll());
+    if (!cl) { el.hidden = true; return; }
+    const off = /connection/i.test(CS.err || ''), said = CS.busy ? 'Syncing\u2026' : CS.err ? (off ? 'Offline' : 'Not syncing') : 'In step with the cloud';
+    el.hidden = false;
+    el.className = 'syncchip ' + (CS.busy ? 'work' : CS.err ? (off ? 'off' : 'bad') : 'good');
+    el.innerHTML = CS.busy ? SYNC_SVG.turn : CS.err ? (off ? SYNC_SVG.out : SYNC_SVG.bang) : SYNC_SVG.tick;
+    el.title = said + (CS.err ? ' \u2014 ' + CS.err : CS.at ? ' \u2014 ' + new Date(CS.at).toLocaleTimeString() : '');
+    el.setAttribute('aria-label', said);
+    return;
+  }
   const q = syncCount(syncDiff());
   const st = SY.state;
   // what the chip used to say, kept for the hover and for a screen reader
@@ -25332,11 +25388,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 02:42 · 5f44c0b". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 03:55 · f141ab3". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 02:42 · 5f44c0b';
+const BUILD_RAW = '27 Dec 03:55 · f141ab3';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25859,9 +25915,10 @@ function makeLeague(o) {
    What is the server's to decide stays the server's: who is the owner or a
    co-owner (app_roles), who is on which competition (members), and whether
    a write is allowed at all (the row-level rules). This file only asks.
-   A competition goes up and comes down WITHOUT its publish settings: those
-   carry the live page's key and the sharing switch, and a test copy brought
-   down with them would join the live competition (golden rule 7). */
+   A competition goes up and comes down WITH its publish settings (its web
+   app: the players' page, the form, the tablets' shared copy), so the cloud
+   address runs every competition exactly as the GitHub address does. Only
+   `joined` is the device's own (CLOUD_LOCAL). */
 const CLOUD = { url: 'https://rtoxfsqaiseezjxyozen.supabase.co', key: 'sb_publishable_dnCXCXVbF_OjDNCyntopLw_8k2FHWd3' };
 const CLOUD_SES = 'futsal.cloud';
 function cloudOn() {
@@ -26231,7 +26288,7 @@ async function cloudDown(id) {
   const r = await cloudApi('leagues?select=id,name,updated_at,data&id=eq.' + cloudQ(id));
   if (!r || !r[0]) throw new Error('That competition is not in the cloud any more.');
   const d = r[0].data || {};
-  CLOUD_LOCAL.forEach(k => delete d[k]);                          // never joins a live competition by coming down
+  CLOUD_LOCAL.forEach(k => delete d[k]);
   d.id = id;
   const here = leagueById(id);
   if (here && !ask('Replace ' + leagueName(here) + ' on this device with the copy in the cloud?')) return;
@@ -26282,12 +26339,20 @@ const cloudClone = x => x === undefined ? undefined : JSON.parse(JSON.stringify(
 const cloudCanon = x => Array.isArray(x) ? x.map(cloudCanon)
   : (x && typeof x === 'object') ? Object.keys(x).sort().reduce((o, k) => (o[k] = cloudCanon(x[k]), o), {}) : x;
 const cloudHash = x => syncHash(cloudCanon(x));
-/* What is this device's own and never travels: the live page settings
-   (golden rule 7) and `joined` — "this device came to it by a league code".
-   joined went up with everything else, so on a new device the owner the
-   server names was taken for a guest on every competition Gus's own computer
-   had joined, and read as a referee with no role on them. */
-const CLOUD_LOCAL = ['publish', 'joined'];
+/* What is this device's own and never travels: `joined` — "this device came
+   to it by a league code". It went up with everything else, so on a new
+   device the owner the server names was taken for a guest on every
+   competition Gus's own computer had joined, and read as a referee with no
+   role on them.
+   `publish` DOES travel now (Gus: app.outfielderco.com has to work exactly as
+   the GitHub address does, every competition, without setting each one up
+   again). It is the competition's own web app — the players' page, the
+   sign-up form, the bulletin and the tablets' shared copy — and the cloud
+   copy is the competition, read only by the people on it. Golden rule 7 is
+   about a TEST copy or a backup file loaded into a browser joining a live
+   competition: neither ever reaches the cloud's rows except through a real
+   account's own upload. */
+const CLOUD_LOCAL = ['joined'];
 const cloudSkip = k => CLOUD_LOCAL.includes(k) || k === 'id' || SYNC_LISTS.includes(k);
 function cloudHashes(d) {
   const h = { meta: {}, sub: {} };
@@ -26367,9 +26432,13 @@ function cloudMerge(mine, theirs, base) {
 // what came down is written into the league as it stands here, its live page settings kept
 function cloudApply(L, d) {
   Object.keys(L).forEach(k => { if (!cloudSkip(k) && !(k in d)) delete L[k]; });
-  Object.keys(d).forEach(k => { if (k !== 'publish' && k !== 'id') L[k] = d[k]; });
+  const pubWas = JSON.stringify(L.publish || null);
+  Object.keys(d).forEach(k => { if (k !== 'id') L[k] = d[k]; });
   if (L.id !== ROOT.active) { try { syncQuiet = true; save(); } finally { syncQuiet = false; } return; }
   bindDB();
+  /* The competition's web app arrived (or changed) from the cloud: start, or
+     restart, the tablets' sync on it here and now, as joining by code would. */
+  if (JSON.stringify(L.publish || null) !== pubWas && typeof syncSwitch === 'function') setTimeout(syncSwitch, 0);
   if (typeof rememberSaved === 'function') rememberSaved();   // what came down is not this device's edit
   try { syncQuiet = true; save(); } finally { syncQuiet = false; }
   if (role) { render(); liveTicker(); paintLeagueBar(); }
@@ -26406,9 +26475,15 @@ async function cloudSyncOne(id, create) {
     const mine = cloudPack(L);
     let send = null, down = false;
     if (theirs) {
-      delete theirs.publish;
+      CLOUD_LOCAL.forEach(k => delete theirs[k]);
+      /* A copy of the app from before the web app travelled saves a
+         competition without it. That is an old phone leaving it out, never
+         somebody taking it away: what is here stays, and goes back up. */
+      const pubLost = !theirs.publish && !!mine.publish;
+      if (pubLost) theirs.publish = mine.publish;
       const m = cloudMerge(mine, theirs, B && B.h);
       if (m.down) { cloudApply(L, m.data); down = true; }
+      if (pubLost) m.up = true;
       if (m.up) send = cloudPack(leagueById(id));     // after the save, which may have tidied it
       else { all[id] = { at: seenAt, h: cloudHashes(theirs) }; cbSave(); return down ? 'down' : 'same'; }
     } else {
@@ -26446,6 +26521,7 @@ function cloudTickStart() {
   addEventListener('online', () => cloudSyncNow(true));
 }
 function paintCloudSync() {
+  if (typeof paintSync === 'function') paintSync();     // the chip at the top says the same
   const s = $('clSync');
   if (!s) return;
   const on = ROOT.active in cbAll();
