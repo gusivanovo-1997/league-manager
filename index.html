@@ -13656,6 +13656,12 @@ function drawShape(reg) {
     const d = Math.round((new Date(days[1]) - new Date(days[0])) / 86400000);
     if (d > 0) gap = d;
   }
+  /* A draw played in one day (Gus: FLFC's Sundays). Every round on the same
+     date read as "no gap found" and fell back to a week, so a team brought
+     into the draw sent the rounds after it out over the next seven weeks.
+     All on one date — and more than one round, or a draw set with no days
+     between rounds — is one day, and stays one. */
+  if (days.length && new Set(days).size === 1 && (rounds.length > 1 || +DB.season.gap === 0)) gap = 0;
   if (times.length > 1) { const d = toMins(times[1]) - toMins(times[0]); if (d > 0) slot = d; }
   return {
     startMins: times.length ? toMins(times[0]) : 18 * 60, slot, gap,
@@ -13777,14 +13783,25 @@ function planJoin(newId, meetings) {
     rks.forEach((r, ri) => byRound[r].forEach((f, i) => { f.homeId = turned[ri][i][0]; f.awayId = turned[ri][i][1]; }));
     const pick = dealTimes(rks.map(r => byRound[r].map(f => [f.homeId, f.awayId])), ctx.shape.courts,
       timeSeed(ctx.kept, ctx.shape.startMins, ctx.shape.slot));
+    /* On one day the rounds follow each other: each starts on the slot after
+       the last kick-off before it (the rounds kept, then each new one), not
+       back at the first kick-off of the day. A weekly draw starts every
+       round at the same time, as before. */
+    const oneDay = ctx.shape.gap === 0;
+    let base = 0;
+    if (oneDay && ctx.kept.length) {
+      const last = Math.max.apply(null, ctx.kept.map(f => f.time ? toMins(f.time) : ctx.shape.startMins));
+      base = Math.round((last - ctx.shape.startMins) / ctx.shape.slot) + 1;
+    }
     rks.forEach((r, ri) => {
       const on = {};
       byRound[r].forEach((f, i) => {
         const s = pick[ri][i];
         on[s] = (on[s] || 0) + 1;
-        f.time = fmtMins(ctx.shape.startMins + s * ctx.shape.slot);
+        f.time = fmtMins(ctx.shape.startMins + ((oneDay ? base : 0) + s) * ctx.shape.slot);
         f.court = ctx.shape.courts > 1 ? String(on[s]) : '';
       });
+      if (oneDay) base += Math.max.apply(null, pick[ri]) + 1;
     });
   }
   const newTeamGames = out.filter(f => f.homeId === newId || f.awayId === newId).length;
@@ -25524,11 +25541,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 08:13 · 036338b". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 08:18 · 552e879". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 08:13 · 036338b';
+const BUILD_RAW = '27 Dec 08:18 · 552e879';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
