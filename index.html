@@ -23782,12 +23782,21 @@ async function syncPost(body, cfg) {
   catch (e) { r = null; }
   finally { clearTimeout(bell); }
   if (!r) return { ok: false, off: true, error: navigator.onLine === false ? 'no internet connection' : 'could not reach the web app' };
-  try { j = await r.json(); } catch (e) {}
+  let txt = '';
+  try { txt = await r.text(); j = JSON.parse(txt); } catch (e) {}
+  /* A web app deployed but never ALLOWED in Google (Gus: Victory Sofive)
+     answers a read and fails every send with Google's own error page. It is
+     not the network and waiting will not mend it: say what to do. */
+  if (!j && /do not have permission|authorization is required|Required permissions/i.test(txt))
+    return { ok: false, perm: true, error: SYNC_PERM };
   if (!j) return { ok: false, error: 'the web app did not answer as expected' };
   if (!j.ok && j.error === 'empty page') return { ok: false, old: true, error: 'the web app is an older version — copy the setup script again and deploy a new version' };
   return j;
 }
 
+const SYNC_PERM = 'this competition\u2019s web app has not been given permission in Google yet, so nothing can be sent. ' +
+  'Whoever made it opens the script, chooses doGet, presses Run, then Review permissions \u2192 Advanced \u2192 Go to \u2026 \u2192 Allow, ' +
+  'and deploys a New version (Deploy \u2192 Manage deployments). The work on this device is safe and goes up by itself once that is done';
 var syncQuiet = false;                       // a save made by the sync must not bounce straight back (var: save() reads it from the top of the file)
 async function syncTick(force) {
   if (!syncOn() || SY.lg !== ROOT.active) return;
@@ -24156,7 +24165,8 @@ async function catchUp() {
   finally { CU.busy = false; }
   CU.fresh = ok && ROOT.active === lg;
   if (!ok && Date.now() - CU.said > 600000) { CU.said = Date.now();
-    toast('Could not reach the other devices \u2014 this device is on its own copy for now and catches up as soon as it is online.', 'bad'); }
+    toast(SY.err === SYNC_PERM ? 'Not sending: ' + SYNC_PERM + '.'
+      : 'Could not reach the other devices \u2014 this device is on its own copy for now and catches up as soon as it is online.', 'bad'); }
   return ok;
 }
 // a tablet picked up after a while asleep asks straight away, without stopping anybody
@@ -25563,11 +25573,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 22:06 · f7fae18". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 22:26 · 6eb5f94". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 22:06 · f7fae18';
+const BUILD_RAW = '27 Dec 22:26 · 6eb5f94';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
