@@ -24043,6 +24043,68 @@ addEventListener('visibilitychange', () => { if (!document.hidden) { SY.due = 0;
 /* Starting again on a different league: its own revision, its own shadow,
    its own queue. */
 function syncSwitch() { clearInterval(SY.pull); syncLoad(); paintSync(); syncLoop(); }
+/* CATCH UP BEFORE ANYTHING IS DONE (Gus, after FLFC's agreed three-team night
+   was overwritten by a device two hours behind). Signing in, by PIN or by
+   email, moving to another competition, or picking up a tablet that sat
+   asleep, puts a veil over the screen until this device has the latest copy:
+   the whole shared copy from the other tablets, and the cloud's where it
+   syncs there. Nothing can be pressed on the old picture meanwhile, so
+   nothing old is sent out as if it were new. A device that cannot reach
+   either in a few seconds is let in on its own copy (match night works with
+   no signal) and is told so; the Generate draw guard still stops it
+   replacing a shared competition from there. */
+const CU = { busy: false, away: 0 };
+function cuVeil(on, msg) {
+  let v = $('cuVeil');
+  if (!v && on) {
+    v = document.createElement('div'); v.id = 'cuVeil';
+    v.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(6,9,18,.82);backdrop-filter:blur(3px);color:#fff;font:600 16px/1.4 system-ui,sans-serif;text-align:center;padding:24px';
+    document.body.appendChild(v);
+  }
+  if (!v) return;
+  v.hidden = !on;
+  if (on) v.innerHTML = '<div><div class="cuSpin" style="width:34px;height:34px;margin:0 auto 14px;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:cuspin 0.9s linear infinite"></div>' +
+    esc(msg || 'Getting the latest from the other devices\u2026') + '<div style="font-weight:400;font-size:13px;opacity:.75;margin-top:6px">So nothing old on this device is sent out as new.</div></div>' +
+    '<style>@keyframes cuspin{to{transform:rotate(360deg)}}</style>';
+}
+async function catchUp(why) {
+  const shared = syncOn();
+  const cl = typeof cloudReady === 'function' && cloudReady() && (ROOT.active in cbAll());
+  if ((!shared && !cl) || CU.busy) return null;
+  CU.busy = true;
+  const lg = ROOT.active, nap = ms => new Promise(r => setTimeout(r, ms));
+  cuVeil(true, why);
+  let ok = true;
+  try {
+    const work = (async () => {
+      if (cl) { await cloudSyncNow(false); if (CS.err) ok = false; }
+      if (shared && ROOT.active === lg) {
+        SY.want = true;                                   // the whole copy, not only what is new
+        for (let i = 0; i < 6; i++) {
+          await syncTick(true);
+          if (!SY.busy && !SY.again && !SY.lost && SY.state === 'ok') break;
+          await nap(700);
+        }
+        if (SY.state !== 'ok' || SY.lost) ok = false;
+      }
+    })();
+    const done = await Promise.race([work.then(() => true), nap(9000).then(() => false)]);
+    if (!done) ok = false;
+  } catch (e) { ok = false; }
+  finally { cuVeil(false); CU.busy = false; }
+  if (ROOT.active === lg && role) {
+    document.querySelectorAll('[data-db]').forEach(x => delete x.dataset.db);   // every box shows what is true now
+    render(); paintLeagueBar(); paintSync();
+  }
+  if (!ok) toast('Could not reach the other devices \u2014 you are on this device\u2019s own copy. It catches up as soon as it is online.', 'bad');
+  return ok;
+}
+// a tablet picked up after a while asleep catches up before it is used (not over a match being scored)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { CU.away = Date.now(); return; }
+  if (role && CU.away && Date.now() - CU.away > 120000 && !live.id) catchUp('Catching up after a while away\u2026');
+  CU.away = 0;
+});
 addEventListener('online', () => { pubSoon(true); syncSoon(true); });
 
 /* Four signs for four states. Two arrows going round mean this tablet is
@@ -25388,11 +25450,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 03:55 · f141ab3". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 04:15 · bf13356". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 03:55 · f141ab3';
+const BUILD_RAW = '27 Dec 04:15 · bf13356';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25793,6 +25855,7 @@ function unlock(person) {
   buildNav();
   go(lastView());                         // back where this tab was, or Home if it is new
   syncSwitch();
+  catchUp('Signed in \u2014 getting the latest before you start\u2026');
   if (!isMgr()) toast('Referee access — you can run matches and log goals and cards.');
   if (realOwner()) agApplyHolds();          // a payment that fell overdue since last time takes effect now
   else setTimeout(() => holdRemind(me), 400);
@@ -25826,6 +25889,7 @@ function switchLeague(id) {
   go('dash');
   liveTicker();
   syncSwitch();
+  catchUp('Getting the latest of ' + leagueName(l) + '\u2026');
   toast('Now in ' + leagueName(l) + '.');
 }
 function closeLeagueMenu() { const m = $('lgMenu'); if (m) m.remove(); }
