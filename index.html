@@ -7520,9 +7520,12 @@ function bootRaceModel() {
      in play — a night whose drawn games are all played is in the roll
      already, but it only climbs the chart once somebody presses Finish.
      A night gone by from before there was a Finish button still counts. */
-  const inPlay = seriesTonight();
-  const dates = [...new Set((T.roll || []).map(n => n.date).filter(Boolean))]
-    .filter(d => nightShut(d) || d !== inPlay).sort();
+  /* A NIGHT WITH A WINNER CLIMBS THE CHART. It used to wait for Finish the
+     night as well, so a night played out — every game in, the title on the
+     Titles card — left the chart saying the race had not started (Gus,
+     Victory Sofive). Every night on the roll has its winner, finished or
+     not, and that is what the chart reads now. */
+  const dates = [...new Set((T.roll || []).map(n => n.date).filter(Boolean))].sort();
   if (!dates.length) return { dates, series: [] };
   const per = {}, scored = {};                      // per[pid][date] = goals that night
   (DB.fixtures || []).forEach(f => {
@@ -7539,6 +7542,7 @@ function bootRaceModel() {
      named — moved no line at all, and a row of those played out as the
      whole field running flat across the chart with nothing happening. The
      race is the goals, so it steps from one night with goals to the next. */
+  const nights = dates.slice();                     // every night with a winner, for vizBootRace's "why"
   const steps = dates.filter(d => scored[d]);
   dates.length = 0; steps.forEach(d => dates.push(d));
   const series = Object.keys(per).map(pid => {
@@ -7553,13 +7557,24 @@ function bootRaceModel() {
     x.mark = '<circle r="' + (M / 2 - 1) + '" fill="' + esc(x.colour) + '" stroke="rgba(255,255,255,.85)" stroke-width="2"/>' +
       '<text class="race-ini" text-anchor="middle" dy=".35em">' + esc(raceInitials(x.name)) + '</text>';
   });
-  return { dates, series };
+  return { dates, series, nights };
 }
 function vizBootRace() {
   const m = bootRaceModel();
   if (!m) return '<div class="empty">Goalscorers are not being counted in this competition.</div>';
-  if (!m.dates.length) return '<div class="empty">The first night finished starts the race.</div>';
-  if (!m.series.length) return '<div class="empty">No goals yet on a finished night.</div>';
+  if (!(m.nights || m.dates).length) return '<div class="empty">The first night with a winner starts the race.</div>';
+  /* Say WHY nothing is drawn: a goal tapped on the team rather than on a
+     player, or scored by a guest, counts for the team and not on the boot. */
+  if (!m.series.length) {
+    const fx = (DB.fixtures || []).filter(f => f && f.stage === 'regular' && f.status === 'final' && (m.nights || m.dates).indexOf(f.date) >= 0);
+    const gs = [].concat.apply([], fx.map(f => (f.events || []).filter(e => e.type === 'goal')));
+    const guest = gs.filter(e => e.personId && isGuest(e.personId)).length;
+    const why = !gs.length && fx.some(f => +f.homeGoals || +f.awayGoals)
+      ? 'The goals were put on the score without naming a scorer. Tap the ball beside the player who scored, or name them in Edit result, and the race draws.'
+      : guest ? 'The goals were scored by guests, and a guest\u2019s goal counts for the team only. Add the players to the team squads (Teams & Players) and the race draws.'
+      : 'No goals yet on a night with a winner.';
+    return '<div class="empty">' + esc(why) + '</div>';
+  }
   const rounds = m.dates.map(d => ((DB.fixtures || []).find(f => f && f.stage === 'regular' && f.date === d) || {}).round || 1);
   // the leader drawn last, so his badge rides on top
   /* Eight seconds, start to finish, however many nights there are: a short
@@ -25573,11 +25588,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 22:26 · 6eb5f94". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 23:02 · 03c5180". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 22:26 · 6eb5f94';
+const BUILD_RAW = '27 Dec 23:02 · 03c5180';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
