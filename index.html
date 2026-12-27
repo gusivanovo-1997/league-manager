@@ -11134,6 +11134,16 @@ function crossRows() {
   return by;
 }
 const seasonOrder = s => (+s.year || 0) * 10 + (+((/season\s*(\d+)/i.exec(s.ord || s.title || '') || [])[1]) || 0);
+/* Seasons in the order they were PLAYED (Gus: FLFC's read 6th, 20th, 13th).
+   "Season N" is only the order they were kept in, and a season kept again
+   later (put back from a backup) went to the end. The last match date of a
+   kept season decides; "Season N" and the moment it was kept only break a
+   tie, or stand in for a season with no dates. */
+const seasonPlayed = s => { const fx = (s && s.rec && s.rec.fx) || [];
+  return fx.reduce((m, f) => f && f.date && f.date > m ? f.date : m, ''); };
+const seasonCmp = (a, b) => { const pa = seasonPlayed(a), pb = seasonPlayed(b);
+  if (pa && pb && pa !== pb) return pa < pb ? -1 : 1;
+  return seasonOrder(a) - seasonOrder(b) || (+(a.rec && a.rec.at) || 0) - (+(b.rec && b.rec.at) || 0); };
 /* The histories, never a blank Players tab: should the other competitions on
    this machine still fail to read, the players are listed from this one alone. */
 function careersSafe() {
@@ -11156,7 +11166,7 @@ function careers() {
     return o; };
   const list = (DB.archive || []).filter(a => mine.indexOf(a) < 0)
     .map(a => { try { return season(a, false); } catch (e) { console.warn('history: a kept season skipped', e); return null; } }).filter(Boolean)
-    .sort((a, b) => seasonOrder(a) - seasonOrder(b) || String(a.rec.at).localeCompare(String(b.rec.at)));
+    .sort(seasonCmp);
   if (liveRec) list.push(season(liveRec, true));
   const by = {};
   const blank = pid => ({ pid, n: '', rows: [], teams: [], P: 0, G: 0, A: 0, H: 0, Y: 0, R: 0, M: 0, RM: 0, C: 0, S: 0 });
@@ -11199,7 +11209,7 @@ function careers() {
     if (p) { c.n = fullName(p); c.g = !!p.guest; }
     c.now = personTeam(c.pid);
     // oldest first, the season being played last
-    c.rows.sort((a, b) => (a.s.live ? 1 : 0) - (b.s.live ? 1 : 0) || seasonOrder(a.s) - seasonOrder(b.s));
+    c.rows.sort((a, b) => (a.s.live ? 1 : 0) - (b.s.live ? 1 : 0) || seasonCmp(a.s, b.s));
   });
   return { list, by };
 }
@@ -11419,11 +11429,10 @@ function renderSeasonsOnRecord(data) {
   card.style.display = isMgr() ? '' : 'none';
   if (!isMgr()) return;
   const arch = data.list.filter(s => !s.live).slice().reverse();
-  $('plSeasonList').innerHTML = arch.length ? '<div class="tbl-wrap"><table><tr><th>Season</th><th class="num">Matches</th><th class="num">Players</th><th>Champions</th><th>Saved</th><th></th></tr>' +
+  $('plSeasonList').innerHTML = arch.length ? '<div class="tbl-wrap"><table><tr><th>Season</th><th class="num">Matches</th><th class="num">Players</th><th>Champions</th><th></th></tr>' +
     arch.map(s => '<tr><td><b>' + esc(s.title) + '</b>' + (s.rec.name && s.rec.name !== s.title ? ' <span class="muted small">' + esc(s.rec.name) + '</span>' : '') + '</td>' +
       '<td class="num">' + (s.games || 0) + '</td><td class="num">' + Object.keys(s.pl || {}).length + '</td>' +
       '<td>' + (s.champ ? teamChip(s, s.champ) : '<span class="muted">—</span>') + '</td>' +
-      '<td class="small muted">' + esc(fmtDate(String(s.rec.at || '').slice(0, 10))) + '</td>' +
       '<td style="text-align:right"><button class="btn sm bad" data-arcdel="' + esc(s.id) + '">×</button></td></tr>').join('') + '</table></div>'
     : '<div class="empty">None yet — a season is kept here when the next draw is made.</div>';
   // competitions left out of the history, each one a tap from coming back
@@ -25554,11 +25563,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 08:23 · 25c463d". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 11:08 · c564044". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 08:23 · 25c463d';
+const BUILD_RAW = '27 Dec 11:08 · c564044';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
