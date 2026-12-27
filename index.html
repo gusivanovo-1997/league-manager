@@ -24703,7 +24703,7 @@ async function joinFromCode(raw, atGate) {
   if (!atGate) role = roleIn(open);
   save();
   if (atGate) { syncLoop(); return added || -1; }
-  paintLeagueBar(); paintAccess(); buildNav(); go('dash'); liveTicker(); syncLoop();
+  paintLeagueBar(); paintAccess(); paintRole(); buildNav(); go('dash'); liveTicker(); syncLoop();
   toast(!added ? 'Already here — opened ' + leagueName(open) + '.'
     : plural(added, 'league') + ' added' + (had ? ', ' + had + ' already here' : '') +
       '. ' + leagueName(open) + ' is open' +
@@ -25563,11 +25563,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 11:08 · c564044". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 22:06 · f7fae18". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 11:08 · c564044';
+const BUILD_RAW = '27 Dec 22:06 · f7fae18';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25706,7 +25706,13 @@ const isMgr = () => role === 'manager';
    still in charge on a second tablet that was set up with its own PIN
    before it joined. Being shut out of your own competition because you
    installed the tool twice would be a cure worse than the illness. */
+/* A joined league that names NO owner at all (Gus: a coworker's Victory
+   Sofive, whose shared copy was never sent up, so it came down empty) is the
+   machine owner's to run until one arrives: nobody else can claim it, and
+   with no role the owner was drawn as a referee and locked out of the setup.
+   Once the league's own owner comes down (ownerId), the rules below decide. */
 const ownsLeague = (p, l) => !!(p && ((p.owner && !(l && l.joined)) ||
+  (p.owner && l && l.joined && !l.ownerId && !l.ownerRec) ||
   (p.co && !p.owner && l && rolesOf(p)[l.id]) ||
   (l && l.ownerId && (l.ownerId === p.id || (p.aka || []).indexOf(l.ownerId) >= 0))));
 /* THE SAME OWNER, SET UP TWICE. Gus set an owner PIN on this computer, made
@@ -25752,7 +25758,16 @@ const myLeaguesFor = p => !p ? [] : p.owner ? ROOT.leagues.slice()
   : ROOT.leagues.filter(l => rolesOf(p)[l.id] || (l.ownerId && l.ownerId === p.id));
 const myLeagues = () => myLeaguesFor(me);
 const roleIn = l => !me || !l ? null : ownsLeague(me, l) ? 'manager' : rolesOf(me)[l.id] || null;
-const roleWord = () => ownerHere() ? (me.co && !me.owner ? 'co-owner' : 'owner') : isMgr() ? 'manager' : 'referee';
+// no role on this competition is not "referee" (it read as one, and stayed)
+const roleWord = () => ownerHere() ? (me.co && !me.owner ? 'co-owner' : 'owner') : isMgr() ? 'manager' : role ? 'referee' : 'no role here';
+/* The name and role at the top. Switching competition or making one changes
+   the role, and the label used to keep the old one (Gus: "referee" followed
+   him from one competition to the next). */
+function paintRole() {
+  if (!me || !$('roleChip')) return;
+  $('roleChip').className = 'rolechip' + (isMgr() ? '' : ' ref');
+  $('roleName').textContent = whoLabel();
+}
 const whoLabel = () => !me ? '' : (me.name || '').trim().toLowerCase() === roleWord() ? me.name : me.name + ' · ' + roleWord();
 function requireOwner(what) {
   if (ownerHere()) return true;
@@ -25998,6 +26013,7 @@ function switchLeague(id) {
   if (typeof attKey !== 'undefined') attKey = null;
   paintLeagueBar();
   paintAccess();
+  paintRole();
   buildNav();
   go('dash');
   liveTicker();
@@ -26080,7 +26096,7 @@ function makeLeague(o) {
   save();
   dropStaleLive();
   document.querySelectorAll('[data-db]').forEach(x => delete x.dataset.db);
-  paintLeagueBar(); buildNav(); go('dash'); liveTicker();
+  paintLeagueBar(); paintRole(); buildNav(); go('dash'); liveTicker();
   toast(leagueName(l) + ' created — add its teams and draw.', 'ok');
 }
 /* ── THE CLOUD (Supabase), first step ──
