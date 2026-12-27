@@ -18455,6 +18455,28 @@ function backup() {
    restore usually wants — it drops into the league you have open — but this
    is the one to keep, because losing the browser loses all of them at once
    and a per-league file only ever brings one of them back. */
+/* Every competition is asked for what the other devices did before the file
+   is written (Gus: a competition changed on another device and never opened
+   here went into the backup as this device last saw it). The open one
+   catches up, the others through bgPull, the cloud settles every one it
+   holds; whatever does not answer in 20 seconds goes in as it is, and the
+   toast says which. */
+async function backupAllFresh() {
+  if (!isOwner()) return backupAll();
+  toast('Getting the latest of every competition before the backup\u2026');
+  const nap = ms => new Promise(r => setTimeout(r, ms));
+  const work = Promise.all([
+    catchUp(),
+    bgAll(),
+    typeof cloudReady === 'function' && cloudReady() ? cloudSyncNow(true) : null
+  ]);
+  const rs = await Promise.race([work, nap(20000).then(() => null)]);
+  const off = rs && Array.isArray(rs[1]) ? rs[1].filter(x => x[1] === 'off').map(x => leagueName(leagueById(x[0]))) : null;
+  backupAll();
+  if (!rs) toast('Backup saved \u2014 some competitions did not answer in time and went in as this device has them.', 'bad');
+  else if (off && off.length) toast('Backup saved \u2014 could not reach ' + off.join(', ') + '; ' + (off.length === 1 ? 'it went' : 'they went') + ' in as this device has ' + (off.length === 1 ? 'it' : 'them') + '.', 'bad');
+  else toast('Backup saved, every competition up to date.', 'ok');
+}
 function backupAll() {
   /* The owner's, and nobody else's. This file is every competition on the
      machine AND the whole staff list — every person's PIN in plain text,
@@ -18476,7 +18498,7 @@ function backupAll() {
   download('outfielder-all-competitions-' + todayISO() + '.json', JSON.stringify(out, null, 1), 'application/json');
 }
 $('btnBackup2').onclick = backup;
-$('btnBackupAll').onclick = backupAll;
+$('btnBackupAll').onclick = backupAllFresh;
 $('btnSafety').onclick = safetyBack;
 const restore = () => { if (requireMgr('Restoring a backup')) $('restoreInput').click(); };
 $('btnRestore2').onclick = restore;
@@ -24043,68 +24065,113 @@ addEventListener('visibilitychange', () => { if (!document.hidden) { SY.due = 0;
 /* Starting again on a different league: its own revision, its own shadow,
    its own queue. */
 function syncSwitch() { clearInterval(SY.pull); syncLoad(); paintSync(); syncLoop(); }
-/* CATCH UP BEFORE ANYTHING IS DONE (Gus, after FLFC's agreed three-team night
-   was overwritten by a device two hours behind). Signing in, by PIN or by
-   email, moving to another competition, or picking up a tablet that sat
-   asleep, puts a veil over the screen until this device has the latest copy:
-   the whole shared copy from the other tablets, and the cloud's where it
-   syncs there. Nothing can be pressed on the old picture meanwhile, so
-   nothing old is sent out as if it were new. A device that cannot reach
-   either in a few seconds is let in on its own copy (match night works with
-   no signal) and is told so; the Generate draw guard still stops it
-   replacing a shared competition from there. */
-const CU = { busy: false, away: 0 };
-function cuVeil(on, msg) {
-  let v = $('cuVeil');
-  if (!v && on) {
-    v = document.createElement('div'); v.id = 'cuVeil';
-    v.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(6,9,18,.82);backdrop-filter:blur(3px);color:#fff;font:600 16px/1.4 system-ui,sans-serif;text-align:center;padding:24px';
-    document.body.appendChild(v);
-  }
-  if (!v) return;
-  v.hidden = !on;
-  if (on) v.innerHTML = '<div><div class="cuSpin" style="width:34px;height:34px;margin:0 auto 14px;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:cuspin 0.9s linear infinite"></div>' +
-    esc(msg || 'Getting the latest from the other devices\u2026') + '<div style="font-weight:400;font-size:13px;opacity:.75;margin-top:6px">So nothing old on this device is sent out as new.</div></div>' +
-    '<style>@keyframes cuspin{to{transform:rotate(360deg)}}</style>';
-}
-async function catchUp(why) {
+/* CATCHING UP, WITHOUT STOPPING ANYBODY (Gus). The first try put a veil over
+   the screen at every sign-in and it never lifted (its inline display:flex
+   beat the hidden attribute) — and a screen held for a check is the wrong
+   idea anyway. The shared copy carries its own flag: a revision number that
+   moves on every change. Asking "anything since revision N?" is one small
+   request that answers "same" when nothing moved, so:
+   - signing in, switching competition, or picking a tablet up after a while
+     asleep asks at once, in the background, for the open competition (the
+     whole copy, SY.want) and settles the cloud; the screen stays usable,
+     and `CU.fresh` says whether this device has heard back since;
+   - every competition that is NOT open is asked the same question every
+     ten minutes and on sign-in (`bgPull` / `bgAll`); one that moved is
+     brought up to date where it sits, without being opened;
+   - Back up everything asks every competition first, so the file holds what
+     the other devices did, not what this one last saw;
+   - Generate draw on a shared competition still catches up first and
+     refuses on a copy it could not check. */
+const CU = { busy: false, away: 0, fresh: false, said: 0 };
+async function catchUp() {
   const shared = syncOn();
   const cl = typeof cloudReady === 'function' && cloudReady() && (ROOT.active in cbAll());
-  if ((!shared && !cl) || CU.busy) return null;
-  CU.busy = true;
+  if (!shared && !cl) { CU.fresh = true; return true; }
+  if (CU.busy) return null;
+  CU.busy = true; CU.fresh = false;
   const lg = ROOT.active, nap = ms => new Promise(r => setTimeout(r, ms));
-  cuVeil(true, why);
   let ok = true;
   try {
-    const work = (async () => {
-      if (cl) { await cloudSyncNow(false); if (CS.err) ok = false; }
-      if (shared && ROOT.active === lg) {
-        SY.want = true;                                   // the whole copy, not only what is new
-        for (let i = 0; i < 6; i++) {
-          await syncTick(true);
-          if (!SY.busy && !SY.again && !SY.lost && SY.state === 'ok') break;
-          await nap(700);
-        }
-        if (SY.state !== 'ok' || SY.lost) ok = false;
+    if (cl) { await cloudSyncNow(false); if (CS.err) ok = false; }
+    if (shared && ROOT.active === lg) {
+      SY.want = true;                                   // the whole copy, not only what is new
+      for (let i = 0; i < 4; i++) {
+        await syncTick(true);
+        if (!SY.busy && !SY.again && !SY.lost && SY.state === 'ok') break;
+        await nap(500);
       }
-    })();
-    const done = await Promise.race([work.then(() => true), nap(9000).then(() => false)]);
-    if (!done) ok = false;
+      if (SY.state !== 'ok' || SY.lost) ok = false;
+    }
   } catch (e) { ok = false; }
-  finally { cuVeil(false); CU.busy = false; }
-  if (ROOT.active === lg && role) {
-    document.querySelectorAll('[data-db]').forEach(x => delete x.dataset.db);   // every box shows what is true now
-    render(); paintLeagueBar(); paintSync();
-  }
-  if (!ok) toast('Could not reach the other devices \u2014 you are on this device\u2019s own copy. It catches up as soon as it is online.', 'bad');
+  finally { CU.busy = false; }
+  CU.fresh = ok && ROOT.active === lg;
+  if (!ok && Date.now() - CU.said > 600000) { CU.said = Date.now();
+    toast('Could not reach the other devices \u2014 this device is on its own copy for now and catches up as soon as it is online.', 'bad'); }
   return ok;
 }
-// a tablet picked up after a while asleep catches up before it is used (not over a match being scored)
+// a tablet picked up after a while asleep asks straight away, without stopping anybody
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { CU.away = Date.now(); return; }
-  if (role && CU.away && Date.now() - CU.away > 120000 && !live.id) catchUp('Catching up after a while away\u2026');
+  if (role && CU.away && Date.now() - CU.away > 120000) { catchUp(); bgAll(); }
   CU.away = 0;
 });
+/* One competition that is not open: has its shared copy moved since this
+   device last heard? The question is asked with nothing touched; only when
+   the answer carries changes is that competition put in the window for one
+   synchronous moment (inLeague), the changes laid in exactly as its own sync
+   would lay them (anything not yet sent from here is kept), saved, and the
+   window put back. Nothing is sent from here: what this device has of its
+   own for that competition goes up when it is next opened. */
+async function bgPull(id) {
+  const L = leagueById(id);
+  if (!L || id === ROOT.active || L.demo) return 'skip';
+  const c = Object.assign({ url: '', key: '', share: false }, L.publish || {});
+  if (!(c.url && c.key && c.share)) return 'none';
+  let saved = null; try { saved = JSON.parse(localStorage.getItem(SYNCKEY + '.' + id) || 'null'); } catch (e) {}
+  const rev = saved && saved.shadow ? (saved.rev || 0) : 0;
+  const r = await syncPost({ action: 'pull', rev }, c);
+  if (!r || !r.ok) return 'off';
+  if (r.empty || (!r.doc && !(r.steps && r.steps.length))) return 'same';
+  if (id === ROOT.active || !leagueById(id)) return 'skip';       // opened meanwhile: its own sync has it
+  if (rev && (r.rev || 0) < rev) return 'skip';                    // gone backwards: left for when it is opened
+  const keepSY = SY, keepSaved = SAVED;
+  try {
+    inLeague(id, () => {
+      syncLoad();
+      const mine = syncDiff();
+      const known = !!SY.shadow, cloudFirst = !known && typeof cbAll === 'function' && (id in cbAll());
+      if (r.doc) {
+        const bare = !(DB.teams || []).length && !(DB.fixtures || []).length;
+        SY.shadow = shadowOf(r.doc); SY.rfin = {}; noteFinals(r.doc.fixtures);
+        if (cloudFirst) {
+          const both = { set: {} };
+          SYNC_LISTS.forEach(n => { const up = {}; (r.doc[n] || []).forEach(x => { if (x && x.id) up[x.id] = 1; });
+            both.set[n] = {}; (DB[n] || []).forEach(x => { if (x && x.id && up[x.id]) both.set[n][x.id] = x; }); });
+          docApply(docAsPatch(r.doc, true), both, true);
+        } else docApply(docAsPatch(r.doc, known || bare), mine);
+        SY.nskew = {};
+        SYNC_LISTS.forEach(n => { SY.nskew[n] = (r.n && typeof r.n[n] === 'number' ? r.n[n] : (r.doc[n] || []).length) -
+          Object.keys(SY.shadow[n] || {}).length; });
+      } else r.steps.forEach(st => { shadowApply(st); docApply(st, mine); });
+      SY.rev = r.rev || SY.rev; SY.at = Date.now();
+      rememberSaved();                                  // what came down is not this device's edit
+      try { syncQuiet = true; save(); } finally { syncQuiet = false; }
+      syncStore();
+    });
+  } finally { SY = keepSY; SAVED = keepSaved; }
+  return 'took';
+}
+// every competition that is not open, side by side; returns what each said
+const BG = { at: 0, busy: null };
+function bgAll() {
+  if (BG.busy) return BG.busy;
+  const ids = ROOT.leagues.filter(l => l.id !== ROOT.active).map(l => l.id);
+  BG.busy = Promise.all(ids.map(id => bgPull(id).catch(() => 'off').then(r => [id, r])))
+    .then(rs => { BG.at = Date.now(); if (rs.some(x => x[1] === 'took') && role) paintLeagueBar(); return rs; })
+    .finally(() => { BG.busy = null; });
+  return BG.busy;
+}
+setInterval(() => { if (role && !document.hidden) bgAll(); }, 600000);
 addEventListener('online', () => { pubSoon(true); syncSoon(true); });
 
 /* Four signs for four states. Two arrows going round mean this tablet is
@@ -25450,11 +25517,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 04:15 · bf13356". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 04:53 · 3636b67". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 04:15 · bf13356';
+const BUILD_RAW = '27 Dec 04:53 · 3636b67';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -25855,7 +25922,7 @@ function unlock(person) {
   buildNav();
   go(lastView());                         // back where this tab was, or Home if it is new
   syncSwitch();
-  catchUp('Signed in \u2014 getting the latest before you start\u2026');
+  catchUp(); setTimeout(bgAll, 3000);          // the open competition at once, the others just after
   if (!isMgr()) toast('Referee access — you can run matches and log goals and cards.');
   if (realOwner()) agApplyHolds();          // a payment that fell overdue since last time takes effect now
   else setTimeout(() => holdRemind(me), 400);
@@ -25889,7 +25956,7 @@ function switchLeague(id) {
   go('dash');
   liveTicker();
   syncSwitch();
-  catchUp('Getting the latest of ' + leagueName(l) + '\u2026');
+  catchUp();
   toast('Now in ' + leagueName(l) + '.');
 }
 function closeLeagueMenu() { const m = $('lgMenu'); if (m) m.remove(); }
@@ -26095,8 +26162,10 @@ async function cloudAfterIn() {
            ones it does not hold yet — no button to find first. One already
            here is left alone (it may carry unsaved work; the sync settles it).
            With no connection the sign-in still goes ahead on what is here. */
-        gcMsg('Signed in as ' + email + ' \u2014 getting every competition\u2026');
-        try { await cloudDownAll(() => {}); } catch (e) {}
+        gcMsg('Signing you in \u2014 a few seconds\u2026');
+        /* never held longer than 15 s: what has not come down by then keeps
+           coming in the background (the cloud tick settles every competition) */
+        try { await Promise.race([cloudDownAll(() => {}), new Promise(r => setTimeout(r, 15000))]); } catch (e) {}
         p = (ROOT.staff || []).find(x => x.id === p.id) || p;     // rootFrom rebuilt the list
         if (p.cloud && p.co) ROOT.leagues.forEach(l => { p.roles = p.roles || {}; p.roles[l.id] = 'manager'; });
         save(); gcMsg(''); unlock(p); return;
@@ -26107,7 +26176,7 @@ async function cloudAfterIn() {
     // not (or no longer) an owner or co-owner in the cloud: no record here keeps the mark
     (ROOT.staff || []).forEach(x => { if (x.cloud && x.co && String(x.email || '').toLowerCase() === email) { delete x.co; delete x.coAt; x.roles = {}; save(); } });
     if (!w.on.length) return gcMsg('Signed in as ' + email + ', but you are not on any competition yet — ask the organiser to add this email.');
-    gcMsg('Signed in as ' + email + ' — getting your competitions…');
+    gcMsg('Signing you in \u2014 a few seconds\u2026');
     await cloudMember(email, w.on);
   } catch (e) { gcMsg(e.message, true); }
 }
