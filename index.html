@@ -7426,19 +7426,30 @@ function vizRace() {
     if (r != null) titleAt[r] = x.title;
   });
   const leader = T ? (T.top[0] || null) : st.length ? st[0].id : null;
+  /* THE RACE IS THE TABLE, round by round (Gus: FLFC's title race and table
+     disagreed). Each step is standings() itself over the rounds played so
+     far, so the race counts exactly the games the table counts — the same
+     confirmed league games, the same skip of a game against a side no
+     longer in the competition, the same points — and its last step IS the
+     table. It used to add the points up on its own, and a played game left
+     over from an earlier draw against a side since removed scored in the
+     race and nowhere else. */
+  const upTo = T ? null : rounds.map(r => {
+    const m = {}; standings(f => f.round === r || (f.round != null && r != null && f.round < r)).forEach(x => m[x.id] = x.Pts | 0); return m;
+  });
+  const posOf = {}; st.forEach(x => posOf[x.id] = x.pos);
   const series = DB.teams.map(t => {
     let pts = 0;
-    const path = [0].concat(rounds.map(r => {
+    const path = [0].concat(rounds.map((r, k) => {
       if (T) { pts += (titleAt[r] || []).indexOf(t.id) >= 0 ? 1 : 0; return pts; }
-      done.filter(f => f.round === r && (f.homeId === t.id || f.awayId === t.id)).forEach(f => {
-        const mine = f.homeId === t.id ? f.homeGoals : f.awayGoals;
-        const theirs = f.homeId === t.id ? f.awayGoals : f.homeGoals;
-        pts += mine > theirs ? DB.season.pointsWin : mine < theirs ? DB.season.pointsLoss : DB.season.pointsDraw;
-      });
-      return pts;
+      pts = upTo[k][t.id] || 0; return pts;
     }));
+    if (!T) pts = (st.find(x => x.id === t.id) || {}).Pts | 0;
+    path[path.length - 1] = pts;
     return { id: t.id, name: t.name, colour: t.colour || '#8a8279', path, end: pts };
-  }).sort((a, b) => a.end - b.end);          // the leader drawn last, so its badge rides on top
+  })
+  // the leader drawn last, so its badge rides on top; level on points, in table order
+  .sort((a, b) => (a.end - b.end) || ((posOf[b.id] || 99) - (posOf[a.id] || 99)));
 
   return raceDraw(series, leader, rounds, T ? 'title' : 'point', 'Points after each match night, one line per team');
 }
@@ -25321,11 +25332,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 00:53 · a102fcf". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 00:56 · bf80b0f". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 00:53 · a102fcf';
+const BUILD_RAW = '27 Dec 00:56 · bf80b0f';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
