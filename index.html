@@ -12678,6 +12678,11 @@ function printDraw() {
      the final stay in their own sections after it, where they belong. */
   const rSecs = groups.filter(g => g.round && !wko(g.round));     // the knockout keeps sections of its own
   const rDates = new Set(rSecs.reduce((a, g) => a.concat(g.fx.map(f => f.date || '')), []));
+  /* Who sits out each round (Gus): printed in dark grey under the round, and
+     on a one-day sheet straight after that round's last match, so nobody has
+     to work out from the list that a side is not playing. */
+  const byeOf = {};
+  rSecs.forEach(g => { if (g.bye && g.bye.length) byeOf[g.round] = g.bye.map(t => t.name); });
   if (rSecs.length > 1 && rDates.size === 1) {
     const at = groups.indexOf(rSecs[0]);
     const all = rSecs.reduce((a, g) => a.concat(g.fx), []);
@@ -12699,7 +12704,7 @@ function printDraw() {
   const courts = DB.fixtures.some(f => f.court);
   const byWhen = (a, b) => when(a).localeCompare(when(b)) || (STAGE_TIER[a.stage] - STAGE_TIER[b.stage]);
   // which group a match belongs to is part of the fixture, so it is on the sheet
-  const row = (f, ko, grp) => '<tr><td class="t">' + esc(f.time || '—') + '</td>' +
+  const row0 = (f, ko, grp) => '<tr><td class="t">' + esc(f.time || '—') + '</td>' +
     (courts ? '<td class="c">' + (f.court ? 'Court ' + esc(f.court) : '') + '</td>' : '') +
     (grp ? '<td class="g">' + (f.grp ? 'Group ' + esc(f.grp) +
       (grp === 2 && f.round ? ' \u00b7 MD' + f.round : '')
@@ -12711,6 +12716,11 @@ function printDraw() {
   const body = groups.map((g, i) => {
     const gHas = g.fx.some(f => f.grp) ? (g.md ? 2 : 1) : (g.md ? 2 : 0);
     const cols = 4 + (courts ? 1 : 0) + (gHas ? 1 : 0);
+    // the one-day run: each round's bye right after its last match
+    const lastOf = {};
+    if (g.md) g.fx.slice().sort(byWhen).forEach(f => { if (f.round) lastOf[f.round] = f; });
+    const row = (f, ko, grp) => row0(f, ko, grp) + (g.md && f.round && lastOf[f.round] === f && byeOf[f.round]
+      ? '<tr class="bye"><td colspan="' + cols + '">' + esc(rdName(f.round)) + ' \u00b7 bye: ' + esc(byeOf[f.round].join(', ')) + '</td></tr>' : '');
     const dates = [...new Set(g.fx.map(f => f.date).filter(Boolean))].sort().map(fmtDate).join(', ');
     /* A World Cup matchday is twelve groups playing at once. Printed as one
        run of twenty-four it is a wall; printed group by group it is the
@@ -12753,7 +12763,8 @@ function printDraw() {
       (g.fx.length <= 10 ? ' keep' : '') + '">' +
       '<h2>' + esc(g.title) + '<span>' + esc(dates || 'date to be set') +
         (g.fx.length && g.fx.every(f => f.proj) ? ' · teams to be defined' : '') +
-        (g.bye && g.bye.length ? ' · bye: ' + esc(g.bye.map(t => t.name).join(', ')) : '') + '</span></h2>' +
+        '</span></h2>' +
+      (!g.md && g.bye && g.bye.length ? '<div class="bye">Bye: ' + esc(g.bye.map(t => t.name).join(', ')) + '</div>' : '') +
       '<table>' + inner + '</table></section>';
   }).join('');
   const css = '@page{size:A4;margin:12mm}' +
@@ -12773,6 +12784,8 @@ function printDraw() {
     'header .k span{color:#c0510a;font-weight:700}' +
     'header .k i{font-style:normal;text-transform:none;letter-spacing:1px}' +
     'header h1{margin:2px 0 0;font-size:22px;color:#13100e}header .v{margin-left:auto;text-align:right;color:#6b645d;font-size:12px}' +
+    '.bye{color:#4a4a4a;font-size:12px;font-weight:600;margin:2px 0 6px}' +
+    'tr.bye td{color:#4a4a4a;font-size:12px;font-weight:600;padding:3px 6px 7px;border-bottom:1px solid #d8d2c9}' +
     '.rd{border:1px solid #d8d2c9;border-radius:10px;padding:6px 14px 10px;margin-bottom:12px;background:#fff;break-inside:auto}' +
     '.rd.keep{break-inside:avoid}tbody.gp{break-inside:avoid}tr{break-inside:avoid}' +
     'h2{break-after:avoid}footer{break-before:avoid}' +
@@ -25541,11 +25554,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 08:18 · 552e879". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 08:23 · 25c463d". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 08:18 · 552e879';
+const BUILD_RAW = '27 Dec 08:23 · 25c463d';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
