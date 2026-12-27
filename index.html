@@ -12155,10 +12155,10 @@ function drawRachao(keepHistory) {
    count. */
 function stampDraw(bag) { bag.forEach((t, i) => t.drawPos = i); }
 function generateFixtures(keepHistory) {
-  if (fmtLocked() && $('fxFormat').value !== (DB.season.format || 'finals')) {
+  if (!fmtAllowed($('fxFormat').value)) {
     paintFmtLock();
-    return toast('This competition is played as ' + ($('fxFormat').selectedOptions[0] || {}).textContent.split(' \u2014 ')[0] +
-      '. Only the owner can draw it in another format.', 'bad');
+    return toast(DB.season.format === 'rachao' ? 'This is a King of the Court competition. Only the owner can draw it in another format.'
+      : 'King of the Court is chosen by the owner \u2014 pick another format.', 'bad');
   }
   const teams = DB.teams.map(t => t.id);
   if (teams.length < 2) return toast('Add at least two teams first.', 'bad');
@@ -12996,16 +12996,25 @@ $('fxRounds').addEventListener('input', () => {
    competition keeps the format it was made with; only the owner or a
    co-owner may draw it in another. A manager sees the format, cannot change
    it, and Generate refuses a different one whatever the box says. */
-const fmtLocked = () => !isOwner();
+/* Managers choose any format but King of the Court (Gus): that one keeps its
+   own record of nights and titles and changes the Honours tab, so drawing a
+   competition into it or out of it stays the owner's. A King of the Court
+   competition is fixed for them; every other is open, King of the Court left
+   out of the list. */
+const fmtLocked = () => !isOwner() && (DB.season.format === 'rachao');
+const fmtAllowed = v => isOwner() || (v !== 'rachao' && DB.season.format !== 'rachao');
 function paintFmtLock() {
   const sel = $('fxFormat'); if (!sel) return;
-  const lock = fmtLocked();
-  if (lock) sel.value = DB.season.format || 'finals';
+  const lock = fmtLocked(), boss = isOwner();
+  if (lock) sel.value = 'rachao';
+  [...sel.options].forEach(o => { if (o.value === 'rachao') { o.disabled = !boss && !lock; o.hidden = !boss && !lock; } });
+  if (!lock && !boss && sel.value === 'rachao') sel.value = DB.season.format && DB.season.format !== 'rachao' ? DB.season.format : 'finals';
   sel.disabled = lock;
   let note = $('fxFmtLock');
   if (!note) { note = document.createElement('div'); note.id = 'fxFmtLock'; note.className = 'small muted'; note.style.marginTop = '4px'; sel.after(note); }
-  note.textContent = lock ? 'Set when the competition was made. Only the owner can change the format.' : '';
-  note.hidden = !lock;
+  note.textContent = lock ? 'A King of the Court competition. Only the owner can change its format.'
+    : !boss ? 'King of the Court is chosen by the owner.' : '';
+  note.hidden = boss;
 }
 $('fxFormat').addEventListener('change', () => { paintDrawOpts(); if (currentView === 'fixtures') renderFixtures(); });
 $('fxDraw').addEventListener('change', () => { if (currentView === 'fixtures') renderFixtures(); });
@@ -23847,12 +23856,14 @@ async function syncTick(force) {
       // what the shared copy no longer has is gone — but only if this tablet
       // knew the shared copy; anything unsent here is kept either way
       if (keepLost && !SY.lostBraced) { safetyCopy('the shared copy replaced this tablet\u2019s'); SY.lostBraced = true; }
-      if (cloudFirst && !keepLost) {
-        const both = { set: {} };
-        SYNC_LISTS.forEach(n => { const up = {}; (r.doc[n] || []).forEach(x => { if (x && x.id) up[x.id] = 1; });
-          both.set[n] = {}; (DB[n] || []).forEach(x => { if (x && x.id && up[x.id]) both.set[n][x.id] = x; }); });
-        docApply(docAsPatch(r.doc, true), both, true);
-      } else docApply(docAsPatch(r.doc, known || bare), keepLost || mine, !!keepLost);
+      /* THE TABLETS' SHARED COPY IS THE TRUTH (Gus). A device meeting it for
+         the first time with a copy from the cloud takes the shared copy as it
+         stands — what exists and what it says. It used to keep any record
+         the cloud held with a later stamp and send it up, so an old cloud
+         copy could put teams and a draw back on every tablet. A confirmed
+         result here is still never undone (docApply's own rule). */
+      if (cloudFirst && !keepLost) docApply(docAsPatch(r.doc, true), null);
+      else docApply(docAsPatch(r.doc, known || bare), keepLost || mine, !!keepLost);
       // the difference the shared copy carries in itself (see drifted, above)
       /* Measured against the count the web app itself gives, not the rows in
          the copy: a web app that counts records by id (the guarded one) puts
@@ -24143,12 +24154,8 @@ async function bgPull(id) {
       if (r.doc) {
         const bare = !(DB.teams || []).length && !(DB.fixtures || []).length;
         SY.shadow = shadowOf(r.doc); SY.rfin = {}; noteFinals(r.doc.fixtures);
-        if (cloudFirst) {
-          const both = { set: {} };
-          SYNC_LISTS.forEach(n => { const up = {}; (r.doc[n] || []).forEach(x => { if (x && x.id) up[x.id] = 1; });
-            both.set[n] = {}; (DB[n] || []).forEach(x => { if (x && x.id && up[x.id]) both.set[n][x.id] = x; }); });
-          docApply(docAsPatch(r.doc, true), both, true);
-        } else docApply(docAsPatch(r.doc, known || bare), mine);
+        if (cloudFirst) docApply(docAsPatch(r.doc, true), null);      // the shared copy is the truth
+        else docApply(docAsPatch(r.doc, known || bare), mine);
         SY.nskew = {};
         SYNC_LISTS.forEach(n => { SY.nskew[n] = (r.n && typeof r.n[n] === 'number' ? r.n[n] : (r.doc[n] || []).length) -
           Object.keys(SY.shadow[n] || {}).length; });
@@ -25517,11 +25524,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 04:53 · 3636b67". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 08:13 · 036338b". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 04:53 · 3636b67';
+const BUILD_RAW = '27 Dec 08:13 · 036338b';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
@@ -26580,6 +26587,8 @@ const cloudRow = l => ({ name: leagueName(l), format: (l.season && l.season.form
 /* One competition, one settle. create: put it in the cloud if it is not
    there (an owner's upload). Returns 'same', 'up', 'down', 'both', 'new' or
    'gone' (not in the cloud, or no longer this account's to open). */
+// a competition whose tablets share a copy through its web app (the PIN world's truth)
+const gasShared = L => !!(L && !L.demo && L.publish && L.publish.url && L.publish.key && L.publish.share);
 async function cloudSyncOne(id, create) {
   const all = cbAll();
   for (let tries = 0; tries < 4; tries++) {
@@ -26614,7 +26623,12 @@ async function cloudSyncOne(id, create) {
          somebody taking it away: what is here stays, and goes back up. */
       const pubLost = !theirs.publish && !!mine.publish;
       if (pubLost) theirs.publish = mine.publish;
-      const m = cloudMerge(mine, theirs, B && B.h);
+      /* A competition shared between tablets has ONE truth: the tablets'
+         shared copy (Gus). The cloud keeps a mirror of it and never feeds
+         it — nothing comes down from the cloud into such a competition, so
+         nothing from the cloud can travel on into the shared copy. This
+         device's own copy, which its tablet sync keeps in step, goes up. */
+      const m = gasShared(L) ? { down: false, up: !cloudSame(cloudHashes(mine), cloudHashes(theirs)) } : cloudMerge(mine, theirs, B && B.h);
       if (m.down) { cloudApply(L, m.data); down = true; }
       if (pubLost) m.up = true;
       if (m.up) send = cloudPack(leagueById(id));     // after the save, which may have tidied it
