@@ -25332,11 +25332,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 02:32 · cc123e4". Nothing
+   the answer, and BUILD came out as the literal "27 Dec 02:42 · 5f44c0b". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 02:32 · cc123e4';
+const BUILD_RAW = '27 Dec 02:42 · 5f44c0b';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
