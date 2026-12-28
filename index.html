@@ -22251,17 +22251,21 @@ function publicPageHtml() {
   const honours = isSeries() ? pubSeriesHonours() + pubAllResults('Every game played') : hl.length ? h2('Titles') + '<div class="tw"><table><tr><th>Team</th><th class="n">Titles</th><th>Won</th></tr>' +
       most.map(g => { const t = champOf(g[0]);
         return '<tr' + (t ? ' style="--tc:' + tc(t.id) + '"' : '') + '><td class="tm">' + (t ? dot(t.id) : '') + '<b class="gt">' + esc(t ? t.name : g[0].champion) + '</b></td>' +
-          '<td class="n"><b class="gt">' + g.length + '</b></td><td class="sub">' + g.map(x => x.year).join(', ') + (g.indexOf(h0) >= 0 ? ' ' + nowCh : '') + '</td></tr>'; }).join('') +
+          '<td class="n"><b class="gt">' + g.length + '</b></td><td class="sub">' + g.map(x => esc(String(honourView(x).season || '').trim() || String(x.year || ''))).join(', ') + (g.indexOf(h0) >= 0 ? ' ' + nowCh : '') + '</td></tr>'; }).join('') +
       '</table></div>' +
     /* A season with nobody registered has no Golden Boot and never will, so
        the column is only there where one was won; the man of the match is
        what such a season awards, and its column appears the same way. */
-    h2('Roll of honour') + '<div class="tw"><table><tr><th class="n">Year</th><th>Season</th><th>Champion</th>' +
+    /* Led by the season's NAME, as the tool's own roll is (Gus: FLFC writes a
+       record every week, and a column of years read "2026, 2026, 2026" next
+       to the names that tell the weeks apart). The year stands in only for a
+       record with no name. */
+    h2('Roll of honour') + '<div class="tw"><table><tr><th>Season</th><th>Champion</th>' +
       '<th class="hs">Runner-up</th><th class="hs">3rd</th>' +
       (hasBoot ? '<th>Golden Boot</th>' : '') + (hasAst ? '<th>Top assists</th>' : '') + (hasMvp ? '<th>Golden Ball</th>' : '') +
       '</tr>' +
       hl.map(x0 => { const x = honourView(x0), t = champOf(x);
-        return '<tr><td class="n">' + esc(x.year) + '</td><td class="sub">' + esc(x.season) + '</td>' +
+        return '<tr><td><b>' + esc(String(x.season || '').trim() || String(x.year || '')) + '</b></td>' +
           '<td>' + (t ? dot(t.id) : '') + '<b class="gt">' + esc(x.champion) + '</b>' + (x0 === h0 ? ' ' + nowCh : '') + '</td>' +
           '<td class="hs">' + (x.runnerUp ? '🥈 <b class="st">' + esc(x.runnerUp) + '</b>' : '') + '</td>' +
           '<td class="hs">' + (x.third ? '🥉 <b class="bt3">' + esc(x.third) + '</b>' : '') + '</td>' +
@@ -25588,11 +25592,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "27 Dec 23:02 · 03c5180". Nothing
+   the answer, and BUILD came out as the literal "28 Dec 00:51 · 98c7777". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '27 Dec 23:02 · 03c5180';
+const BUILD_RAW = '28 Dec 00:51 · 98c7777';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
