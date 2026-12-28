@@ -11412,7 +11412,6 @@ function renderPlayerList(data) {
     rows.map(c => {
       const t = seasonTeam(lastS(c), last(c));
       return '<tr data-pl="' + esc(c.pid) + '" style="--tc:' + esc(t.colour) + '"><td>' + avatar(c) + '<b>' + plLink(c.pid, esc(c.n)) + '</b>' + posPillOf(c.pid) +
-          (c.teams.length > 1 ? ' <span class="pill" data-tip="' + esc(c.teams.map(id => seasonTeam(lastS(c), id).name).join(' → ')) + '">' + c.teams.length + ' teams</span>' : '') +
           availPill(c.pid) + '</td>' +
         '<td class="small">' + (c.now ? crest(c.now.id, 'sm') + esc(c.now.name) : '<span class="muted">—</span>') + '</td>' +
         '<td class="num">' + c.rows.length + '</td><td class="num">' + c.P + '</td><td class="num"><b>' + c.G + '</b></td><td class="num">' + (c.H || '') + '</td>' +
@@ -11542,7 +11541,10 @@ function playerProfileHtml(c, pub) {
       // can be ten games and is still one fee
       ((now) => staff ? tile('Paid this season', '$' + money(now * feeOf()), plural(now, 'night') + ' × $' + money(feeOf())) : '')(attendCount(c.pid)) +
     '</div>';
-  // season by season, newest first: a move between teams shows as two crests
+  /* season by season, newest first. The Team cell is the side(s) the player
+     actually played or scored for that season, nothing else (Gus: FLFC's sides
+     change every week; a move is not a story worth telling). No arrows, and no
+     Team moves card: p.moves is still written by logMove and read by teamAt. */
   const key = x => x.s.live ? 'live:' : x.s.manual ? 'man:' + x.s.id : 'rec:' + x.s.id;
   html += '<div class="card"><h3>Season by season</h3>' + (c.rows.length ? '<div class="tbl-wrap"><table class="plcar"><tr><th>Season</th><th>Team</th>' +
     '<th class="num">Games</th><th class="num">Goals</th>' + (assistOn() ? '<th class="num">A</th>' : '') +
@@ -11551,7 +11553,7 @@ function playerProfileHtml(c, pub) {
       return '<tr><td><b>' + esc(s.title) + '</b>' + (s.live ? ' <span class="pill acc">now</span>' : '') +
         (s.manual ? ' <span class="pill" data-tip="Added by hand">added</span>' : '') + (r.fixed ? ' <span class="pill warn" data-tip="Numbers corrected by a manager">corrected</span>' : '') +
         (s.other ? ' <span class="pill" data-tip="Played in another competition — corrected there">' + esc(s.other) + '</span>' : '') + '</td>' +
-      '<td class="pltms">' + ((r.t || []).length ? r.t.map(id => teamChip(s, id)).join('<span class="muted"> → </span>') : '<span class="muted">—</span>') + '</td>' +
+      '<td class="pltms">' + ((r.t || []).length ? r.t.map(id => teamChip(s, id)).join(' ') : '<span class="muted">—</span>') + '</td>' +
       '<td class="num">' + (+r.P || 0) + '</td><td class="num"><b>' + (+r.G || 0) + '</b></td>' +
       (assistOn() ? '<td class="num">' + (+r.A || '') + '</td>' : '') +
       '<td class="num">' + (+r.H || '') + '</td>' + (mvpOn() ? '<td class="num">' + (+r.M || '') + '</td>' : '') +
@@ -11566,11 +11568,6 @@ function playerProfileHtml(c, pub) {
         : mgr ? '<button class="btn sm" data-sedit="' + esc(key(x)) + '">Edit</button>' : '') + '</td>' : '') + '</tr>'; }).join('') +
     '</table></div>' : '<div class="empty">No games on record yet.</div>') +
     (mgr ? '<div class="row" style="margin-top:10px"><button class="btn" id="plAddPast">+ Add a past competition</button></div>' : '') + '</div>';
-  // moves between teams, as they were made
-  const mv = ((p && p.moves) || []).slice().reverse();
-  if (mv.length) html += '<div class="card"><h3>Team moves</h3>' + mv.map(m => '<div class="evrow"><span class="min">' + esc(fmtDate(m.d)) + '</span><span style="flex:1">' +
-    (m.from && m.to ? esc(m.fn || teamName(m.from)) + ' <span class="muted">→</span> <b>' + esc(m.tn || teamName(m.to)) + '</b>'
-      : m.to ? 'Joined <b>' + esc(m.tn || teamName(m.to)) + '</b>' : 'Left ' + esc(m.fn || teamName(m.from))) + '</span></div>').join('') + '</div>';
   // special plays, round by round (one match day each), with the competition's totals under them
   const sk = skillOn() ? skillsOf(c.pid) : null;
   if (sk && sk.n) {
@@ -15572,7 +15569,7 @@ function swapPlayer(tid, pid) {
     '</select></div>' +
     '<div class="small muted">' + (isSeries() ? 'King of the Court sides are re-cut week to week, so this is an ordinary move and not a ' +
       'correction. ' : 'Goals and cards already played stay with the side they were scored for. ') + 'It is written on ' + esc(personName(pid)) + '’s record with today’s date — ' +
-      'their page keeps every one of them under <b>Team moves</b>.</div>',
+      'each season on their page shows the team they played for.</div>',
     [{ label: 'Cancel' }, { label: 'Move', cls: 'accent', fn: () => {
       const f0 = team(tid), dest = team($('swTo').value);
       if (!f0 || !dest) { toast('That side was changed in the other window — try again.', 'bad'); return; }
@@ -25592,11 +25589,11 @@ function flashGoal(which) {
 /* ONE placeholder, written once and read twice. It used to be written
    twice, and the publish script replaces the FIRST one only — so a
    published copy carried the stamp in the test and the raw placeholder in
-   the answer, and BUILD came out as the literal "28 Dec 00:51 · 98c7777". Nothing
+   the answer, and BUILD came out as the literal "28 Dec 01:42 · 3be3bdf". Nothing
    noticed until something compared BUILD with the stamp in the file it had
    just fetched: they could never be equal, so the "a newer version is
    ready" bar was true for ever and no amount of updating put it away. */
-const BUILD_RAW = '28 Dec 00:51 · 98c7777';
+const BUILD_RAW = '28 Dec 01:42 · 3be3bdf';
 const BUILD = BUILD_RAW.indexOf('%%') === 0 ? 'working copy' : BUILD_RAW;
 /* AN INSTALLED APP CANNOT BE HARD-REFRESHED.
 
